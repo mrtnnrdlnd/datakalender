@@ -118,6 +118,7 @@ function SceneLabel({
 /** X = week, Z = category, Y = active metric. Rendered as lightweight meshes + sprite labels. */
 export function TimeGrid() {
   const window = useStore((state) => state.window);
+  const visibleWeeks = useStore((state) => state.visibleWeeks);
   const categories = useStore((state) => state.categories);
   const maxMetricValue = useStore((state) => state.maxMetricValue);
   const metricKey = useStore((state) => state.metricKey);
@@ -134,6 +135,7 @@ export function TimeGrid() {
 
   const weekTicks: { key: number; x: number; label: string }[] = [];
   const weekBoundaries: { key: number; x: number }[] = [];
+  const labelStride = visibleWeeks > 24 ? 3 : visibleWeeks > 18 ? 2 : 1;
   let cursor = startOfWeek(new Date(fromMs));
   for (let guard = 0; guard < 64 && cursor.getTime() <= toMs; guard += 1) {
     const centerMs = cursor.getTime() + 3.5 * DAY_MS;
@@ -206,17 +208,19 @@ export function TimeGrid() {
         <boxGeometry args={[WORLD_SPAN_X + 0.6, 0.035, 0.035]} />
         <meshBasicMaterial color="#64748b" />
       </mesh>
-      {weekTicks.map((tick) => (
+      {weekTicks.map((tick, index) => (
         <group key={`x-${tick.key}`}>
           <mesh position={[tick.x, 0.01, xAxisZ]}>
             <boxGeometry args={[0.025, 0.02, 0.46]} />
             <meshBasicMaterial color="#475569" />
           </mesh>
-          <SceneLabel
-            position={[tick.x, 0.35, xAxisZ + 0.38]}
-            text={tick.label}
-            height={0.48}
-          />
+          {(index % labelStride === 0 || index === weekTicks.length - 1) && (
+            <SceneLabel
+              position={[tick.x, 0.35, xAxisZ + 0.38]}
+              text={tick.label}
+              height={0.48}
+            />
+          )}
         </group>
       ))}
 

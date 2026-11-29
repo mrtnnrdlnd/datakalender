@@ -3,7 +3,7 @@ import { useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../state/store';
 import {
-  VISIBLE_WEEKS,
+  MAX_CALENDAR_WEEKS,
   WEEKDAY_SHORT,
   addWeeks,
   localDayKey,
@@ -22,7 +22,7 @@ import {
 } from './layout';
 
 const DAY_COUNT = DAY_GRID_DAYS;
-const MAX_COLUMNS = VISIBLE_WEEKS + 4;
+const MAX_COLUMNS = MAX_CALENDAR_WEEKS + 4;
 const MAX_CUBES = MAX_COLUMNS * DAY_COUNT;
 const EMPTY_COLOR = '#172033';
 const TODAY_COLOR = '#d8d8d8';
@@ -371,14 +371,25 @@ export function DayCubes() {
     };
   }, [frameGeometry]);
 
-  // Continuous drag/wheel scrolling. Window changes are throttled to one per
-  // animation frame; the cube columns simply follow the shared time axis.
+  // Continuous drag scrolling; wheel and pinch zoom the day cubes by changing
+  // how many weeks fit across the fixed plot width. Window changes are
+  // throttled to one per animation frame.
   useEffect(() => {
     const canvas = gl.domElement;
+    const pointers = new Map<number, { x: number; y: number }>();
+    const pinch = { active: false, startDistance: 0, startZoom: 1 };
 
     const nearCalendar = (clientY: number): boolean => {
       const rect = canvas.getBoundingClientRect();
       return clientY - rect.top > rect.height * 0.48;
+    };
+
+    const twoPointerDistance = (): number => {
+      const values = Array.from(pointers.values());
+      const first = values[0];
+      const second = values[1];
+      if (!first || !second) return 0;
+      return Math.hypot(first.x - second.x, first.y - second.y);
     };
 
     const weeksPerPixelNow = (): number => {
@@ -386,7 +397,8 @@ export function DayCubes() {
       const left = new THREE.Vector3(-WORLD_SPAN_X / 2, 0, calendarZ).project(camera);
       const right = new THREE.Vector3(WORLD_SPAN_X / 2, 0, calendarZ).project(camera);
       const plotPixels = Math.abs((right.x - left.x) * 0.5 * canvas.clientWidth);
-      return plotPixels > 1 ? VISIBLE_WEEKS / plotPixels : 0.02;
+      const visibleWeeks = useStore.getState().visibleWeeks;
+      return plotPixels > 1 ? visibleWeeks / plotPixels : 0.02;
     };
 
     const scrollByPixels = (pixels: number, weeksPerPixel: number) => {
@@ -408,17 +420,48 @@ export function DayCubes() {
 
     const handlePointerDown = (event: PointerEvent) => {
       if (event.button !== 0 || !nearCalendar(event.clientY)) return;
-      dragRef.current = {
-        active: true,
-        moved: false,
-        startX: event.clientX,
-        lastX: event.clientX,
-        pendingDx: 0,
-        weeksPerPixel: weeksPerPixelNow(),
-      };
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+      if (pointers.size === 1) {
+        dragRef.current = {
+          active: true,
+          moved: false,
+          startX: event.clientX,
+          lastX: event.clientX,
+          pendingDx: 0,
+          weeksPerPixel: weeksPerPixelNow(),
+        };
+      } else if (pointers.size === 2) {
+        if (frameRef.current !== null) {
+          cancelAnimationFrame(frameRef.current);
+          frameRef.current = null;
+        }
+        dragRef.current.active = false;
+        dragRef.current.pendingDx = 0;
+        dragRef.current.moved = true;
+        pinch.active = true;
+        pinch.startDistance = twoPointerDistance();
+        pinch.startZoom = useStore.getState().calendarZoom;
+      }
     };
 
     const handlePointerMove = (event: PointerEvent) => {
+      const pointer = pointers.get(event.pointerId);
+      if (pointer) {
+        pointer.x = event.clientX;
+        pointer.y = event.clientY;
+      }
+
+      if (pinch.active && pointers.size >= 2) {
+        const distance = twoPointerDistance();
+        if (pinch.startDistance > 0 && distance > 0) {
+          useStore
+            .getState()
+            .setCalendarZoom(pinch.startZoom * (distance / pinch.startDistance));
+        }
+        return;
+      }
+
       const drag = dragRef.current;
       if (!drag.active) return;
       drag.pendingDx += event.clientX - drag.lastX;
@@ -429,45 +472,58 @@ export function DayCubes() {
       }
     };
 
-    const handlePointerUp = () => {
-      const drag = dragRef.current;
-      if (!drag.active) return;
-      if (frameRef.current !== null) {
-        cancelAnimationFrame(frameRef.current);
-        frameRef.current = null;
-        applyPending();
-      }
-      drag.active = false;
-      if (drag.moved) {
-        setTimeout(() => {
-          dragRef.current.moved = false;
-        }, 220);
+    const handlePointerUp = (event: PointerEvent) => {
+      pointers.delete(event.pointerId);
+      if (pointers.size < 2) pinch.active = false;
+
+      if (pointers.size === 0) {
+        const drag = dragRef.current;
+        if (drag.active) {
+          if (frameRef.current !== null) {
+            cancelAnimationFrame(frameRef.current);
+            frameRef.current = null;
+            applyPending();
+          }
+          drag.active = false;
+        }
+        if (drag.moved) {
+          setTimeout(() => {
+            dragRef.current.moved = false;
+          }, 220);
+        }
+      } else if (pointers.size === 1) {
+        dragRef.current.active = false;
+        dragRef.current.pendingDx = 0;
+        dragRef.current.moved = true;
+        if (frameRef.current !== null) {
+          cancelAnimationFrame(frameRef.current);
+          frameRef.current = null;
+        }
       }
     };
 
     const handleWheel = (event: WheelEvent) => {
       if (!nearCalendar(event.clientY)) return;
-      const delta =
-        Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-      if (Math.abs(delta) < 1) return;
+      if (Math.abs(event.deltaY) < 1) return;
       event.preventDefault();
       const state = useStore.getState();
-      const from = new Date(
-        Date.parse(state.window.from) + (delta / 100) * 7 * DAY_MS,
-      );
-      state.setWindowFrom(from.toISOString());
+      const factor = Math.exp(-event.deltaY * 0.0015);
+      state.setCalendarZoom(state.calendarZoom * factor);
     };
 
     canvas.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
     canvas.addEventListener('wheel', handleWheel, { passive: false });
 
     return () => {
       canvas.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
       canvas.removeEventListener('wheel', handleWheel);
+      pointers.clear();
       if (frameRef.current !== null) {
         cancelAnimationFrame(frameRef.current);
         frameRef.current = null;

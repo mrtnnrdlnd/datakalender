@@ -1,4 +1,8 @@
-import { MAX_VISIBLE_WEEKS, MIN_VISIBLE_WEEKS } from '../core/calendar';
+import {
+  MAX_CALENDAR_WEEKS,
+  MAX_VISIBLE_WEEKS,
+  MIN_VISIBLE_WEEKS,
+} from '../core/calendar';
 
 /** Shared world geometry for the 3D calendar. */
 export const WORLD_SPAN_X = 26;
@@ -43,7 +47,7 @@ export function visibleWeeksForViewport(width: number, height: number): number {
 
 /** Layout for `weeks` adjacent week columns of square day cubes. */
 export function dayGridMetrics(visibleWeeks: number): DayGridMetrics {
-  const weeks = Math.min(MAX_VISIBLE_WEEKS, Math.max(1, Math.round(visibleWeeks)));
+  const weeks = Math.min(MAX_CALENDAR_WEEKS, Math.max(1, Math.round(visibleWeeks)));
   const pitch = WORLD_SPAN_X / weeks;
   const cube = pitch * 0.86;
   const top = -cube * 0.43;

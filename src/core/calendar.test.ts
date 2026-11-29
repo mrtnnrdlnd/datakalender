@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_CALENDAR_WEEKS,
+  MAX_VISIBLE_WEEKS,
+  MIN_CALENDAR_WEEKS,
   VISIBLE_WEEKS,
   buildCalendarWeeks,
   calendarRangeAroundWeek,
   defaultWeekWindow,
+  effectiveWeeks,
   initialCalendarRange,
   isoWeekNumber,
   isoWeekYear,
@@ -61,5 +65,30 @@ describe('calendar weeks', () => {
     expect(localDayKey(date)).toBe('2026-11-09');
     expect(monthShort(date)).toBe('NOV');
     expect(weekWindow(date).from).toBe(new Date(2026, 10, 9).toISOString());
+  });
+});
+
+describe('day cube zoom', () => {
+  it('turns the zoom factor into a week count around the auto-fit', () => {
+    expect(effectiveWeeks(16, 0.5)).toBe(MAX_CALENDAR_WEEKS);
+    expect(effectiveWeeks(16, 1)).toBe(MAX_VISIBLE_WEEKS);
+    expect(effectiveWeeks(16, 2)).toBe(8);
+    expect(effectiveWeeks(16, 2.5)).toBe(6);
+  });
+
+  it('clamps to the supported zoom range on small and large viewports', () => {
+    expect(effectiveWeeks(4, 2.5)).toBe(MIN_CALENDAR_WEEKS);
+    expect(effectiveWeeks(4, 0.5)).toBe(8);
+    expect(effectiveWeeks(16, 10)).toBe(MIN_CALENDAR_WEEKS);
+    expect(effectiveWeeks(32, 0.5)).toBe(MAX_CALENDAR_WEEKS);
+  });
+
+  it('builds windows with the requested number of weeks', () => {
+    const start = new Date(2026, 10, 9);
+    const window = weekWindow(start, 32);
+    expect(weeksBetween(window.from, window.to)).toBe(32);
+    expect(calendarRangeAroundWeek(start, 32).to).toBe(
+      new Date(2026, 10, 9 + 32 * 7 + 13 * 7).toISOString(),
+    );
   });
 });

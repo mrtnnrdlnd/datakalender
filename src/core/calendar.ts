@@ -4,6 +4,16 @@ import { addDays, DAY_MS, startOfLocalDay } from './time';
 export const VISIBLE_WEEKS = 16;
 export const MIN_VISIBLE_WEEKS = 4;
 export const MAX_VISIBLE_WEEKS = VISIBLE_WEEKS;
+/** Manual cube zoom: effective week count and zoom limits. */
+export const MIN_CALENDAR_WEEKS = 2;
+export const MAX_CALENDAR_WEEKS = 32;
+export const MIN_CALENDAR_ZOOM = 0.5;
+export const MAX_CALENDAR_ZOOM = 2.5;
+
+export function effectiveWeeks(autoWeeks: number, zoom: number): number {
+  const weeks = Math.round(autoWeeks / Math.max(zoom, 0.01));
+  return Math.min(MAX_CALENDAR_WEEKS, Math.max(MIN_CALENDAR_WEEKS, weeks));
+}
 /** How far back/forward the scrollable calendar extends around the current window. */
 export const CALENDAR_WEEKS_BACK = 52;
 export const CALENDAR_WEEKS_FORWARD = 13;

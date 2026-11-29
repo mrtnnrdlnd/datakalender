@@ -114,11 +114,11 @@ function FixedCamera({
  */
 function ResponsiveWeeks() {
   const size = useThree((state) => state.size);
-  const setVisibleWeeks = useStore((state) => state.setVisibleWeeks);
+  const setAutoWeeks = useStore((state) => state.setAutoWeeks);
 
   useEffect(() => {
-    setVisibleWeeks(visibleWeeksForViewport(size.width, size.height));
-  }, [size.width, size.height, setVisibleWeeks]);
+    setAutoWeeks(visibleWeeksForViewport(size.width, size.height));
+  }, [size.width, size.height, setAutoWeeks]);
 
   return null;
 }

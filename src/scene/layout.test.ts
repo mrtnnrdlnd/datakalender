@@ -16,7 +16,7 @@ describe('responsive week count', () => {
   });
 
   it('keeps square day cubes and fills the plot width', () => {
-    for (const weeks of [4, 6, 10, 16]) {
+    for (const weeks of [2, 4, 6, 10, 16, 32]) {
       const metrics = dayGridMetrics(weeks);
       expect(metrics.pitch * weeks).toBeCloseTo(WORLD_SPAN_X);
       expect(metrics.cube).toBeCloseTo(metrics.pitch * 0.86);

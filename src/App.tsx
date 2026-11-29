@@ -12,11 +12,13 @@ import {
   Info,
   Loader2,
   MessageSquare,
+  Minus,
   MousePointerClick,
   PanelLeft,
   PanelRight,
   Plus,
   RefreshCw,
+  RotateCcw,
   Settings,
   Sparkles,
   Square,
@@ -28,7 +30,7 @@ import { EventInspector } from './ui/EventInspector';
 import { SettingsModal } from './ui/SettingsModal';
 import { useStore } from './state/store';
 import { dateInputValue, formatRangeLabel } from './core/time';
-import { addWeeks } from './core/calendar';
+import { addWeeks, MAX_CALENDAR_ZOOM, MIN_CALENDAR_ZOOM } from './core/calendar';
 
 function formatMetricValue(value: number): string {
   return new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 1 }).format(
@@ -129,6 +131,57 @@ function TimeControls() {
       <MetricSelect />
       <CategorySelect />
       <ViewPresetControl />
+      <CalendarZoomControl />
+    </div>
+  );
+}
+
+function CalendarZoomControl() {
+  const calendarZoom = useStore((state) => state.calendarZoom);
+  const visibleWeeks = useStore((state) => state.visibleWeeks);
+  const setCalendarZoom = useStore((state) => state.setCalendarZoom);
+  const percent = Math.round(calendarZoom * 100);
+
+  return (
+    <div
+      className="flex items-center rounded-xl border border-white/[0.07] bg-white/[0.03] p-0.5"
+      role="group"
+      aria-label="Zoom för dagskuberna"
+    >
+      <button
+        type="button"
+        onClick={() => setCalendarZoom(calendarZoom / 1.25)}
+        disabled={calendarZoom <= MIN_CALENDAR_ZOOM}
+        className="grid h-7 w-6 place-items-center rounded-lg text-slate-400 transition hover:bg-white/[0.06] hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent"
+        title="Zooma ut dagskuberna"
+        aria-label="Zooma ut dagskuberna"
+      >
+        <Minus className="h-3.5 w-3.5" />
+      </button>
+      <span className="min-w-[4.6rem] px-1.5 text-center text-[10px] font-medium tabular-nums text-slate-400">
+        {visibleWeeks} v · {percent} %
+      </span>
+      <button
+        type="button"
+        onClick={() => setCalendarZoom(calendarZoom * 1.25)}
+        disabled={calendarZoom >= MAX_CALENDAR_ZOOM}
+        className="grid h-7 w-6 place-items-center rounded-lg text-slate-400 transition hover:bg-white/[0.06] hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent"
+        title="Zooma in dagskuberna"
+        aria-label="Zooma in dagskuberna"
+      >
+        <Plus className="h-3.5 w-3.5" />
+      </button>
+      <span className="mx-0.5 h-4 w-px bg-white/[0.07]" />
+      <button
+        type="button"
+        onClick={() => setCalendarZoom(1)}
+        className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-[10px] font-medium text-slate-400 transition hover:bg-white/[0.06] hover:text-slate-100"
+        title="Återställ zoom till 1:1"
+        aria-label="Återställ zoom till 1:1"
+      >
+        <RotateCcw className="h-3 w-3" />
+        1:1
+      </button>
     </div>
   );
 }
@@ -467,7 +520,7 @@ function SceneHint() {
       <span className="inline-flex items-center gap-1.5">
         <MousePointerClick className="h-3 w-3" /> Klicka på en stapel
       </span>
-      <span>Dra eller skrolla i dagskuberna</span>
+      <span>Dra för att scrolla tiden · Skrolla eller nyp för att zooma dagarna</span>
     </div>
   );
 }

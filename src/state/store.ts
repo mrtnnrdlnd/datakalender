@@ -24,12 +24,15 @@ import {
 import type { CalendarEvent } from '../core/schema/event.schema';
 import { createDemoEvents } from '../core/demo';
 import {
+  MAX_CALENDAR_ZOOM,
   MAX_VISIBLE_WEEKS,
+  MIN_CALENDAR_ZOOM,
   MIN_VISIBLE_WEEKS,
   VISIBLE_WEEKS,
   addWeeks,
   calendarRangeAroundWeek,
   defaultWeekWindow,
+  effectiveWeeks,
   initialCalendarRange,
   startOfWeek,
 } from '../core/calendar';
@@ -143,6 +146,8 @@ interface CalendarStore {
   categoryFilter: string | null;
   viewPreset: ViewPreset;
   visibleWeeks: number;
+  autoWeeks: number;
+  calendarZoom: number;
 
   windowEvents: CalendarEvent[];
   sceneEvents: SceneEvent[];
@@ -176,7 +181,8 @@ interface CalendarStore {
   deriveScene: () => void;
   setWindowFrom: (fromIso: string, force?: boolean) => void;
   setWeekWindow: (weekStartIso: string) => void;
-  setVisibleWeeks: (weeks: number) => void;
+  setAutoWeeks: (weeks: number) => void;
+  setCalendarZoom: (zoom: number) => void;
   goToToday: () => void;
   jumpToDate: (value: string) => void;
   refreshCatalogAndScene: () => Promise<void>;
@@ -350,6 +356,17 @@ export const useStore = create<CalendarStore>((set, get) => {
   const initialWindow = defaultWeekWindow();
   const initialRange = initialCalendarRange();
 
+  const applyVisibleWeeks = (nextWeeks: number) => {
+    const state = get();
+    if (nextWeeks === state.visibleWeeks) return;
+    set({ visibleWeeks: nextWeeks });
+    const center = new Date(
+      (Date.parse(state.window.from) + Date.parse(state.window.to)) / 2,
+    );
+    const nextFrom = addWeeks(startOfWeek(center), -Math.floor(nextWeeks / 2));
+    get().setWindowFrom(nextFrom.toISOString(), true);
+  };
+
   return {
     initialized: false,
     initializing: false,
@@ -365,6 +382,8 @@ export const useStore = create<CalendarStore>((set, get) => {
     categoryFilter: null,
     viewPreset: 'iso',
     visibleWeeks: VISIBLE_WEEKS,
+    autoWeeks: VISIBLE_WEEKS,
+    calendarZoom: 1,
 
     windowEvents: [],
     sceneEvents: [],
@@ -498,19 +517,27 @@ export const useStore = create<CalendarStore>((set, get) => {
       get().setWindowFrom(start.toISOString());
     },
 
-    setVisibleWeeks(weeks) {
-      const nextWeeks = Math.min(
+    setAutoWeeks(weeks) {
+      const auto = Math.min(
         MAX_VISIBLE_WEEKS,
         Math.max(MIN_VISIBLE_WEEKS, Math.round(weeks)),
       );
       const state = get();
-      if (nextWeeks === state.visibleWeeks) return;
-      set({ visibleWeeks: nextWeeks });
-      const center = new Date(
-        (Date.parse(state.window.from) + Date.parse(state.window.to)) / 2,
+      if (auto === state.autoWeeks) return;
+      set({ autoWeeks: auto });
+      applyVisibleWeeks(effectiveWeeks(auto, state.calendarZoom));
+    },
+
+    setCalendarZoom(zoom) {
+      const nextZoom = Math.min(
+        MAX_CALENDAR_ZOOM,
+        Math.max(MIN_CALENDAR_ZOOM, zoom),
       );
-      const nextFrom = addWeeks(startOfWeek(center), -Math.floor(nextWeeks / 2));
-      get().setWindowFrom(nextFrom.toISOString(), true);
+      const state = get();
+      const nextWeeks = effectiveWeeks(state.autoWeeks, nextZoom);
+      if (nextZoom === state.calendarZoom && nextWeeks === state.visibleWeeks) return;
+      set({ calendarZoom: nextZoom });
+      applyVisibleWeeks(nextWeeks);
     },
 
     goToToday() {

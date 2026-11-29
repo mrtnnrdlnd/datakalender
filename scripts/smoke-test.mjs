@@ -165,10 +165,15 @@ try {
   await page.screenshot({ path: resolve(outDir, 'smoke-calendar.png') });
 
   // The drag intentionally moved the window away from the demo data; return to
-  // today before testing the metric view and 3D picking.
+  // today before testing the day-cube zoom and 3D picking.
   await page.getByRole('button', { name: 'Idag' }).click();
   await page.waitForTimeout(700);
 
+  const weeksFor = () =>
+    page.evaluate(() =>
+      Number(document.querySelector('main')?.getAttribute('data-visible-weeks') ?? 0),
+    );
+  const weeksBeforeWheel = await weeksFor();
   const dateBeforeWheel = await page
     .locator('input[aria-label="Gå till datum"]')
     .inputValue();
@@ -180,10 +185,79 @@ try {
     await page.mouse.wheel(0, 300);
   }
   await page.waitForTimeout(700);
-  const dateAfterWheel = await page
+  const weeksAfterZoomOut = await weeksFor();
+  const dateAfterZoomOut = await page
     .locator('input[aria-label="Gå till datum"]')
     .inputValue();
-  const wheelWorked = dateAfterWheel !== dateBeforeWheel;
+  // Zooming recenters the window, so the view's centre should stay put even
+  // though the start date moves.
+  const centerShiftDays =
+    Math.abs(
+      Date.parse(dateAfterZoomOut) +
+        (weeksAfterZoomOut / 2) * 7 * 86_400_000 -
+        (Date.parse(dateBeforeWheel) + (weeksBeforeWheel / 2) * 7 * 86_400_000),
+    ) / 86_400_000;
+  const wheelZoomWorked =
+    weeksAfterZoomOut > weeksBeforeWheel && centerShiftDays <= 7;
+  await page.screenshot({ path: resolve(outDir, 'smoke-zoom-out.png') });
+
+  if (canvasBox) await page.mouse.wheel(0, -300);
+  await page.waitForTimeout(700);
+  const weeksAfterZoomIn = await weeksFor();
+  const wheelZoomRestored = Math.abs(weeksAfterZoomIn - weeksBeforeWheel) <= 1;
+
+  const weeksBeforePinch = weeksAfterZoomIn;
+  if (canvasBox) {
+    await page.evaluate(() => {
+      const canvas = document.querySelector('canvas');
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height * 0.8;
+      const fire = (type, pointerId, clientX) => {
+        canvas.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            pointerId,
+            pointerType: 'touch',
+            isPrimary: pointerId === 1,
+            button: 0,
+            buttons: 1,
+            clientX,
+            clientY: y,
+          }),
+        );
+      };
+      fire('pointerdown', 1, x - 60);
+      fire('pointerdown', 2, x + 60);
+      fire('pointermove', 1, x - 150);
+      fire('pointermove', 2, x + 150);
+      fire('pointerup', 1, x - 150);
+      fire('pointerup', 2, x + 150);
+    });
+  }
+  await page.waitForTimeout(700);
+  const weeksAfterPinch = await weeksFor();
+  const pinchZoomWorked = weeksAfterPinch < weeksBeforePinch;
+  await page.screenshot({ path: resolve(outDir, 'smoke-zoom-in.png') });
+
+  await page.locator('button[title="Återställ zoom till 1:1"]').click();
+  await page.waitForTimeout(700);
+  const weeksAfterReset = await weeksFor();
+  const zoomResetWorked = weeksAfterReset === weeksBeforeWheel;
+
+  for (let click = 0; click < 4; click += 1) {
+    await page.locator('button[title="Zooma ut dagskuberna"]').click();
+    await page.waitForTimeout(250);
+  }
+  await page.waitForTimeout(600);
+  const weeksAtMinZoom = await weeksFor();
+  const zoomOutLimitWorked = weeksAtMinZoom === 32;
+  await page.screenshot({ path: resolve(outDir, 'smoke-zoom-max.png') });
+  await page.locator('button[title="Återställ zoom till 1:1"]').click();
+  await page.waitForTimeout(700);
+  const weeksAfterSecondReset = await weeksFor();
+
   await page.getByRole('button', { name: 'Idag' }).click();
   await page.waitForTimeout(700);
 
@@ -325,7 +399,18 @@ try {
         viewPresetWorked,
         weekButtonWorked,
         calendarDragWorked,
-        wheelWorked,
+        weeksBeforeWheel,
+        weeksAfterZoomOut,
+        weeksAfterZoomIn,
+        weeksAfterPinch,
+        weeksAfterReset,
+        weeksAtMinZoom,
+        weeksAfterSecondReset,
+        wheelZoomWorked,
+        wheelZoomRestored,
+        pinchZoomWorked,
+        zoomResetWorked,
+        zoomOutLimitWorked,
         mobileLayout,
         dateBeforeWeek,
         dateAfterButton,
@@ -352,7 +437,20 @@ try {
   if (!viewPresetWorked) throw new Error('Kameravyerna kunde inte väljas.');
   if (!weekButtonWorked) throw new Error('Veckopilarna flyttade inte kalenderfönstret.');
   if (!calendarDragWorked) throw new Error('Drag i 3D-kalendern flyttade inte veckofönstret.');
-  if (!wheelWorked) throw new Error('Skroll i 3D-kalendern flyttade inte veckofönstret.');
+  if (!wheelZoomWorked) {
+    throw new Error('Skroll i 3D-kalendern zoomade inte ut dagskuberna kring mitten.');
+  }
+  if (!wheelZoomRestored) {
+    throw new Error('Skroll tillbaka återställde inte dagskubernas zoom.');
+  }
+  if (!pinchZoomWorked) throw new Error('Nyp i 3D-kalendern zoomade inte dagskuberna.');
+  if (!zoomResetWorked) throw new Error('1:1-knappen återställde inte veckoantalet.');
+  if (!zoomOutLimitWorked) {
+    throw new Error(`Max utzoomning gav ${weeksAtMinZoom} veckor; förväntade 32.`);
+  }
+  if (weeksAfterSecondReset !== weeksBeforeWheel) {
+    throw new Error('1:1 efter max utzoomning återställde inte veckoantalet.');
+  }
   if (!mobileLayout) throw new Error('Mobil layout saknar canvas.');
   if (!mobileLayout.canvasFillsMain) {
     throw new Error('3D-canvasen fyller inte mobilens main-yta.');
