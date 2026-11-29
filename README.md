@@ -72,11 +72,11 @@ y = r - R
 
 **Rendering:**
 
-- `interval`-marks blir `fillRect` i platt läge och annulära sektorer (`ctx.arc` med inre/yttre radie) i hjulläget. Händelser får alltid en minsta bredd så att korta pass syns. Dagcellerna är också `interval`-marks: i platt läge en kvadratisk ruta i veckokolumnen, i hjulet en sektor i den inre ringen.
+- `interval`-marks blir `fillRect` i platt läge och annulära sektorer (`ctx.arc` med inre/yttre radie) för händelsestaplar i hjulläget. Händelser får alltid en minsta bredd så att korta pass syns. Dagcellerna är också `interval`-marks men ritas **alltid som rundade rutor** (`roundRect`), även när vyn är böjd: rutan roteras då med `tangentAngle` så att den följer kurvaturen.
 - `area`-marks ritar de fyllda veckoserierna (en per kategori) och kalenderpanelen under baslinjen. Alla serier överlagras i samma area och delar y-skala.
 - `rule`-marks ritar dag-, vecko- och månadslinjer: vertikala i platt läge, radiella ekrar i hjulet. Vecko- och månadslinjer spänner över både grafen och kalendern så att tidsaxeln delas; dagens datum markeras med en cyan linje.
 - `point`-marks markerar händelserna på respektive veckoserie; vald händelse blir vit och får en kontur.
-- Hjulets mitt visar årtalet och centrumdatumet. Månadsnamnen placeras runt ringen och vänds så att de går att läsa. Veckonummer och veckodagsbokstäver ritas bara i det platta läget, där de behövs.
+- Hjulets mitt visar årtalet och centrumdatumet. Veckonummer och månadsnamn projiceras och roteras med kurvaturen; månaderna hamnar strax innanför kalenderbandet och vänds så att de går att läsa. Veckonummer ritas så länge veckonummerraden har plats, veckodagsbokstäverna bara i det platta läget.
 
 **Tidsfönstret** (`store.window`) härleds från centrum, skala och böjning och är alltid högst ett år. När du panorera utanför det cachade intervallet laddas en ny range via DuckDB. Kategorifiltret slår igenom på serierna; veckoserierna grupperas per kategori och vecka så att de alltid ligger i linje med kalenderns kolumner.
 

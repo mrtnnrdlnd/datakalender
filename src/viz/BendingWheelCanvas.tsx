@@ -12,6 +12,7 @@ import {
   projectPoint,
   smoothstep,
   TAU,
+  tangentAngle,
   type ProjectionFrame,
 } from './gog/projection';
 import type { GogScene } from './gog/schema';
@@ -164,6 +165,32 @@ function drawValueLabels(
   ctx.restore();
 }
 
+function drawRotatedLabel(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectionFrame,
+  text: string,
+  x: number,
+  y: number,
+  allowFlip: boolean,
+): void {
+  const point = projectPoint(frame, x, y);
+  if (
+    point.sx < frame.contentLeft ||
+    point.sx > frame.width + 60 ||
+    point.sy < -40 ||
+    point.sy > frame.height + 40
+  ) {
+    return;
+  }
+  const theta = tangentAngle(frame, x);
+  const upsideDown = allowFlip && Math.cos(theta) < 0;
+  ctx.save();
+  ctx.translate(point.sx, point.sy);
+  ctx.rotate(theta + (upsideDown ? Math.PI : 0));
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
 function drawLabels(
   ctx: CanvasRenderingContext2D,
   frame: ProjectionFrame,
@@ -173,52 +200,27 @@ function drawLabels(
   const weeks = scene.labels.filter((label) => label.kind === 'week');
 
   ctx.save();
-  if (frame.k < 0.28) {
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Week numbers live in the strip between the baseline and the first day row,
+  // so they bend with the same arc as the calendar below them.
+  if (frame.calendarHeader >= 7) {
     ctx.font = `500 11px ${FONT}`;
     ctx.fillStyle = '#64748b';
-    const weekY = frame.Yc + Math.max(8, frame.calendarHeader * 0.55);
+    const weekY = -Math.max(6, frame.calendarHeader * 0.55);
     for (const label of weeks) {
-      const x = frame.Xc + label.x;
-      if (x < frame.contentLeft || x > frame.width + 40) continue;
-      ctx.fillText(label.text, x, weekY);
+      drawRotatedLabel(ctx, frame, label.text, label.x, weekY, false);
     }
-    const calendarBottomY = frame.Yc + frame.calendarHeight;
-    const monthY = Math.min(
-      frame.height - 6,
-      calendarBottomY + (frame.height - calendarBottomY) / 2,
-    );
-    ctx.font = `600 11px ${FONT}`;
-    ctx.fillStyle = '#94a3b8';
-    for (const label of months) {
-      const x = frame.Xc + label.x;
-      if (x < frame.contentLeft || x > frame.width + 60) continue;
-      ctx.fillText(label.text, x, monthY);
-    }
-  } else {
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `600 11px ${FONT}`;
-    ctx.fillStyle = '#94a3b8';
-    for (const label of months) {
-      const theta = frame.kappa * label.x;
-      const point = projectPoint(frame, label.x, frame.plotHeight + 16);
-      if (
-        point.sx < -80 ||
-        point.sx > frame.width + 80 ||
-        point.sy < -40 ||
-        point.sy > frame.height + 40
-      ) {
-        continue;
-      }
-      const flip = Math.cos(theta) < 0;
-      ctx.save();
-      ctx.translate(point.sx, point.sy);
-      ctx.rotate(theta + (flip ? Math.PI : 0));
-      ctx.fillText(label.text, 0, 0);
-      ctx.restore();
-    }
+  }
+
+  // Months sit just inside the calendar band (below it in flat mode) and are
+  // rotated along the ring so they follow the curvature in every bend.
+  ctx.font = `600 11px ${FONT}`;
+  ctx.fillStyle = '#94a3b8';
+  const monthY = -(frame.calendarHeight + 14);
+  for (const label of months) {
+    drawRotatedLabel(ctx, frame, label.text, label.x, monthY, true);
   }
   ctx.restore();
 }

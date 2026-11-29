@@ -10,6 +10,7 @@ import {
   maxFlatPixelsPerDay,
   pixelsPerDayForDays,
   projectPoint,
+  tangentAngle,
   TAU,
   windowDaysFor,
   wheelGeometry,
@@ -164,6 +165,13 @@ describe('bending projection', () => {
   it('converts between canvas and projection angles', () => {
     expect(angleToCanvas(0)).toBeCloseTo(-Math.PI / 2, 6);
     expect(angleToCanvas(Math.PI / 2)).toBeCloseTo(0, 6);
+  });
+
+  it('gives labels the tangent angle of the bent time axis', () => {
+    expect(tangentAngle(frameAt(20), 120)).toBe(0);
+    const wheel = frameAt(GEOMETRY.wheelPixelsPerDay);
+    expect(tangentAngle(wheel, 240)).toBeCloseTo(wheel.kappa * 240, 6);
+    expect(tangentAngle(wheel, 0)).toBe(0);
   });
 
   it('grows the window towards one year but never beyond it', () => {

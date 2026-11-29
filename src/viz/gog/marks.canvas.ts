@@ -3,6 +3,7 @@ import {
   angleToCanvas,
   projectPoint,
   TAU,
+  tangentAngle,
   type ProjectionFrame,
 } from './projection';
 import type {
@@ -35,7 +36,7 @@ function drawFlatBox(
   const height = Math.max(Math.abs(mark.y1 - mark.y0), 0.75);
   ctx.globalAlpha = mark.opacity;
   ctx.fillStyle = mark.fill;
-  if (mark.kind === 'interval' && mark.y1 <= 0) {
+  if (mark.kind === 'interval' && mark.y0 < 0 && mark.y1 <= 0) {
     const radius = Math.min(8, width * 0.22, height * 0.22);
     ctx.beginPath();
     ctx.roundRect(left, top, width, height, radius);
@@ -87,13 +88,52 @@ function drawSector(
   ctx.globalAlpha = 1;
 }
 
+function drawCurvedCalendarCell(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectionFrame,
+  mark: IntervalMark,
+): void {
+  const xMid = (mark.x0 + mark.x1) / 2;
+  const yMid = (mark.y0 + mark.y1) / 2;
+  const center = projectPoint(frame, xMid, yMid);
+  const left = projectPoint(frame, Math.min(mark.x0, mark.x1), yMid);
+  const right = projectPoint(frame, Math.max(mark.x0, mark.x1), yMid);
+  const width = Math.hypot(right.sx - left.sx, right.sy - left.sy);
+  const height = Math.abs(mark.y1 - mark.y0);
+  if (width < 0.6 || height < 0.6) return;
+  const radius = Math.min(8, width * 0.22, height * 0.22);
+
+  // Keep the rounded square geometry from the flat view; only the tangent
+  // rotation follows the bend, so days stay rounded cubes in every zoom.
+  ctx.save();
+  ctx.translate(center.sx, center.sy);
+  ctx.rotate(tangentAngle(frame, xMid));
+  ctx.globalAlpha = mark.opacity;
+  ctx.fillStyle = mark.fill;
+  ctx.beginPath();
+  ctx.roundRect(-width / 2, -height / 2, width, height, radius);
+  ctx.fill();
+  if (mark.selected) {
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawInterval(
   ctx: CanvasRenderingContext2D,
   frame: ProjectionFrame,
   mark: IntervalMark,
 ): void {
-  if (frame.k < 1e-4) drawFlatBox(ctx, frame, mark, mark.selected);
-  else drawSector(ctx, frame, mark, mark.selected);
+  if (mark.y0 < 0 && mark.y1 <= 0 && frame.k >= 1e-4) {
+    drawCurvedCalendarCell(ctx, frame, mark);
+  } else if (frame.k < 1e-4) {
+    drawFlatBox(ctx, frame, mark, mark.selected);
+  } else {
+    drawSector(ctx, frame, mark, mark.selected);
+  }
 }
 
 function drawArea(

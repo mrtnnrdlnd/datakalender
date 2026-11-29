@@ -154,6 +154,15 @@ try {
   const centerX = canvasBox ? canvasBox.x + canvasBox.width / 2 : 720;
   const centerY = canvasBox ? canvasBox.y + canvasBox.height / 2 : 450;
 
+  // A small zoom-out leaves the timeline partially bent. Day cells must stay
+  // rounded and the week/month labels must follow the arc there too.
+  await page.mouse.move(centerX, centerY);
+  await page.mouse.wheel(0, 70);
+  await page.waitForTimeout(700);
+  const partialView = await readView();
+  const partialBendWorked = partialView.bend > 0.04 && partialView.bend < 0.9;
+  await page.screenshot({ path: resolve(outDir, 'smoke-bend.png') });
+
   // Zoom out until the timeline closes into the year wheel.
   await page.mouse.move(centerX, centerY);
   for (let step = 0; step < 10; step += 1) {
@@ -416,6 +425,8 @@ try {
         initialView,
         seededView,
         cellsAreSquare,
+        partialView,
+        partialBendWorked,
         wheelView,
         wheelCenterDriftDays,
         afterReset,
@@ -466,6 +477,9 @@ try {
     throw new Error(
       `Dagcellerna är inte kvadratiska (cell=${seededView.cell}, vecka=${seededView.weekWidth}).`,
     );
+  }
+  if (!partialBendWorked) {
+    throw new Error(`Delvis böjning gav bend=${partialView.bend}.`);
   }
   if (seededView.events < 20) {
     throw new Error(`Exempeldata gav bara ${seededView.events} händelser.`);

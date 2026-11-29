@@ -333,6 +333,15 @@ export function angleToCanvas(theta: number): number {
   return theta - Math.PI / 2;
 }
 
+/**
+ * Screen rotation of the time axis at data `x`. Zero on the flat timeline and
+ * the tangent angle of the ring once bent, so labels and rounded cells follow
+ * the curvature.
+ */
+export function tangentAngle(frame: ProjectionFrame, x: number): number {
+  return frame.k < FLAT_EPSILON ? 0 : frame.kappa * x;
+}
+
 export function timeToX(frame: ProjectionFrame, timeMs: number): number {
   return ((timeMs - frame.centerMs) / DAY_MS) * frame.pixelsPerDay;
 }
