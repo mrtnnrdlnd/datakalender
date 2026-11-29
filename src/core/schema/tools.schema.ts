@@ -166,8 +166,14 @@ export const StagedMutationOutputSchema = z.object({
 export const FocusViewInputSchema = z.object({
   from: OptionalInstantSchema.describe('Valfri ny start för tidsfönstret.'),
   to: OptionalInstantSchema.describe('Valfritt nytt slut (exklusivt) för tidsfönstret.'),
-  category: z.string().min(1).max(60).optional().describe('Zooma in en kategori (Z-axeln).'),
-  metric: z.string().min(1).max(40).optional().describe('Byt aktivt mätvärde på Y-axeln.'),
+  category: z.string().min(1).max(60).optional().describe('Filtrera på en kategori.'),
+  metric: z.string().min(1).max(40).optional().describe('Byt aktivt mätvärde.'),
+  zoom: z
+    .enum(['year', 'quarter', 'month', 'week'])
+    .optional()
+    .describe(
+      'Zoomnivå: year visar det slutna årshjulet, quarter/month/week zoomar in tidslinjen.',
+    ),
 });
 
 export const FocusViewOutputSchema = z.object({

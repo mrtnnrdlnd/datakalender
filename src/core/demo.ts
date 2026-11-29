@@ -138,7 +138,7 @@ function mulberry32(seed: number): () => number {
 
 /**
  * Deterministic-ish sample calendar relative to `now`, spread over the last
- * five weeks and the coming week so the 3D view has something to show.
+ * five weeks and the coming week so the visualization has something to show.
  */
 export function createDemoEvents(now: Date = new Date(), seed = 42): CalendarEvent[] {
   const random = mulberry32(seed);
@@ -182,7 +182,7 @@ export function createDemoEvents(now: Date = new Date(), seed = 42): CalendarEve
               title: template.title,
               description:
                 random() < 0.25
-                  ? 'Exempeldata skapad av Datakalender för att visa 3D-vyn.'
+                  ? 'Exempeldata skapad av Datakalender för att visa tidslinjen och årshjulet.'
                   : undefined,
               start: start.toISOString(),
               end: end.toISOString(),

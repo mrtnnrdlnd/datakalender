@@ -1,27 +1,29 @@
 # CLAUDE.md — Arkitektur och kodregler
 
 ## 1. Systemöversikt
-Detta är en helt backend-fri Progressive Web App (PWA) för en 3D-datakalender med lokal lagring, GitHub-backup och en BYOK LLM-agent.
-- **UI & 3D:** React 19, TypeScript (strict), Tailwind CSS, React Three Fiber (`@react-three/fiber`), Three.js.
+Detta är en helt backend-fri Progressive Web App (PWA) för en datakalender med ett **böjbart årshjul** och lokal lagring, GitHub-backup och en BYOK LLM-agent.
+- **UI & visualisering:** React 19, TypeScript (strict), Tailwind CSS, HTML5 Canvas 2D, Grammar of Graphics (d3-scale/d3-array/d3-shape) och `@observablehq/plot` för analysgrafer.
 - **Lokal lagring:** Partitionerade JSONL-filer i webbläsarens Origin Private File System (OPFS).
 - **Frågemotor:** DuckDB-Wasm i en dedikerad WebWorker som läser OPFS och bygger ett typat relationssnapshot.
 - **Backup & Synk:** GitHub REST API (`@octokit/rest`) — INTE `isomorphic-git` över rå Git HTTP (på grund av CORS i webbläsare).
 - **LLM-agent:** Vercel AI SDK (`ai`) direkt i klienten med Bring Your Own Key (BYOK).
+- **Gest- och skalningslager:** `@use-gesture/react` för drag/nyp, d3 för tid-, bana- och mätvärdesskalor.
 
 ## 2. Strikta arkitekturgränser
-1. **Ingen SQL i UI eller 3D:** All SQL ska ligga i `src/core/db/queries.ts` och exekveras i `duckdb.worker.ts`.
-2. **Isolerad 3D-scen:** Komponenter under `src/scene/` får INTE importera DuckDB, OPFS, Octokit eller Vercel AI SDK. De tar enbart emot färdigaggregerad data och veckofönster via `src/state/store.ts`.
-3. **Zod som enda sanningskälla:** Alla datastrukturer för JSONL-rader och LLM-verktyg definieras i `src/core/schema/` med Zod. Härled TypeScript-typer via `z.infer<typeof ...>`.
+1. **Ingen SQL i UI eller visualisering:** All SQL ska ligga i `src/core/db/queries.ts` och exekveras i `duckdb.worker.ts`.
+2. **Isolerad visualisering:** Komponenter under `src/viz/` får INTE importera DuckDB, OPFS, Octokit eller Vercel AI SDK. De tar enbart emot färdigaggregerad data (händelser, kategorier, mätvärden) och vyns tillstånd via `src/state/store.ts`. De får inte heller läsa OPFS eller starta workers.
+3. **Zod som enda sanningskälla:** Alla datastrukturer för JSONL-rader och LLM-verktyg definieras i `src/core/schema/` med Zod. GoG-scener, marks och Plot-specs definieras i `src/viz/gog/schema.ts` med Zod. Härled TypeScript-typer via `z.infer<typeof ...>`.
 
 ## 3. Datalager: OPFS + JSONL + DuckDB-Wasm
 - **Mappstruktur i OPFS:** Lagra händelser Hive-partitionerat per år och månad:
   `data/year=YYYY/month=MM/events.jsonl`
 - **Format:** Varje rad i `.jsonl` är ett kompakt JSON-objekt validerat mot `CalendarEventSchema` (UTC-tidsstämplar i ISO-8601, `timezone` som IANA-sträng, `metrics` som platt nyckel-värde med `number`, `tags` som `string[]`).
 - **DuckDB-koppling:**
-  - Kör alltid DuckDB-Wasm i `src/core/db/duckdb.worker.ts` så att huvudtråden (60–120 fps 3D) aldrig blockeras.
+  - Kör alltid DuckDB-Wasm i `src/core/db/duckdb.worker.ts` så att huvudtråden aldrig blockeras.
   - Läs OPFS-partitionerna i workern, validera raderna med Zod och bygg ett typat snapshot: `event_rows`, `event_metrics`, `event_tags`. Exponera sedan en samlad SQL-vy `events` där `metrics` är `MAP(VARCHAR, DOUBLE)` och `tags` är `VARCHAR[]`.
   - **Inga DuckDB-extensions i runtime.** `read_json_auto`/ICU laddas ned från nätet och kraschar i en trådad COI-worker, vilket bryter offline-läget. Använd enbart core-funktioner (`map_from_entries`, `map_extract_value`, `list_contains`, `strftime`, `date_trunc`) och `TIMESTAMP` i UTC utan `TIMESTAMPTZ`/`AT TIME ZONE`.
   - Registrera inte OPFS-filhandtag med `BROWSER_FSACCESS`: ett persistent sync access-handtag låser filerna mot skrivningar. OPFS är fortfarande enda sanningskällan; workern läser om och bygger om snapshotet vid varje refresh.
+- **Datacache:** Store laddar ett intervall på ungefär ±400 dagar kring vyns centrum (max 5 000 händelser). När vyn rör sig utanför intervallet laddas en ny range. Visa inte mer än ett år i taget i årshjulet.
 
 ## 4. GitHub REST API-synk (`src/core/sync/github.sync.ts`)
 - Använd `@octokit/rest` mot `/repos/{owner}/{repo}/contents/{path}`.
@@ -34,35 +36,48 @@ Detta är en helt backend-fri Progressive Web App (PWA) för en 3D-datakalender 
 ## 5. LLM-agent & BYOK (`src/agent/`)
 - **Nyckelsäkerhet:** Lagra API-nycklar och GitHub Personal Access Token (PAT) enbart i IndexedDB via `src/core/storage/keystore.ts` (`idb-keyval`). Skriv ALDRIG nycklar till OPFS `data/`-mappen eller till GitHub.
 - **Anthropic CORS:** Vid instansiering av `@ai-sdk/anthropic` i webbläsaren måste headern `'anthropic-dangerous-direct-browser-access': 'true'` skickas med.
-- **Systemprompt:** Injicera alltid aktuell lokal tid, veckodag och användarens IANA-tidszon i systemprompten vid varje anrop.
-- **Skyddsräcken (Guardrails):**
+- **Systemprompt:** Injicera alltid aktuell lokal tid, veckodag, användarens IANA-tidszon, aktivt tidsfönster och aktuell böjning/zoom i systemprompten vid varje anrop.
+- **Skyddsräck (Guardrails):**
   - Verktyg som skapar, ändrar eller tar bort händelser MÅSTE ha parametern `dry_run: z.boolean().default(true)`.
   - Agenten kör först med `dry_run: true`, visar konsekvensen i chatten och anropar med `dry_run: false` först efter användarens bekräftelse.
   - `dry_run: false` är dessutom blockerat i verktyget: en mutation blir en `CalendarMutationPlan` i Zustand som först verkställs när användaren klickar **Bekräfta**.
-  - Ge agenten navigeringsverktyget (`focus_3d_view`) som flyttar kalenderfönstret till veckan som innehåller ett datum samt byter kategori/mätvärde. 3D-kameran är fast och styrs aldrig av agenten.
+  - Ge agenten navigeringsverktyget **`focus_view`** (inte `focus_3d_view`). Det flyttar tidsfönstret, zoomar tidslinjen/årshjulet (`zoom: year | quarter | month | week`) och byter kategori/mätvärde. Agenten styr aldrig någon kamera – det finns ingen kamera.
 
-## 6. 3D-visualisering (`src/scene/`)
-- **Fast kamera:** `CalendarCanvas.tsx` använder fasta kamerariktningar (ingen `OrbitControls`, ingen zoom). Användaren väljer mellan vyerna `iso`, `front`, `left`, `right` och `high` via `store.viewPreset`. Kameran fit:ar mot scenens synliga innehåll – stapelkuvert, axlar, etiketter och kubvägg, inte tomma bounding-box-hörn – centrerar den projicerade ytan och backar tills den täcker ca 97 % av ramen. Därför fyller grafen och kalendern både bredd och höjd, även på smala eller ultrabreda viewports.
-- **Instanced Rendering:** Använd alltid `<instancedMesh>` i `EventInstances.tsx` för händelsestaplar. Skapa ALDRIG enskilda `<mesh>`-komponenter per kalenderhändelse.
-- **Tidsaxeln är veckor:** X-axeln visar 4–32 ISO-veckor som auto-anpassas efter skärmens proportioner, och 2–32 veckor när användaren zoomar dagskuberna. Intervallet får alltid sitt intervall från `store.window`, som sätts kontinuerligt av drag i `src/scene/DayCubes.tsx`, av veckopilarna i topbaren eller av zoom (skroll/nyp/knappar) som ändrar antalet veckor.
-- **Prestanda i animationsloopen:**
-  - Använd aldrig React `useState` eller Zustand-prenumerationer som triggar omrendering inuti `useFrame`. Läs tillstånd via `useStore.getState()` i `useFrame`.
-  - Uppdatera `InstancedMesh`-matriser och färger via återanvända `THREE.Object3D` och `THREE.Color`-instanser endast när aggregerad data ändras.
-  - Anropa `.dispose()` på geometrier och material vid unmount.
+## 6. Grammar of Graphics och projektion (`src/viz/gog/`)
+- **Renderingen är uppdelad i rena steg:** `scene.ts` mappar data till marks via `scales.ts`; `marks.canvas.ts` projicerar och ritar; `projection.ts` äger all böjningsmatematik. Ingen SQL eller dataläsning i dessa filer.
+- **Zod:** Varje scen valideras mot `GogSceneSchema` innan den ritas. Marktyperna är `interval`, `area`, `point` och `rule`. Lägg inte till nya marktyper utan att uppdatera schemat och ritaren.
+- **Kontinuerlig böjning:** Låt `k ∈ [0, 1]` styras av `pixelsPerDay` relativt hjulets passform. Vid `k = 0` är tidslinjen platt; vid `k = 1` gäller `365,25 × pixelsPerDay = 2πR` och cirkeln sluts. Interpolera mjukt (logaritmiskt + smoothstep), aldrig i diskreta hopp.
+- **Projektionsformler:** Följ den matematiska specifikationen i `projection.ts`:
+  - Platt: `sx = Xc + x`, `sy = Yc - y`.
+  - Böjt: `kappa = 2πk / W_year`, `R = 1/kappa`, `theta = kappa * x`, `sx = Xc + (R + y) sin(theta)`, `sy = Yc + R - (R + y) cos(theta)`.
+  - Canvas-vinklar: `canvasAngle = theta - π/2`.
+  - Invers: `dx`, `dy`, `r`, `theta = atan2(dx, dy)`, `x = theta / kappa`, `y = r - R`.
+- **Centrering:** Vid `k = 1` placeras hjulets centrum på skärmens mitt, vilket innebär att baslinjens tangent `Yc = hjulmitt − R`. Hela hjulet (inte bara tangentpunkten) ska vara centrerat och rymmas med marginal för månadsetiketter.
+- **Hjulets geometri:** Ringens yttre radie är cirka 40 % av skärmens kortaste sida. Ringens tjocklek får inte bero på antalet kategorier, så att böjningen inte hoppar när data laddas; endast banhöjden i platt läge får variera med antalet kategorier.
+- **Marks i canvas:**
+  - `interval`: `fillRect` i platt läge, annulär sektor med `ctx.arc` (inre/yttre radie) i hjulläget. Korta händelser ska ha en minsta bredd så att de syns.
+  - `area`: kategoribanornas/ringarnas bakgrund.
+  - `rule`: vertikala linjer i platt läge, radiella ekrar i hjulet. Dagens datum markeras separat.
+  - `point`: händelsernas topp, vald händelse i vitt.
+- **Hit-testing:** Använd alltid `invertPoint()` och jämför mot marksens datakoordinater. Använd aldrig DOM-element per händelse eller webbläsarens `elementFromPoint`. Toleransen ska vara i datapixlar så att den fungerar lika bra platt som böjt.
 
-## 7. 3D-veckokalender (`src/scene/DayCubes.tsx` + `src/core/calendar.ts`)
-- Dagarna renderas som en `instancedMesh` med kvadratiska kuber i veckokolumner × 7 dagrader. `visibleWeeksForViewport()` räknar fram ett auto-fit på 4–32 veckor från canvasens proportioner så att hela kompositionen får samma bredd/höjd-förhållande som skärmen, och zoomfaktorn `store.calendarZoom` (0,5–2,5) ger via `effectiveWeeks()` ett fönster på 2–32 veckor. `dayGridMetrics()` skalar kubstorleken med veckobredden så att kalendern fyller bredden och hjälper till att fylla höjden. Kolumnerna ligger på grafens veckopositioner i samma z-plan som x-axelns veckoetiketter; kantkolumner klipps med `clippingPlanes`.
-- Antalet synliga veckor ligger i `store.visibleWeeks` (2–32). `store.autoWeeks` håller viewportens auto-fit (4–32), `store.calendarZoom` användarens zoom (1 = auto-fit). `setAutoWeeks()` räknar bara om fönstret när auto-fiten ändras, och `setCalendarZoom()`/`effectiveWeeks()` recentrerar fönstret kring dess mitt så att zoomningen sker ”på plats”. Dagens vecka ligger nära mitten som standard.
-- Dagaggregat på lokal dag: dominant kategori, dagens datum ljusgrått, aktuell vecka streckad ram, vald händelse vit/utskjutande kub.
-- Dra kontinuerligt i den nedre halvan av canvasen: `setWindowFrom()` flyttar starttiden i millisekunder, så veckokolumnerna glider med grafen i stället för att hoppa hela veckor. **Skroll eller nyp** i samma område zoomar dagskuberna genom att ändra antalet veckor (`setCalendarZoom`), aldrig kameran. Veckopilarna i topbaren, **Idag**, datumväljaren och zoomkontrollen (− / + / 1:1) gör samma typ av fönsterändring. Klick på en kub markerar dagens första händelse.
-- Kubkalendern använder `store.windowEvents` så kategorifiltret slår igenom; `store.calendarEvents` cachar hela intervallet så veckobyten inte kräver ny DuckDB-fråga. Endast hopp utanför intervallet laddar om via `calendarRangeAroundWeek()`.
-- Alla dagaggregat görs på **lokal** dag (`localDayKey`), medan lagring och SQL är UTC.
-- Ingen 2D-kalenderpanel: kalendern är en del av 3D-scenen och kameran är fast.
+## 7. Böjbar vy, state och interaktion
+- **Store-modellen:** `store.centerMs` (vycentrum), `store.pixelsPerDay` (skala) och `store.viewport` (canvasens CSS-storlek) är sanningskällan. Härled `store.bend`, `store.visibleDays` och `store.window` i `computeViewState()`; sätt dem aldrig manuellt på olika håll.
+- **Fönstret:** `window` får vara högst ett år och centreras kring `centerMs`. Vid `k = 1` är det exakt 365,25 dagar; årsgränsen möts vid hjulets nederkant. Ladda om data utanför cachen, inte vid varje drag.
+- **Interaktion:**
+  - Drag panorerar tiden linjärt (`centerMs -= dx / pixelsPerDay`), oavsett böjning.
+  - Skroll och nyp zoomar kring pekarens horisontella position (`offset = px - Xc`). Använd inte den inversa vinkeln för zoomankaret: nära hjulets centrum är vinkeln instabil och kan hoppa ett halvår.
+  - Klick väljer händelse via invers träffyta. Ignorera klick som följer på drag/nyp. Använd en native `click`-lyssnare om `@use-gesture` filtrerar bort taps.
+  - Tangentbord: pilar panorerar, `+`/`−` zoomar, `Home` går till idag och `Escape` rensar valet.
+- **Topbar:** Datumfältet visar centrumdatumet. Veckopilarna flyttar centrum ±7 dagar. **Idag** centrerar på nuet. Zoomkontrollen visar dagar och böjning samt knapparna **−**, **+**, **Årshjul** och **1:1**.
+- **PlotChart:** `src/viz/PlotChart.tsx` äger Observable Plot-integrationen (Zod-spec, `ResizeObserver`, cleanup). Använd den i chattpanelen och detaljvyn i stället för att skapa plottar ad hoc.
+- **Prestanda:** Canvasen ritas i en `useLayoutEffect` när vy eller data ändras. Skapa inga React-tillstånd i en animationsloop och inga marks per händelse som DOM-noder. Anropa alltid `clearRect` och hantera DPR med en `setTransform`.
 
 ## 8. Kodstandard och verifiering
 - Undvik `any` och otypad `as`-casting.
-- Kör `npm run typecheck` och `npm run test` efter varje ändring i `src/core/` eller `src/agent/`. Kör även `npm run build` innan en ändring anses klar.
-- `npm run verify:sql` kör SQL-motorverifieringen mot DuckDB-Wasm i Node (utan extensions). `npm run smoke` bygger och kör en Chrome-baserad rök test av OPFS, worker och 3D.
+- Kör `npm run typecheck` och `npm run test` efter varje ändring i `src/core/`, `src/agent/` eller `src/viz/gog/`. Kör även `npm run build` innan en ändring anses klar.
+- `npm run verify:sql` kör SQL-motorverifieringen mot DuckDB-Wasm i Node (utan extensions). `npm run smoke` bygger och kör en Chrome-baserad rök test av OPFS, worker, canvasen, böjning/zoom, nyp, urval, Plot-grafer, offline och mobil.
+- Nya rena GoG-moduler ska ha Vitest-tester. Rendering med `ctx` testas via rök testet i Chrome, inte i Node.
 
 ## 9. Lokala implementationstillägg (viktigt för fortsatt arbete)
 - **Tombstones:** Borttagningar sparas som `deleted: true` i JSONL i stället för att raden tas bort. Det gör att GitHub-merge inte återupplivar borttagna händelser. Alla SQL-frågor filtrerar `deleted = false`.
@@ -70,4 +85,4 @@ Detta är en helt backend-fri Progressive Web App (PWA) för en 3D-datakalender 
 - **Relationssnapshot:** Inserts byggs i batcher (`buildInsertEventRowsSql` m.fl.) eftersom DuckDB-Wasm inte har ett smidigt appender-API i webbläsaren. Håll batchstorleken runt 400 händelser.
 - **Mänsklig bekräftelse:** Mutationsverktygen skapar alltid en pending mutation. `src/state/store.ts` kör `commitMutation()` + eventuell auto-synk när användaren bekräftar. Agenten kan alltså aldrig skriva data själv.
 - **Synk av metadata:** Senast kända GitHub-`sha` och lokala fingeravtryck sparas i IndexedDB. Oförändrade partitioner hoppas över för att spara API-anrop.
-- **Tester:** Core-modulerna (`schema`, `time`, `queries`, `github.sync`-hjälpare) är rena och testas i Vitest utan webbläsare. OPFS-, worker- och 3D-kod verifieras med `npm run typecheck`, `npm run build`, `npm run verify:sql` och `npm run smoke`.
+- **Tester:** Core-modulerna (`schema`, `time`, `queries`, `github.sync`-hjälpare) och GoG-modulerna (`projection`, `scales`, `schema`, `scene`) är rena och testas i Vitest utan webbläsare. OPFS-, worker-, canvas- och gestkod verifieras med `npm run typecheck`, `npm run build`, `npm run verify:sql` och `npm run smoke`.

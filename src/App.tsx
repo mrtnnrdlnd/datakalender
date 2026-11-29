@@ -1,12 +1,11 @@
 import { useEffect } from 'react';
 import {
   AlertTriangle,
-  ArrowUp,
-  Box,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  CircleDot,
   CloudUpload,
   Database,
   Info,
@@ -14,23 +13,20 @@ import {
   MessageSquare,
   Minus,
   MousePointerClick,
-  PanelLeft,
-  PanelRight,
   Plus,
   RefreshCw,
   RotateCcw,
   Settings,
   Sparkles,
-  Square,
   X,
 } from 'lucide-react';
-import { CalendarCanvas } from './scene/CalendarCanvas';
+import { BendingWheelCanvas } from './viz/BendingWheelCanvas';
 import { ChatDrawer } from './ui/ChatDrawer';
 import { EventInspector } from './ui/EventInspector';
 import { SettingsModal } from './ui/SettingsModal';
 import { useStore } from './state/store';
 import { dateInputValue, formatRangeLabel } from './core/time';
-import { addWeeks, MAX_CALENDAR_ZOOM, MIN_CALENDAR_ZOOM } from './core/calendar';
+import { MAX_PIXELS_PER_DAY, wheelGeometry } from './viz/gog/projection';
 
 function formatMetricValue(value: number): string {
   return new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 1 }).format(
@@ -76,23 +72,19 @@ function BootScreen() {
 }
 
 function TimeControls() {
-  const windowRange = useStore((state) => state.window);
+  const centerMs = useStore((state) => state.centerMs);
   const jumpToDate = useStore((state) => state.jumpToDate);
   const goToToday = useStore((state) => state.goToToday);
-  const setWindowFrom = useStore((state) => state.setWindowFrom);
-  const fromValue = dateInputValue(windowRange.from);
-
-  const shiftWeek = (delta: number) => {
-    const start = addWeeks(new Date(windowRange.from), delta);
-    setWindowFrom(start.toISOString());
-  };
+  const panDays = useStore((state) => state.panDays);
+  const centerDate = new Date(centerMs);
+  const centerValue = dateInputValue(centerDate.toISOString());
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <div className="flex items-center rounded-xl border border-white/[0.07] bg-white/[0.03] p-0.5">
         <button
           type="button"
-          onClick={() => shiftWeek(-1)}
+          onClick={() => panDays(-7)}
           className="grid h-7 w-6 place-items-center rounded-lg text-slate-400 transition hover:bg-white/[0.06] hover:text-slate-100"
           title="Föregående vecka"
           aria-label="Föregående vecka"
@@ -103,14 +95,14 @@ function TimeControls() {
           type="button"
           onClick={goToToday}
           className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-slate-100"
-          title="Visa de senaste veckorna"
+          title="Centrera vyn på idag"
         >
           <CalendarDays className="h-3.5 w-3.5 text-cyan-300" />
           Idag
         </button>
         <button
           type="button"
-          onClick={() => shiftWeek(1)}
+          onClick={() => panDays(7)}
           className="grid h-7 w-6 place-items-center rounded-lg text-slate-400 transition hover:bg-white/[0.06] hover:text-slate-100"
           title="Nästa vecka"
           aria-label="Nästa vecka"
@@ -120,110 +112,88 @@ function TimeControls() {
         <span className="mx-0.5 h-4 w-px bg-white/[0.07]" />
         <input
           type="date"
-          value={fromValue}
+          value={centerValue}
           onChange={(event) => jumpToDate(event.target.value)}
           className="h-7 w-[7.6rem] rounded-lg border-0 bg-transparent px-1.5 text-[11px] text-slate-300 outline-none focus:bg-white/[0.04]"
           aria-label="Gå till datum"
-          title="Sätt veckofönstrets startdatum"
+          title="Centrera vyn på datumet"
         />
       </div>
 
       <MetricSelect />
       <CategorySelect />
-      <ViewPresetControl />
-      <CalendarZoomControl />
+      <WheelZoomControl />
     </div>
   );
 }
 
-function CalendarZoomControl() {
-  const calendarZoom = useStore((state) => state.calendarZoom);
-  const visibleWeeks = useStore((state) => state.visibleWeeks);
-  const setCalendarZoom = useStore((state) => state.setCalendarZoom);
-  const percent = Math.round(calendarZoom * 100);
+function WheelZoomControl() {
+  const pixelsPerDay = useStore((state) => state.pixelsPerDay);
+  const visibleDays = useStore((state) => state.visibleDays);
+  const bend = useStore((state) => state.bend);
+  const viewport = useStore((state) => state.viewport);
+  const laneCount = useStore((state) => Math.max(state.dbState.categories.length, 1));
+  const zoomBy = useStore((state) => state.zoomBy);
+  const zoomToWheel = useStore((state) => state.zoomToWheel);
+  const resetZoom = useStore((state) => state.resetZoom);
+  const geometry = wheelGeometry(viewport.width, viewport.height, laneCount);
+  const wheel = bend > 0.98;
 
   return (
     <div
       className="flex items-center rounded-xl border border-white/[0.07] bg-white/[0.03] p-0.5"
       role="group"
-      aria-label="Zoom för dagskuberna"
+      aria-label="Zoom för tidslinjen och årshjulet"
     >
       <button
         type="button"
-        onClick={() => setCalendarZoom(calendarZoom / 1.25)}
-        disabled={calendarZoom <= MIN_CALENDAR_ZOOM}
+        onClick={() => zoomBy(0.8)}
+        disabled={pixelsPerDay <= geometry.wheelPixelsPerDay + 1e-6}
         className="grid h-7 w-6 place-items-center rounded-lg text-slate-400 transition hover:bg-white/[0.06] hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent"
-        title="Zooma ut dagskuberna"
-        aria-label="Zooma ut dagskuberna"
+        title="Zooma ut mot årshjulet"
+        aria-label="Zooma ut mot årshjulet"
       >
         <Minus className="h-3.5 w-3.5" />
       </button>
-      <span className="min-w-[4.6rem] px-1.5 text-center text-[10px] font-medium tabular-nums text-slate-400">
-        {visibleWeeks} v · {percent} %
+      <span className="min-w-[5.6rem] px-1.5 text-center text-[10px] font-medium tabular-nums text-slate-400">
+        {Math.round(visibleDays)} d · {wheel ? 'hjul' : `${Math.round(bend * 100)} %`}
       </span>
       <button
         type="button"
-        onClick={() => setCalendarZoom(calendarZoom * 1.25)}
-        disabled={calendarZoom >= MAX_CALENDAR_ZOOM}
+        onClick={() => zoomBy(1.25)}
+        disabled={pixelsPerDay >= MAX_PIXELS_PER_DAY - 1e-6}
         className="grid h-7 w-6 place-items-center rounded-lg text-slate-400 transition hover:bg-white/[0.06] hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent"
-        title="Zooma in dagskuberna"
-        aria-label="Zooma in dagskuberna"
+        title="Zooma in tidslinjen"
+        aria-label="Zooma in tidslinjen"
       >
         <Plus className="h-3.5 w-3.5" />
       </button>
       <span className="mx-0.5 h-4 w-px bg-white/[0.07]" />
       <button
         type="button"
-        onClick={() => setCalendarZoom(1)}
+        onClick={zoomToWheel}
+        className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-[10px] font-medium transition ${
+          wheel
+            ? 'bg-cyan-400/15 text-cyan-100'
+            : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-100'
+        }`}
+        title="Visa det slutna årshjulet"
+        aria-label="Visa det slutna årshjulet"
+        aria-pressed={wheel}
+      >
+        <CircleDot className="h-3 w-3" />
+        <span className="hidden md:inline">Årshjul</span>
+      </button>
+      <button
+        type="button"
+        onClick={resetZoom}
         className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-[10px] font-medium text-slate-400 transition hover:bg-white/[0.06] hover:text-slate-100"
-        title="Återställ zoom till 1:1"
-        aria-label="Återställ zoom till 1:1"
+        title="Återställ zoom"
+        aria-label="Återställ zoom"
       >
         <RotateCcw className="h-3 w-3" />
         1:1
       </button>
-    </div>
-  );
-}
-
-function ViewPresetControl() {
-  const viewPreset = useStore((state) => state.viewPreset);
-  const setViewPreset = useStore((state) => state.setViewPreset);
-  const options = [
-    { id: 'iso', label: 'Iso', icon: Box },
-    { id: 'front', label: 'Fram', icon: Square },
-    { id: 'left', label: 'Vänster', icon: PanelLeft },
-    { id: 'right', label: 'Höger', icon: PanelRight },
-    { id: 'high', label: 'Fågel', icon: ArrowUp },
-  ] as const;
-
-  return (
-    <div
-      className="flex items-center rounded-xl border border-white/[0.07] bg-white/[0.03] p-0.5"
-      role="group"
-      aria-label="Kameravy"
-    >
-      {options.map((option) => {
-        const Icon = option.icon;
-        const active = viewPreset === option.id;
-        return (
-          <button
-            key={option.id}
-            type="button"
-            onClick={() => setViewPreset(option.id)}
-            className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-[10px] font-medium transition ${
-              active
-                ? 'bg-cyan-400/15 text-cyan-100'
-                : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-200'
-            }`}
-            title={`Kameravy: ${option.label}`}
-            aria-pressed={active}
-          >
-            <Icon className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">{option.label}</span>
-          </button>
-        );
-      })}
     </div>
   );
 }
@@ -320,7 +290,7 @@ function TopBar() {
             Datakalender
           </div>
           <div className="text-[10px] uppercase tracking-[0.22em] text-slate-500">
-            3D · lokal-först
+            Årshjul · lokal-först
           </div>
         </div>
       </div>
@@ -385,23 +355,24 @@ function TopBar() {
   );
 }
 
-function SceneStats() {
+function WheelStats() {
   const windowRange = useStore((state) => state.window);
   const windowEvents = useStore((state) => state.windowEvents);
   const categories = useStore((state) => state.categories);
-  const sceneEvents = useStore((state) => state.sceneEvents);
+  const timelineEvents = useStore((state) => state.timelineEvents);
   const metricKey = useStore((state) => state.metricKey);
-  const visibleWeeks = useStore((state) => state.visibleWeeks);
+  const visibleDays = useStore((state) => state.visibleDays);
+  const bend = useStore((state) => state.bend);
   const truncated = useStore((state) => state.calendarTruncated);
   const refreshing = useStore((state) => state.refreshing);
 
-  const total = sceneEvents.reduce((sum, event) => sum + event.value, 0);
+  const total = timelineEvents.reduce((sum, event) => sum + event.value, 0);
 
   return (
     <div className="pointer-events-none absolute right-4 top-4 z-10 hidden max-w-[calc(100%-2rem)] select-none sm:block">
       <div className="rounded-2xl border border-white/[0.06] bg-[#0a1120]/70 px-4 py-3 shadow-xl backdrop-blur-md">
         <div className="text-[10px] font-medium uppercase tracking-[0.24em] text-slate-500">
-          Veckofönster
+          Tidsfönster
         </div>
         <div className="mt-0.5 text-base font-semibold tracking-tight text-slate-100">
           {formatRangeLabel(windowRange.from, windowRange.to)}
@@ -415,7 +386,8 @@ function SceneStats() {
             )}
             {windowEvents.length} händelser
           </span>
-          <span>{visibleWeeks} veckor</span>
+          <span>{Math.round(visibleDays)} dagar</span>
+          <span className="tabular-nums">{Math.round(bend * 100)} % hjul</span>
           <span>{categories.length} kategorier</span>
           <span className="text-slate-300">
             {metricKey === 'count' ? 'Antal' : metricKey}:{' '}
@@ -450,7 +422,7 @@ function EmptyState() {
   const emptyDatabase = dbEventCount === 0;
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-[21rem] top-2 z-10 flex items-center justify-center p-4 sm:p-6">
+    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4 sm:p-6">
       <div className="pointer-events-auto max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-white/[0.08] bg-[#0b1324]/85 p-7 text-center shadow-2xl backdrop-blur-xl">
         <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-cyan-400/20 to-violet-500/20 text-cyan-200 ring-1 ring-cyan-400/20">
           <Sparkles className="h-6 w-6" />
@@ -460,10 +432,10 @@ function EmptyState() {
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-slate-400">
           {emptyDatabase
-            ? 'Ladda exempeldata för att se 3D-vyn, eller skapa egna händelser via agenten.'
+            ? 'Ladda exempeldata för att se tidslinjen och det böjbara årshjulet, eller skapa egna händelser via agenten.'
             : categoryFilter
-              ? `Inga händelser i kategorin "${categoryFilter}" i de här veckorna.`
-              : 'Dra i dagskuberna eller hoppa till aktuella veckor.'}
+              ? `Inga händelser i kategorin "${categoryFilter}" i det här tidsfönstret.`
+              : 'Dra i tidslinjen eller zooma ut mot årshjulet.'}
         </p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
           {categoryFilter && (
@@ -496,7 +468,7 @@ function EmptyState() {
               onClick={goToToday}
               className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/[0.08]"
             >
-              Visa aktuella veckor
+              Visa idag
             </button>
           )}
           <button
@@ -512,15 +484,16 @@ function EmptyState() {
   );
 }
 
-function SceneHint() {
+function WheelHint() {
   const chatOpen = useStore((state) => state.chatOpen);
-  if (chatOpen) return null;
+  const selectedEventId = useStore((state) => state.selectedEventId);
+  if (chatOpen || selectedEventId) return null;
   return (
     <div className="pointer-events-none absolute right-5 top-28 z-10 hidden items-center gap-4 rounded-xl border border-white/[0.05] bg-[#0a1120]/55 px-3 py-2 text-[10px] text-slate-500 backdrop-blur-md lg:flex">
       <span className="inline-flex items-center gap-1.5">
-        <MousePointerClick className="h-3 w-3" /> Klicka på en stapel
+        <MousePointerClick className="h-3 w-3" /> Klicka på en händelse
       </span>
-      <span>Dra för att scrolla tiden · Skrolla eller nyp för att zooma dagarna</span>
+      <span>Dra för att panorera · Skrolla eller nyp för att böja tidslinjen till ett årshjul</span>
     </div>
   );
 }
@@ -532,7 +505,7 @@ function Toasts() {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed left-1/2 top-28 z-[70] flex w-[min(92vw,34rem)] -translate-x-1/2 flex-col gap-2 sm:top-16">
+    <div className="pointer-events-none fixed left-1/2 top-40 z-[70] flex w-[min(92vw,34rem)] -translate-x-1/2 flex-col gap-2 sm:top-16">
       {toasts.map((toast) => (
         <div
           key={toast.id}
@@ -571,7 +544,10 @@ export default function App() {
   const initializing = useStore((state) => state.initializing);
   const initError = useStore((state) => state.initError);
   const initialize = useStore((state) => state.initialize);
-  const visibleWeeks = useStore((state) => state.visibleWeeks);
+  const bend = useStore((state) => state.bend);
+  const visibleDays = useStore((state) => state.visibleDays);
+  const centerMs = useStore((state) => state.centerMs);
+  const timelineEvents = useStore((state) => state.timelineEvents);
 
   useEffect(() => {
     if (!initialized && !initializing && !initError) {
@@ -586,14 +562,17 @@ export default function App() {
       <TopBar />
       <main
         className="relative min-h-0 flex-1 overflow-hidden"
-        data-visible-weeks={visibleWeeks}
+        data-bend={bend.toFixed(3)}
+        data-days={Math.round(visibleDays)}
+        data-center={new Date(centerMs).toISOString()}
+        data-event-count={timelineEvents.length}
       >
-        <CalendarCanvas />
-        <div className="scene-vignette pointer-events-none absolute inset-0" />
-        <SceneStats />
+        <BendingWheelCanvas />
+        <div className="wheel-vignette pointer-events-none absolute inset-0" />
+        <WheelStats />
         <EmptyState />
         <EventInspector />
-        <SceneHint />
+        <WheelHint />
       </main>
       <ChatDrawer />
       <SettingsModal />

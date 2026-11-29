@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   AlertTriangle,
   ArrowUp,
@@ -13,6 +13,9 @@ import {
 } from 'lucide-react';
 import { useStore } from '../state/store';
 import { PROVIDER_LABELS } from '../agent/providers';
+import { localDayKey } from '../core/calendar';
+import { PlotChart } from '../viz/PlotChart';
+import type { PlotChartSpec, PlotRow } from '../viz/gog/schema';
 
 const TOOL_LABELS: Record<string, string> = {
   query_events: 'Söker händelser',
@@ -21,15 +24,58 @@ const TOOL_LABELS: Record<string, string> = {
   create_events: 'Förbereder skapande',
   update_events: 'Förbereder ändring',
   delete_events: 'Förbereder borttagning',
-  focus_3d_view: 'Flyttar veckofönstret',
+  focus_view: 'Flyttar och zoomar vyn',
 };
 
 const SUGGESTIONS = [
+  'Visa hela året som ett årshjul.',
   'Sammanfatta mina senaste 30 dagar.',
   'Var har jag luckor i schemat den här veckan?',
   'Skapa ett fokuspass imorgon kl. 09–10.',
-  'Visa mina träningspass i 3D.',
 ];
+
+const OVERVIEW_SPEC: PlotChartSpec = {
+  kind: 'area',
+  x: 'datum',
+  y: 'antal',
+  color: '#22d3ee',
+  title: 'Händelser i vyn, 21 dagar',
+  yLabel: 'antal',
+  height: 132,
+};
+
+function buildOverviewData(
+  events: readonly { startMs: number }[],
+  centerMs: number,
+): PlotRow[] {
+  const counts = new Map<string, number>();
+  for (const event of events) {
+    const key = localDayKey(new Date(event.startMs));
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const end = new Date(centerMs);
+  end.setHours(0, 0, 0, 0);
+  return Array.from({ length: 21 }, (_, index) => {
+    const date = new Date(end);
+    date.setDate(end.getDate() - (20 - index));
+    return { datum: date, antal: counts.get(localDayKey(date)) ?? 0 };
+  });
+}
+
+function ChatOverview() {
+  const events = useStore((state) => state.timelineEvents);
+  const centerMs = useStore((state) => state.centerMs);
+  const data = useMemo(() => buildOverviewData(events, centerMs), [events, centerMs]);
+  return (
+    <div className="mb-3 rounded-xl border border-white/[0.06] bg-white/[0.025] px-2 pb-1 pt-2">
+      <PlotChart
+        spec={OVERVIEW_SPEC}
+        data={data}
+        emptyLabel="Inga händelser i den aktuella vyn."
+      />
+    </div>
+  );
+}
 
 function safeJson(value: unknown): string {
   try {
@@ -259,6 +305,7 @@ export function ChatDrawer() {
       </header>
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        <ChatOverview />
         {messages.length === 0 ? (
           <div className="flex h-full flex-col justify-center">
             <div className="rounded-2xl border border-white/[0.06] bg-white/[0.025] p-5">
@@ -266,8 +313,8 @@ export function ChatDrawer() {
                 Fråga om din kalender
               </div>
               <p className="text-xs leading-relaxed text-slate-400">
-                Agenten kan läsa data, hitta luckor, byta 3D-vy och förbereda ändringar. Alla
-                ändringar kräver din bekräftelse.
+                Agenten kan läsa data, hitta luckor, styra tidslinjen och årshjulet samt
+                förbereda ändringar. Alla ändringar kräver din bekräftelse.
               </p>
               <div className="mt-4 flex flex-col gap-1.5">
                 {SUGGESTIONS.map((suggestion) => (

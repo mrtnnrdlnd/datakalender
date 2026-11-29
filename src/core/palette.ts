@@ -1,4 +1,4 @@
-/** Stable, theme-friendly category colors used by the 3D scene and the UI. */
+/** Stable, theme-friendly category colors used by the visualization and the UI. */
 export const CATEGORY_PALETTE = [
   '#38bdf8',
   '#a78bfa',

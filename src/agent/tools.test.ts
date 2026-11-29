@@ -180,14 +180,15 @@ describe('agent tools', () => {
     expect(stageMutation).not.toHaveBeenCalled();
   });
 
-  it('moves the calendar window through focusView', async () => {
+  it('moves and zooms the view through focusView', async () => {
     const { tools, focusView } = createTools();
-    const result = await tools.focus_3d_view.execute(
+    const result = await tools.focus_view.execute(
       {
         from: '2026-02-01T00:00:00Z',
         to: '2026-02-08T00:00:00Z',
         category: 'Fokus',
         metric: 'focus',
+        zoom: 'month',
       },
       OPTIONS,
     );
@@ -198,6 +199,7 @@ describe('agent tools', () => {
       to: '2026-02-08T00:00:00.000Z',
       category: 'Fokus',
       metric: 'focus',
+      zoom: 'month',
     });
   });
 });

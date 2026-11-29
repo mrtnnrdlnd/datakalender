@@ -23,20 +23,15 @@ import {
 } from '../core/storage/events.repository';
 import type { CalendarEvent } from '../core/schema/event.schema';
 import { createDemoEvents } from '../core/demo';
+import { DAY_MS, formatRangeLabel, resolvedTimeZone } from '../core/time';
 import {
-  MAX_CALENDAR_ZOOM,
-  MAX_VISIBLE_WEEKS,
-  MIN_CALENDAR_ZOOM,
-  MIN_VISIBLE_WEEKS,
-  VISIBLE_WEEKS,
-  addWeeks,
-  calendarRangeAroundWeek,
-  defaultWeekWindow,
-  effectiveWeeks,
-  initialCalendarRange,
-  startOfWeek,
-} from '../core/calendar';
-import { formatRangeLabel, resolvedTimeZone } from '../core/time';
+  FLAT_START_FACTOR,
+  clampPixelsPerDay,
+  computeProjection,
+  pixelsPerDayForDays,
+  wheelGeometry,
+  windowDaysFor,
+} from '../viz/gog/projection';
 import {
   DEFAULT_SETTINGS,
   getSecret,
@@ -51,25 +46,31 @@ import { createLanguageModel } from '../agent/providers';
 import { createAgentTools } from '../agent/tools';
 import { friendlyAgentError, runAgent } from '../agent/agent';
 
-const SCENE_LIMIT = 5000;
+const DATA_LIMIT = 5000;
 const CHAT_HISTORY_LIMIT = 12;
+const INITIAL_PIXELS_PER_DAY = 12;
+const DEFAULT_VIEWPORT: Viewport = { width: 1280, height: 800 };
+const DATA_RANGE_DAYS = 400;
 
-export type ViewPreset = 'iso' | 'front' | 'left' | 'right' | 'high';
+export type ZoomPreset = 'year' | 'quarter' | 'month' | 'week';
+
+export interface Viewport {
+  width: number;
+  height: number;
+}
 
 export interface TimeWindow {
   from: string;
   to: string;
 }
 
-export interface SceneEvent {
+export interface TimelineEvent {
   id: string;
   title: string;
   category: string;
   color: string;
   startMs: number;
   endMs: number | null;
-  startRatio: number;
-  endRatio: number;
   value: number;
   hasMetric: boolean;
   metrics: Record<string, number>;
@@ -78,7 +79,7 @@ export interface SceneEvent {
   durationMinutes: number | null;
 }
 
-export interface SceneCategory {
+export interface TimelineCategory {
   name: string;
   color: string;
   count: number;
@@ -144,14 +145,15 @@ interface CalendarStore {
   calendarTruncated: boolean;
   metricKey: string;
   categoryFilter: string | null;
-  viewPreset: ViewPreset;
-  visibleWeeks: number;
-  autoWeeks: number;
-  calendarZoom: number;
+  centerMs: number;
+  pixelsPerDay: number;
+  bend: number;
+  visibleDays: number;
+  viewport: Viewport;
 
   windowEvents: CalendarEvent[];
-  sceneEvents: SceneEvent[];
-  categories: SceneCategory[];
+  timelineEvents: TimelineEvent[];
+  categories: TimelineCategory[];
   metricKeys: string[];
   maxMetricValue: number;
   refreshing: boolean;
@@ -178,17 +180,19 @@ interface CalendarStore {
   initialize: () => Promise<void>;
   retryInitialize: () => Promise<void>;
   loadCalendarData: (range?: TimeWindow) => Promise<void>;
-  deriveScene: () => void;
-  setWindowFrom: (fromIso: string, force?: boolean) => void;
-  setWeekWindow: (weekStartIso: string) => void;
-  setAutoWeeks: (weeks: number) => void;
-  setCalendarZoom: (zoom: number) => void;
+  deriveTimeline: () => void;
+  setViewport: (width: number, height: number) => void;
+  setView: (next: { centerMs?: number; pixelsPerDay?: number }) => void;
+  panDays: (days: number) => void;
+  zoomBy: (factor: number) => void;
+  zoomToDays: (days: number) => void;
+  zoomToWheel: () => void;
+  resetZoom: () => void;
   goToToday: () => void;
   jumpToDate: (value: string) => void;
-  refreshCatalogAndScene: () => Promise<void>;
+  refreshCatalogAndTimeline: () => Promise<void>;
   setMetricKey: (metric: string) => void;
   setCategoryFilter: (category: string | null) => void;
-  setViewPreset: (preset: ViewPreset) => void;
   selectEvent: (id: string | null) => void;
   getSelectedEvent: () => CalendarEvent | null;
   focusView: (target: {
@@ -196,6 +200,7 @@ interface CalendarStore {
     to?: string;
     category?: string;
     metric?: string;
+    zoom?: ZoomPreset;
   }) => { ok: true; message: string } | { error: string };
 
   stageMutation: (plan: CalendarMutationPlan) => { token: string };
@@ -221,7 +226,7 @@ interface CalendarStore {
 let calendarGeneration = 0;
 let chatGeneration = 0;
 
-async function fetchEventsForRange(range: TimeWindow, limit = SCENE_LIMIT): Promise<CalendarEvent[]> {
+async function fetchEventsForRange(range: TimeWindow, limit = DATA_LIMIT): Promise<CalendarEvent[]> {
   const db = getDuckDbClient();
   const rows = await db.queryRows(buildEventWindowQuery({ ...range, limit }));
   const events: CalendarEvent[] = [];
@@ -249,42 +254,87 @@ function eventsInWindow(
   });
 }
 
-function sceneFromEvents(
+function dataRangeAround(centerMs: number): TimeWindow {
+  return {
+    from: new Date(centerMs - DATA_RANGE_DAYS * DAY_MS).toISOString(),
+    to: new Date(centerMs + DATA_RANGE_DAYS * DAY_MS).toISOString(),
+  };
+}
+
+interface ViewState {
+  centerMs: number;
+  pixelsPerDay: number;
+  bend: number;
+  visibleDays: number;
+  window: TimeWindow;
+}
+
+function computeViewState(
+  centerMs: number,
+  pixelsPerDay: number,
+  viewport: Viewport,
+  laneCount: number,
+): ViewState {
+  const width = Math.max(viewport.width, 1);
+  const height = Math.max(viewport.height, 1);
+  const geometry = wheelGeometry(width, height, laneCount);
+  const scale = clampPixelsPerDay(pixelsPerDay, geometry.wheelPixelsPerDay);
+  const frame = computeProjection({
+    width,
+    height,
+    centerMs,
+    pixelsPerDay: scale,
+    laneCount,
+  });
+  const days = Math.max(1, windowDaysFor(frame));
+  return {
+    centerMs,
+    pixelsPerDay: scale,
+    bend: frame.k,
+    visibleDays: days,
+    window: {
+      from: new Date(centerMs - (days * DAY_MS) / 2).toISOString(),
+      to: new Date(centerMs + (days * DAY_MS) / 2).toISOString(),
+    },
+  };
+}
+
+function laneCountFor(dbState: DuckDbCatalogState): number {
+  return Math.max(dbState.categories.length, 1);
+}
+
+function timelineFromEvents(
   events: readonly CalendarEvent[],
-  window: TimeWindow,
   categoryFilter: string | null,
   metricKey: string,
-): { sceneEvents: SceneEvent[]; categories: SceneCategory[]; maxMetricValue: number } {
-  const fromMs = Date.parse(window.from);
-  const toMs = Date.parse(window.to);
-  const span = Math.max(toMs - fromMs, 1);
+  allCategories: readonly string[],
+): {
+  timelineEvents: TimelineEvent[];
+  categories: TimelineCategory[];
+  maxMetricValue: number;
+} {
   const filtered = events.filter(
-    (event) =>
-      !event.deleted &&
-      (!categoryFilter || event.category === categoryFilter) &&
-      Date.parse(event.start) >= fromMs &&
-      Date.parse(event.start) < toMs,
+    (event) => !event.deleted && (!categoryFilter || event.category === categoryFilter),
   );
 
   const counts = new Map<string, number>();
   for (const event of filtered) {
     counts.set(event.category, (counts.get(event.category) ?? 0) + 1);
   }
-  const names = [...counts.keys()].sort((a, b) => a.localeCompare(b, 'sv'));
+  const names =
+    allCategories.length > 0
+      ? [...allCategories]
+      : [...counts.keys()].sort((a, b) => a.localeCompare(b, 'sv'));
   const categories = names.map((name) => ({
     name,
     color: colorForCategory(name),
     count: counts.get(name) ?? 0,
   }));
 
-  const sceneEvents = filtered.map((event): SceneEvent => {
+  const timelineEvents = filtered.map((event): TimelineEvent => {
     const startMs = Date.parse(event.start);
     const endMs = event.end ? Date.parse(event.end) : null;
     const rawMetric = metricKey === 'count' ? 1 : metricValue(event.metrics, metricKey);
-    const startRatio = Math.min(1, Math.max(0, (startMs - fromMs) / span));
-    const endRatioRaw =
-      endMs !== null && endMs > startMs ? Math.min(1, Math.max(0, (endMs - fromMs) / span)) : startRatio;
-    const endRatio = Math.min(1, Math.max(startRatio + 0.0015, endRatioRaw));
     return {
       id: event.id,
       title: event.title,
@@ -292,19 +342,18 @@ function sceneFromEvents(
       color: colorForCategory(event.category),
       startMs,
       endMs,
-      startRatio,
-      endRatio,
       value: Math.max(0, rawMetric ?? 0),
       hasMetric: metricKey === 'count' || rawMetric !== null,
       metrics: event.metrics,
       tags: event.tags,
       timezone: event.timezone,
-      durationMinutes: endMs !== null && endMs > startMs ? Math.round((endMs - startMs) / 60000) : null,
+      durationMinutes:
+        endMs !== null && endMs > startMs ? Math.round((endMs - startMs) / 60000) : null,
     };
   });
 
-  const maxMetricValue = Math.max(1, ...sceneEvents.map((event) => event.value));
-  return { sceneEvents, categories, maxMetricValue };
+  const maxMetricValue = Math.max(1, ...timelineEvents.map((event) => event.value));
+  return { timelineEvents, categories, maxMetricValue };
 }
 
 function buildCoreHistory(messages: readonly ChatMessage[]): CoreMessage[] {
@@ -353,18 +402,43 @@ function friendlySyncError(error: unknown): string {
 }
 
 export const useStore = create<CalendarStore>((set, get) => {
-  const initialWindow = defaultWeekWindow();
-  const initialRange = initialCalendarRange();
+  const initialCenter = Date.now();
+  const initialView = computeViewState(
+    initialCenter,
+    INITIAL_PIXELS_PER_DAY,
+    DEFAULT_VIEWPORT,
+    1,
+  );
+  const initialRange = dataRangeAround(initialCenter);
+  let viewportInitialized = false;
 
-  const applyVisibleWeeks = (nextWeeks: number) => {
-    const state = get();
-    if (nextWeeks === state.visibleWeeks) return;
-    set({ visibleWeeks: nextWeeks });
-    const center = new Date(
-      (Date.parse(state.window.from) + Date.parse(state.window.to)) / 2,
+  const defaultPixelsPerDay = (width: number, height: number, laneCount: number): number => {
+    const geometry = wheelGeometry(width, height, laneCount);
+    return Math.max(
+      INITIAL_PIXELS_PER_DAY,
+      geometry.wheelPixelsPerDay * FLAT_START_FACTOR * 1.05,
     );
-    const nextFrom = addWeeks(startOfWeek(center), -Math.floor(nextWeeks / 2));
-    get().setWindowFrom(nextFrom.toISOString(), true);
+  };
+
+  const applyView = (centerMs: number, pixelsPerDay: number): void => {
+    const state = get();
+    const view = computeViewState(
+      centerMs,
+      pixelsPerDay,
+      state.viewport,
+      laneCountFor(state.dbState),
+    );
+    set(view);
+    const fromMs = Date.parse(view.window.from);
+    const toMs = Date.parse(view.window.to);
+    const covered =
+      fromMs >= Date.parse(state.calendarRange.from) &&
+      toMs <= Date.parse(state.calendarRange.to);
+    if (covered) {
+      get().deriveTimeline();
+    } else {
+      void get().loadCalendarData(dataRangeAround(view.centerMs));
+    }
   };
 
   return {
@@ -373,20 +447,21 @@ export const useStore = create<CalendarStore>((set, get) => {
     initError: null,
 
     dbState: { ...EMPTY_DB_STATE },
-    window: { from: initialWindow.from, to: initialWindow.to },
+    window: initialView.window,
     calendarRange: initialRange,
     calendarEvents: [],
     calendarLoading: false,
     calendarTruncated: false,
     metricKey: 'count',
     categoryFilter: null,
-    viewPreset: 'iso',
-    visibleWeeks: VISIBLE_WEEKS,
-    autoWeeks: VISIBLE_WEEKS,
-    calendarZoom: 1,
+    centerMs: initialView.centerMs,
+    pixelsPerDay: initialView.pixelsPerDay,
+    bend: initialView.bend,
+    visibleDays: initialView.visibleDays,
+    viewport: { ...DEFAULT_VIEWPORT },
 
     windowEvents: [],
-    sceneEvents: [],
+    timelineEvents: [],
     categories: [],
     metricKeys: [],
     maxMetricValue: 1,
@@ -414,18 +489,27 @@ export const useStore = create<CalendarStore>((set, get) => {
       set({ initializing: true, initError: null });
       try {
         const [settings, presence] = await Promise.all([loadSettings(), secretPresence()]);
-        const window = defaultWeekWindow();
-        const range = initialCalendarRange();
+        const center = get().centerMs;
+        const view = computeViewState(center, get().pixelsPerDay, get().viewport, 1);
+        const range = dataRangeAround(center);
         set({
           settings,
           secretPresence: presence,
-          window: { from: window.from, to: window.to },
+          ...view,
           calendarRange: range,
           sync: { status: 'idle', message: null, lastSyncAt: null },
         });
         const db = getDuckDbClient();
         const dbState = await db.init();
         set({ dbState });
+        set(
+          computeViewState(
+            get().centerMs,
+            get().pixelsPerDay,
+            get().viewport,
+            laneCountFor(dbState),
+          ),
+        );
         await get().loadCalendarData(range);
         set({ initialized: true, initializing: false });
       } catch (error) {
@@ -444,14 +528,14 @@ export const useStore = create<CalendarStore>((set, get) => {
       if (!db.getState().ready) return;
       set({ refreshing: true, calendarLoading: true });
       try {
-        const events = await fetchEventsForRange(range, SCENE_LIMIT);
+        const events = await fetchEventsForRange(range, DATA_LIMIT);
         if (generation !== calendarGeneration) return;
         set({
           calendarEvents: events,
           calendarRange: range,
-          calendarTruncated: events.length >= SCENE_LIMIT,
+          calendarTruncated: events.length >= DATA_LIMIT,
         });
-        get().deriveScene();
+        get().deriveTimeline();
       } catch (error) {
         if (generation === calendarGeneration) {
           get().addToast(
@@ -466,7 +550,7 @@ export const useStore = create<CalendarStore>((set, get) => {
       }
     },
 
-    deriveScene() {
+    deriveTimeline() {
       const state = get();
       const events = eventsInWindow(state.calendarEvents, state.window);
       const catalog = state.dbState;
@@ -474,14 +558,20 @@ export const useStore = create<CalendarStore>((set, get) => {
         state.metricKey !== 'count' && !catalog.metricKeys.includes(state.metricKey)
           ? 'count'
           : state.metricKey;
-      const scene = sceneFromEvents(events, state.window, state.categoryFilter, nextMetric);
+      const timeline = timelineFromEvents(
+        events,
+        state.categoryFilter,
+        nextMetric,
+        catalog.categories,
+      );
       const selectedStillExists =
-        state.selectedEventId !== null && events.some((event) => event.id === state.selectedEventId);
+        state.selectedEventId !== null &&
+        timeline.timelineEvents.some((event) => event.id === state.selectedEventId);
       set({
         windowEvents: events,
-        sceneEvents: scene.sceneEvents,
-        categories: scene.categories,
-        maxMetricValue: scene.maxMetricValue,
+        timelineEvents: timeline.timelineEvents,
+        categories: timeline.categories,
+        maxMetricValue: timeline.maxMetricValue,
         metricKeys: catalog.metricKeys,
         dbState: catalog,
         metricKey: nextMetric,
@@ -489,93 +579,118 @@ export const useStore = create<CalendarStore>((set, get) => {
       });
     },
 
-    setWindowFrom(fromIso, force = false) {
-      const from = new Date(fromIso);
-      if (Number.isNaN(from.getTime())) return;
+    setViewport(width, height) {
+      const next = {
+        width: Math.max(1, Math.round(width)),
+        height: Math.max(1, Math.round(height)),
+      };
       const state = get();
-      if (!force && from.toISOString() === state.window.from) return;
-      const to = addWeeks(from, get().visibleWeeks);
-      set({
-        window: { from: from.toISOString(), to: to.toISOString() },
-        selectedEventId: null,
-      });
-      const covered =
-        from.getTime() >= Date.parse(state.calendarRange.from) &&
-        to.getTime() <= Date.parse(state.calendarRange.to);
-      if (covered) {
-        get().deriveScene();
-      } else {
-        void get().loadCalendarData(
-          calendarRangeAroundWeek(startOfWeek(from), get().visibleWeeks),
+      if (state.viewport.width === next.width && state.viewport.height === next.height) return;
+      set({ viewport: next });
+      if (!viewportInitialized) {
+        viewportInitialized = true;
+        const minimumFlat = defaultPixelsPerDay(
+          next.width,
+          next.height,
+          laneCountFor(state.dbState),
         );
+        if (get().pixelsPerDay < minimumFlat) {
+          get().setView({ pixelsPerDay: minimumFlat });
+          return;
+        }
       }
+      get().setView({});
     },
 
-    setWeekWindow(weekStartIso) {
-      const start = startOfWeek(new Date(weekStartIso));
-      if (Number.isNaN(start.getTime())) return;
-      get().setWindowFrom(start.toISOString());
-    },
-
-    setAutoWeeks(weeks) {
-      const auto = Math.min(
-        MAX_VISIBLE_WEEKS,
-        Math.max(MIN_VISIBLE_WEEKS, Math.round(weeks)),
-      );
+    setView(next) {
       const state = get();
-      if (auto === state.autoWeeks) return;
-      set({ autoWeeks: auto });
-      applyVisibleWeeks(effectiveWeeks(auto, state.calendarZoom));
+      applyView(
+        next.centerMs ?? state.centerMs,
+        next.pixelsPerDay ?? state.pixelsPerDay,
+      );
     },
 
-    setCalendarZoom(zoom) {
-      const nextZoom = Math.min(
-        MAX_CALENDAR_ZOOM,
-        Math.max(MIN_CALENDAR_ZOOM, zoom),
-      );
+    panDays(days) {
       const state = get();
-      const nextWeeks = effectiveWeeks(state.autoWeeks, nextZoom);
-      if (nextZoom === state.calendarZoom && nextWeeks === state.visibleWeeks) return;
-      set({ calendarZoom: nextZoom });
-      applyVisibleWeeks(nextWeeks);
+      get().setView({ centerMs: state.centerMs + days * DAY_MS });
+    },
+
+    zoomBy(factor) {
+      const state = get();
+      get().setView({ pixelsPerDay: state.pixelsPerDay * factor });
+    },
+
+    zoomToDays(days) {
+      const state = get();
+      const geometry = wheelGeometry(
+        state.viewport.width,
+        state.viewport.height,
+        laneCountFor(state.dbState),
+      );
+      if (days >= 300) {
+        get().setView({ pixelsPerDay: geometry.wheelPixelsPerDay });
+        return;
+      }
+      get().setView({ pixelsPerDay: pixelsPerDayForDays(state.viewport.width, days) });
+    },
+
+    zoomToWheel() {
+      const state = get();
+      const geometry = wheelGeometry(
+        state.viewport.width,
+        state.viewport.height,
+        laneCountFor(state.dbState),
+      );
+      get().setView({ pixelsPerDay: geometry.wheelPixelsPerDay });
+    },
+
+    resetZoom() {
+      const state = get();
+      get().setView({
+        pixelsPerDay: defaultPixelsPerDay(
+          state.viewport.width,
+          state.viewport.height,
+          laneCountFor(state.dbState),
+        ),
+      });
     },
 
     goToToday() {
-      const start = addWeeks(
-        startOfWeek(new Date()),
-        -Math.floor((get().visibleWeeks - 1) / 2),
-      );
-      get().setWeekWindow(start.toISOString());
+      get().setView({ centerMs: Date.now() });
     },
 
     jumpToDate(value) {
       const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
       if (!match) return;
-      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12);
       if (Number.isNaN(date.getTime())) return;
-      get().setWindowFrom(date.toISOString());
+      get().setView({ centerMs: date.getTime() });
     },
 
-    async refreshCatalogAndScene() {
+    async refreshCatalogAndTimeline() {
       const db = getDuckDbClient();
       const dbState = await db.refreshCatalog();
       set({ dbState });
+      set(
+        computeViewState(
+          get().centerMs,
+          get().pixelsPerDay,
+          get().viewport,
+          laneCountFor(dbState),
+        ),
+      );
       await get().loadCalendarData(get().calendarRange);
     },
 
     setMetricKey(metric) {
       if (metric !== 'count' && !get().metricKeys.includes(metric)) return;
       set({ metricKey: metric });
-      get().deriveScene();
+      get().deriveTimeline();
     },
 
     setCategoryFilter(category) {
       set({ categoryFilter: category });
-      get().deriveScene();
-    },
-
-    setViewPreset(preset) {
-      set({ viewPreset: preset });
+      get().deriveTimeline();
     },
 
     selectEvent(id) {
@@ -610,30 +725,64 @@ export const useStore = create<CalendarStore>((set, get) => {
         };
       }
 
-      if (target.from && target.to && Date.parse(target.from) > Date.parse(target.to)) {
-        return { error: 'Ogiltigt tidsintervall för kalenderfönstret.' };
-      }
+      let centerMs = state.centerMs;
+      let pixelsPerDay = state.pixelsPerDay;
+      const hasRange = Boolean(target.from && target.to);
 
-      const anchor = target.from ?? target.to;
-      if (anchor) {
-        const date = new Date(anchor);
-        if (Number.isNaN(date.getTime())) {
-          return { error: 'Ogiltigt datum för kalenderfönstret.' };
+      if (target.from || target.to) {
+        const fromMs = target.from ? Date.parse(target.from) : Number.NaN;
+        const toMs = target.to ? Date.parse(target.to) : Number.NaN;
+        if (target.from && Number.isNaN(fromMs)) {
+          return { error: 'Ogiltigt startdatum för vyn.' };
         }
-        get().setWeekWindow(
-          addWeeks(startOfWeek(date), -Math.floor((get().visibleWeeks - 1) / 2)).toISOString(),
-        );
+        if (target.to && Number.isNaN(toMs)) {
+          return { error: 'Ogiltigt slutdatum för vyn.' };
+        }
+        if (hasRange && fromMs >= toMs) {
+          return { error: 'Start måste ligga före slut i tidsintervallet.' };
+        }
+        if (hasRange) {
+          centerMs = (fromMs + toMs) / 2;
+          pixelsPerDay = pixelsPerDayForDays(
+            state.viewport.width,
+            Math.max((toMs - fromMs) / DAY_MS, 1),
+          );
+        } else {
+          centerMs = Number.isNaN(fromMs) ? toMs : fromMs;
+        }
       }
 
       if (target.metric) get().setMetricKey(target.metric);
       if (target.category !== undefined) get().setCategoryFilter(target.category);
 
-      const window = get().window;
+      if (target.zoom) {
+        const geometry = wheelGeometry(
+          state.viewport.width,
+          state.viewport.height,
+          laneCountFor(catalog),
+        );
+        const daysByPreset: Record<Exclude<ZoomPreset, 'year'>, number> = {
+          quarter: 90,
+          month: 31,
+          week: 7,
+        };
+        pixelsPerDay =
+          target.zoom === 'year'
+            ? geometry.wheelPixelsPerDay
+            : pixelsPerDayForDays(state.viewport.width, daysByPreset[target.zoom]);
+      }
+
+      get().setView({ centerMs, pixelsPerDay });
+      const view = get();
+      const bendText =
+        view.bend > 0.98
+          ? 'Årshjulet är slutet.'
+          : `Böjning ${Math.round(view.bend * 100)} %.`;
       return {
         ok: true,
-        message: `Kalenderfönstret visar ${formatRangeLabel(window.from, window.to)}${
+        message: `Vyn visar ${formatRangeLabel(view.window.from, view.window.to)}. ${bendText}${
           target.category ? `, kategori ${target.category}` : ''
-        }${target.metric ? `, mätvärde ${target.metric}` : ''}. Kameran är fast.`,
+        }${target.metric ? `, mätvärde ${target.metric}` : ''}.`,
       };
     },
 
@@ -673,7 +822,7 @@ export const useStore = create<CalendarStore>((set, get) => {
       }));
       try {
         const result = await commitMutation(pending.plan);
-        await get().refreshCatalogAndScene();
+        await get().refreshCatalogAndTimeline();
         const doneText = `${pending.title} genomförd (${result.affected} ${
           result.affected === 1 ? 'händelse' : 'händelser'
         }).`;
@@ -721,7 +870,7 @@ export const useStore = create<CalendarStore>((set, get) => {
       try {
         const plan = await planDeleteEvents([id]);
         await commitMutation(plan);
-        await get().refreshCatalogAndScene();
+        await get().refreshCatalogAndTimeline();
         set({ selectedEventId: null });
         get().addToast('success', 'Händelsen togs bort.');
         const state = get();
@@ -743,7 +892,7 @@ export const useStore = create<CalendarStore>((set, get) => {
         const events = createDemoEvents();
         const plan = planInsertRecords(events, `Ladda ${events.length} exempelhändelser`);
         await commitMutation(plan);
-        await get().refreshCatalogAndScene();
+        await get().refreshCatalogAndTimeline();
         get().addToast('success', `${events.length} exempelhändelser laddades in.`);
       } catch (error) {
         get().addToast(
@@ -816,7 +965,7 @@ export const useStore = create<CalendarStore>((set, get) => {
           },
           { message: message ?? 'sync: uppdatera datakalender' },
         );
-        await get().refreshCatalogAndScene();
+        await get().refreshCatalogAndTimeline();
         const summary = `Synk klar: ${result.pushedEvents} pushade och ${result.pulledEvents} hämtade ändringar, ${result.partitions} partitioner.${
           result.warnings.length > 0 ? ` ${result.warnings.length} varningar.` : ''
         }`;
@@ -929,6 +1078,11 @@ export const useStore = create<CalendarStore>((set, get) => {
             eventCount: dbState.eventCount,
             partitionCount: dbState.partitionCount,
             window: get().window,
+            zoom: {
+              pixelsPerDay: get().pixelsPerDay,
+              bend: get().bend,
+              visibleDays: get().visibleDays,
+            },
           },
           callbacks: {
             onTextDelta: (delta) => {

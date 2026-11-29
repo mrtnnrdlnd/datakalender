@@ -1,0 +1,107 @@
+import { z } from 'zod';
+
+/**
+ * Zod is the single source of truth for the Grammar-of-Graphics scenes and for
+ * the declarative Observable Plot specifications. The canvas validates every
+ * scene before drawing; PlotChart validates its props before handing them to
+ * @observablehq/plot.
+ */
+
+export const GogMarkKindSchema = z.enum(['interval', 'area', 'point', 'rule']);
+export type GogMarkKind = z.infer<typeof GogMarkKindSchema>;
+
+const GeometrySchema = z.object({
+  x0: z.number(),
+  x1: z.number(),
+  y0: z.number(),
+  y1: z.number(),
+});
+
+export const IntervalMarkSchema = GeometrySchema.extend({
+  kind: z.literal('interval'),
+  fill: z.string().min(1),
+  opacity: z.number().min(0).max(1).default(1),
+  id: z.string().min(1).optional(),
+  title: z.string().optional(),
+  selected: z.boolean().default(false),
+});
+export type IntervalMark = z.infer<typeof IntervalMarkSchema>;
+
+export const AreaMarkSchema = GeometrySchema.extend({
+  kind: z.literal('area'),
+  fill: z.string().min(1),
+  opacity: z.number().min(0).max(1).default(0.08),
+});
+export type AreaMark = z.infer<typeof AreaMarkSchema>;
+
+export const RuleMarkSchema = z.object({
+  kind: z.literal('rule'),
+  x: z.number(),
+  y0: z.number(),
+  y1: z.number(),
+  stroke: z.string().min(1),
+  width: z.number().min(0.25).default(1),
+  dash: z.array(z.number().min(0)).default([]),
+  opacity: z.number().min(0).max(1).default(1),
+});
+export type RuleMark = z.infer<typeof RuleMarkSchema>;
+
+export const PointMarkSchema = z.object({
+  kind: z.literal('point'),
+  x: z.number(),
+  y: z.number(),
+  r: z.number().min(0.5).default(2.4),
+  fill: z.string().min(1),
+  stroke: z.string().optional(),
+  id: z.string().min(1).optional(),
+  selected: z.boolean().default(false),
+});
+export type PointMark = z.infer<typeof PointMarkSchema>;
+
+export const GogMarkSchema = z.discriminatedUnion('kind', [
+  IntervalMarkSchema,
+  AreaMarkSchema,
+  RuleMarkSchema,
+  PointMarkSchema,
+]);
+export type GogMark = z.infer<typeof GogMarkSchema>;
+
+export const GogSceneSchema = z.object({
+  marks: z.array(GogMarkSchema),
+  intervals: z.array(IntervalMarkSchema),
+  labels: z.array(
+    z.object({
+      kind: z.enum(['month', 'week', 'day']),
+      text: z.string().min(1),
+      x: z.number(),
+    }),
+  ),
+});
+export type GogScene = z.infer<typeof GogSceneSchema>;
+
+export const PlotChartKindSchema = z.enum(['bar', 'line', 'area', 'dot']);
+export type PlotChartKind = z.infer<typeof PlotChartKindSchema>;
+
+export const PlotChartSpecSchema = z.object({
+  kind: PlotChartKindSchema,
+  x: z.string().min(1),
+  y: z.string().min(1),
+  color: z.string().min(1).optional(),
+  title: z.string().optional(),
+  xLabel: z.string().optional(),
+  yLabel: z.string().optional(),
+  height: z.number().int().min(80).max(260).default(140),
+});
+export type PlotChartSpec = z.infer<typeof PlotChartSpecSchema>;
+
+const PlotValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.date(),
+  z.null(),
+]);
+
+export const PlotRowSchema = z.record(PlotValueSchema);
+export type PlotRow = z.infer<typeof PlotRowSchema>;
+export const PlotRowsSchema = z.array(PlotRowSchema);

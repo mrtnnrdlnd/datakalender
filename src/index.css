@@ -92,11 +92,28 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   animation: fade-up 0.18s ease-out both;
 }
 
-.scene-vignette {
+.wheel-vignette {
   background: radial-gradient(
-    ellipse at 50% 35%,
+    ellipse at 50% 42%,
     transparent 0%,
-    transparent 52%,
-    rgba(3, 6, 14, 0.55) 100%
+    transparent 58%,
+    rgba(3, 6, 14, 0.5) 100%
   );
+}
+
+.plot-chart svg {
+  overflow: visible;
+}
+
+.plot-chart svg text {
+  fill: #94a3b8;
+}
+
+.plot-chart svg [aria-label$="-axis"] line,
+.plot-chart svg [aria-label$="-axis"] path {
+  stroke: #475569;
+}
+
+.plot-chart svg [aria-label$="-grid"] line {
+  stroke: #1e293b;
 }

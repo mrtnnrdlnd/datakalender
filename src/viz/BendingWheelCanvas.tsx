@@ -1,0 +1,520 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useGesture } from '@use-gesture/react';
+import { DAY_MS } from '../core/time';
+import { useStore } from '../state/store';
+import { drawMarks, hitTestIntervals } from './gog/marks.canvas';
+import {
+  clampPixelsPerDay,
+  computeProjection,
+  invertPoint,
+  projectPoint,
+  smoothstep,
+  TAU,
+  type ProjectionFrame,
+} from './gog/projection';
+import type { GogScene } from './gog/schema';
+import { buildWheelScene } from './gog/scene';
+
+const FONT = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+
+interface Size {
+  width: number;
+  height: number;
+}
+
+interface Coordinate {
+  x: number;
+  y: number;
+}
+
+interface DragStart {
+  frame: ProjectionFrame;
+  start: Coordinate;
+}
+
+interface PinchStart {
+  frame: ProjectionFrame;
+  pixelsPerDay: number;
+  origin: Coordinate;
+}
+
+function truncateText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string {
+  if (maxWidth <= 0) return '';
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let end = text.length;
+  while (end > 1 && ctx.measureText(`${text.slice(0, end)}…`).width > maxWidth) end -= 1;
+  return `${text.slice(0, end)}…`;
+}
+
+function drawBackground(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectionFrame,
+): void {
+  ctx.clearRect(0, 0, frame.width, frame.height);
+  const glow = ctx.createRadialGradient(
+    frame.Xc,
+    frame.k > 0.2 ? frame.cy : frame.Yc - frame.plotHeight / 2,
+    0,
+    frame.Xc,
+    frame.k > 0.2 ? frame.cy : frame.Yc - frame.plotHeight / 2,
+    Math.max(frame.width, frame.height) * 0.6,
+  );
+  glow.addColorStop(0, 'rgba(34, 211, 238, 0.055)');
+  glow.addColorStop(0.5, 'rgba(129, 140, 248, 0.025)');
+  glow.addColorStop(1, 'rgba(7, 11, 22, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, frame.width, frame.height);
+}
+
+function drawGuides(ctx: CanvasRenderingContext2D, frame: ProjectionFrame): void {
+  ctx.save();
+  if (frame.k < 1e-4) {
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.9)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, frame.Yc + 0.5);
+    ctx.lineTo(frame.width, frame.Yc + 0.5);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.9)';
+    ctx.beginPath();
+    ctx.moveTo(0, frame.Yc - frame.plotHeight + 0.5);
+    ctx.lineTo(frame.width, frame.Yc - frame.plotHeight + 0.5);
+    ctx.stroke();
+  } else {
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.85)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(frame.Xc, frame.cy, frame.R, 0, TAU);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.85)';
+    ctx.beginPath();
+    ctx.arc(frame.Xc, frame.cy, frame.R + frame.plotHeight, 0, TAU);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawLabels(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectionFrame,
+  scene: GogScene,
+): void {
+  const months = scene.labels.filter((label) => label.kind === 'month');
+  const weeks = scene.labels.filter((label) => label.kind === 'week');
+  const days = scene.labels.filter((label) => label.kind === 'day');
+
+  ctx.save();
+  if (frame.k < 0.28) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.font = `600 11px ${FONT}`;
+    ctx.fillStyle = '#94a3b8';
+    const monthY = Math.max(16, frame.Yc - frame.plotHeight - 8);
+    for (const label of months) {
+      const x = frame.Xc + label.x;
+      if (x < -60 || x > frame.width + 60) continue;
+      ctx.fillText(label.text, x, monthY);
+    }
+    ctx.textBaseline = 'top';
+    ctx.font = `500 10px ${FONT}`;
+    ctx.fillStyle = '#64748b';
+    for (const label of weeks) {
+      const x = frame.Xc + label.x;
+      if (x < -40 || x > frame.width + 40) continue;
+      ctx.fillText(label.text, x, frame.Yc + 11);
+    }
+    ctx.fillStyle = '#475569';
+    for (const label of days) {
+      const x = frame.Xc + label.x;
+      if (x < -30 || x > frame.width + 30) continue;
+      ctx.fillText(label.text, x, frame.Yc + 25);
+    }
+  } else {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 11px ${FONT}`;
+    ctx.fillStyle = '#94a3b8';
+    for (const label of months) {
+      const theta = frame.kappa * label.x;
+      const point = projectPoint(frame, label.x, frame.plotHeight + 16);
+      if (
+        point.sx < -80 ||
+        point.sx > frame.width + 80 ||
+        point.sy < -40 ||
+        point.sy > frame.height + 40
+      ) {
+        continue;
+      }
+      const flip = Math.cos(theta) < 0;
+      ctx.save();
+      ctx.translate(point.sx, point.sy);
+      ctx.rotate(theta + (flip ? Math.PI : 0));
+      ctx.fillText(label.text, 0, 0);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+function drawCenter(ctx: CanvasRenderingContext2D, frame: ProjectionFrame): void {
+  if (frame.k < 0.12) return;
+  const alpha = smoothstep((frame.k - 0.12) / 0.88);
+  if (frame.cy < -frame.wheelRadius || frame.cy > frame.height + frame.wheelRadius) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = `700 34px ${FONT}`;
+  ctx.fillText(String(new Date(frame.centerMs).getFullYear()), frame.Xc, frame.cy - 12);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = `500 12px ${FONT}`;
+  const date = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'short' }).format(
+    new Date(frame.centerMs),
+  );
+  ctx.fillText(date, frame.Xc, frame.cy + 18);
+  ctx.restore();
+}
+
+function drawEventTitles(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectionFrame,
+  scene: GogScene,
+): void {
+  if (frame.k > 0.24) return;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.font = `500 10px ${FONT}`;
+  ctx.fillStyle = '#cbd5e1';
+  for (const mark of scene.intervals) {
+    const width = Math.abs(mark.x1 - mark.x0);
+    if (!mark.title || (width < 44 && !mark.selected)) continue;
+    const point = projectPoint(frame, (mark.x0 + mark.x1) / 2, mark.y1);
+    if (point.sx < -60 || point.sx > frame.width + 60) continue;
+    const maxWidth = Math.max(28, Math.min(width - 4, 220));
+    ctx.fillStyle = mark.selected ? '#f8fafc' : '#cbd5e1';
+    ctx.fillText(truncateText(ctx, mark.title, maxWidth), point.sx, point.sy - 4);
+  }
+  ctx.restore();
+}
+
+function drawWheel(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectionFrame,
+  scene: GogScene,
+): void {
+  drawBackground(ctx, frame);
+  drawGuides(ctx, frame);
+  drawMarks(ctx, scene, frame);
+  drawEventTitles(ctx, frame, scene);
+  drawLabels(ctx, frame, scene);
+  drawCenter(ctx, frame);
+}
+
+export function BendingWheelCanvas() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const dragRef = useRef<DragStart | null>(null);
+  const pinchRef = useRef<PinchStart | null>(null);
+  const movedRef = useRef(false);
+
+  const windowEvents = useStore((state) => state.windowEvents);
+  const timelineEvents = useStore((state) => state.timelineEvents);
+  const categories = useStore((state) => state.categories);
+  const windowRange = useStore((state) => state.window);
+  const metricKey = useStore((state) => state.metricKey);
+  const maxMetricValue = useStore((state) => state.maxMetricValue);
+  const selectedEventId = useStore((state) => state.selectedEventId);
+  const centerMs = useStore((state) => state.centerMs);
+  const pixelsPerDay = useStore((state) => state.pixelsPerDay);
+  const bend = useStore((state) => state.bend);
+  const visibleDays = useStore((state) => state.visibleDays);
+  const setViewport = useStore((state) => state.setViewport);
+  const setView = useStore((state) => state.setView);
+  const selectEvent = useStore((state) => state.selectEvent);
+
+  const [size, setSize] = useState<Size>({ width: 0, height: 0 });
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useLayoutEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const measure = () => {
+      const rect = element.getBoundingClientRect();
+      const next = {
+        width: Math.max(1, Math.round(rect.width)),
+        height: Math.max(1, Math.round(rect.height)),
+      };
+      setSize((previous) =>
+        previous.width === next.width && previous.height === next.height ? previous : next,
+      );
+      setViewport(next.width, next.height);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [setViewport]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const laneCount = Math.max(categories.length, 1);
+  const frame = useMemo(
+    () =>
+      computeProjection({
+        width: size.width,
+        height: size.height,
+        centerMs,
+        pixelsPerDay,
+        laneCount,
+      }),
+    [size.width, size.height, centerMs, pixelsPerDay, laneCount],
+  );
+
+  const scene = useMemo(
+    () =>
+      buildWheelScene({
+        frame,
+        events: timelineEvents,
+        lanes: categories,
+        window: windowRange,
+        maxMetricValue,
+        selectedEventId,
+        nowMs,
+      }),
+    [frame, timelineEvents, categories, windowRange, maxMetricValue, selectedEventId, nowMs],
+  );
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || size.width < 2 || size.height < 2) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelWidth = Math.max(1, Math.round(size.width * dpr));
+    const pixelHeight = Math.max(1, Math.round(size.height * dpr));
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
+    canvas.style.width = `${size.width}px`;
+    canvas.style.height = `${size.height}px`;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawWheel(ctx, frame, scene);
+  }, [size, frame, scene]);
+
+  const localPoint = useCallback((clientX: number, clientY: number): Coordinate => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    return { x: clientX - rect.left, y: clientY - rect.top };
+  }, []);
+
+  const selectAt = useCallback(
+    (point: Coordinate) => {
+      const data = invertPoint(frame, point.x, point.y);
+      const hit = hitTestIntervals(scene.intervals, data.x, data.y);
+      selectEvent(hit?.id ?? null);
+    },
+    [frame, scene.intervals, selectEvent],
+  );
+
+  const zoomAbout = useCallback(
+    (point: Coordinate, factor: number) => {
+      const state = useStore.getState();
+      const nextPixelsPerDay = clampPixelsPerDay(
+        state.pixelsPerDay * factor,
+        frame.wheelPixelsPerDay,
+      );
+      if (Math.abs(nextPixelsPerDay - state.pixelsPerDay) < 1e-9) return;
+      // Zoom about the pointer's horizontal position. Using the linear time
+      // offset (instead of the inverse angle) keeps the centre stable when the
+      // pointer sits near the middle of the wheel.
+      const offset = point.x - frame.Xc;
+      const anchorTimeMs = frame.centerMs + (offset / frame.pixelsPerDay) * DAY_MS;
+      const nextCenterMs =
+        anchorTimeMs - (offset / nextPixelsPerDay) * DAY_MS;
+      setView({ centerMs: nextCenterMs, pixelsPerDay: nextPixelsPerDay });
+    },
+    [frame, setView],
+  );
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onPointerDown = () => {
+      movedRef.current = false;
+    };
+    const onClick = (event: MouseEvent) => {
+      if (movedRef.current) {
+        movedRef.current = false;
+        return;
+      }
+      selectAt(localPoint(event.clientX, event.clientY));
+    };
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('click', onClick);
+    return () => {
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('click', onClick);
+    };
+  }, [localPoint, selectAt]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) < 0.5) return;
+      event.preventDefault();
+      const point = localPoint(event.clientX, event.clientY);
+      zoomAbout(point, Math.exp(-event.deltaY * 0.0015));
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [localPoint, zoomAbout]);
+
+  const bind = useGesture(
+    {
+      onDrag: (state) => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const point = localPoint(state.xy[0], state.xy[1]);
+        if (state.first) {
+          dragRef.current = { frame, start: point };
+          canvas.style.cursor = 'grabbing';
+          return;
+        }
+        if (state.last) {
+          dragRef.current = null;
+          canvas.style.cursor = 'grab';
+          return;
+        }
+        const start = dragRef.current;
+        if (!start) return;
+        const dx = point.x - start.start.x;
+        if (Math.abs(dx) > 4) movedRef.current = true;
+        const nextCenterMs =
+          start.frame.centerMs - (dx / start.frame.pixelsPerDay) * DAY_MS;
+        setView({ centerMs: nextCenterMs });
+      },
+      onPinch: (state) => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        movedRef.current = true;
+        const point = localPoint(state.origin[0], state.origin[1]);
+        if (state.first) {
+          pinchRef.current = { frame, pixelsPerDay, origin: point };
+          return;
+        }
+        const start = pinchRef.current;
+        if (!start) return;
+        const scale = state.offset[0];
+        const nextPixelsPerDay = clampPixelsPerDay(
+          start.pixelsPerDay * scale,
+          start.frame.wheelPixelsPerDay,
+        );
+        if (Math.abs(nextPixelsPerDay - start.pixelsPerDay) < 1e-9) return;
+        const offset = start.origin.x - start.frame.Xc;
+        const anchorTimeMs =
+          start.frame.centerMs + (offset / start.frame.pixelsPerDay) * DAY_MS;
+        const nextCenterMs =
+          anchorTimeMs - (offset / nextPixelsPerDay) * DAY_MS;
+        setView({ centerMs: nextCenterMs, pixelsPerDay: nextPixelsPerDay });
+      },
+      onMove: (state) => {
+        const canvas = canvasRef.current;
+        if (!canvas || dragRef.current) return;
+        const point = localPoint(state.xy[0], state.xy[1]);
+        const data = invertPoint(frame, point.x, point.y);
+        const hit = hitTestIntervals(scene.intervals, data.x, data.y);
+        canvas.style.cursor = hit ? 'pointer' : 'grab';
+      },
+    },
+    {
+      drag: { filterTaps: true, threshold: 4, pointer: { touch: true } },
+      pinch: { scaleBounds: { min: 0.05, max: 20 }, rubberband: true },
+    },
+  );
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLCanvasElement>) => {
+    const state = useStore.getState();
+    const step = Math.max(1, state.visibleDays / 12);
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      state.panDays(-step);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      state.panDays(step);
+    } else if (event.key === '+' || event.key === '=') {
+      event.preventDefault();
+      state.zoomBy(1.25);
+    } else if (event.key === '-' || event.key === '_') {
+      event.preventDefault();
+      state.zoomBy(0.8);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      state.goToToday();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      state.selectEvent(null);
+    }
+  };
+
+  return (
+    <div ref={containerRef} className="absolute inset-0 overflow-hidden">
+      <canvas
+        ref={canvasRef}
+        className="absolute inset-0 h-full w-full outline-none"
+        style={{ touchAction: 'none' }}
+        tabIndex={0}
+        role="application"
+        aria-label="Böjbart årshjul. Dra för att panorera, skrolla eller nyp för att zooma och klicka för att välja en händelse."
+        onKeyDown={handleKeyDown}
+        {...bind()}
+      />
+      <div className="pointer-events-none absolute left-4 top-4 z-10 hidden max-w-[min(23rem,calc(100%-2rem))] select-none sm:block">
+        <div className="rounded-2xl border border-white/[0.06] bg-[#0a1120]/70 px-3.5 py-2.5 shadow-xl backdrop-blur-md">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[10px] font-medium uppercase tracking-[0.22em] text-slate-500">
+              Kategorier
+            </span>
+            <span className="text-[10px] tabular-nums text-slate-500">
+              {Math.round(bend * 100)} % hjul
+            </span>
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+            {categories.length === 0 && <span>Inga kategorier än</span>}
+            {categories.map((category) => (
+              <span key={category.name} className="inline-flex items-center gap-1.5">
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: category.color }}
+                />
+                <span className="max-w-[9rem] truncate">{category.name}</span>
+                <span className="tabular-nums text-slate-500">{category.count}</span>
+              </span>
+            ))}
+          </div>
+          <div className="mt-1 text-[10px] tabular-nums text-slate-600">
+            {Math.round(visibleDays)} dagar i fönstret · {metricKey === 'count' ? 'antal' : metricKey}
+          </div>
+        </div>
+      </div>
+      <div className="pointer-events-none absolute bottom-4 left-4 z-10 hidden items-center gap-2 text-[10px] text-slate-600 lg:flex">
+        <span className="h-1.5 w-1.5 rounded-full bg-cyan-400/70" />
+        <span>Dra för att panorera · skrolla/nyp för att böja tidslinjen till ett årshjul</span>
+      </div>
+      <span className="sr-only" aria-live="polite">
+        {windowEvents.length} händelser i vyn. Böjning {Math.round(bend * 100)} procent.
+      </span>
+    </div>
+  );
+}

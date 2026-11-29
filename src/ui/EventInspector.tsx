@@ -11,6 +11,17 @@ import {
 import { useStore } from '../state/store';
 import { colorForCategory } from '../core/palette';
 import { formatInTimeZone, humanDuration } from '../core/time';
+import { PlotChart } from '../viz/PlotChart';
+import type { PlotChartSpec, PlotRow } from '../viz/gog/schema';
+
+const METRIC_SPEC: PlotChartSpec = {
+  kind: 'bar',
+  x: 'mätvärde',
+  y: 'värde',
+  color: '#38bdf8',
+  title: 'Mätvärden',
+  height: 124,
+};
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 2 }).format(value);
@@ -21,10 +32,6 @@ export function EventInspector() {
   const event = useStore((state) => {
     if (!state.selectedEventId) return null;
     return state.windowEvents.find((item) => item.id === state.selectedEventId) ?? null;
-  });
-  const sceneEvent = useStore((state) => {
-    if (!state.selectedEventId) return null;
-    return state.sceneEvents.find((item) => item.id === state.selectedEventId) ?? null;
   });
   const metricKey = useStore((state) => state.metricKey);
   const selectEvent = useStore((state) => state.selectEvent);
@@ -37,11 +44,15 @@ export function EventInspector() {
 
   if (!selectedId || !event) return null;
 
-  const color = sceneEvent?.color ?? colorForCategory(event.category);
+  const color = colorForCategory(event.category);
   const durationMinutes = event.end
     ? Math.round((Date.parse(event.end) - Date.parse(event.start)) / 60000)
     : null;
   const metricEntries = Object.entries(event.metrics).sort(([a], [b]) => a.localeCompare(b));
+  const metricData: PlotRow[] = metricEntries.map(([key, value]) => ({
+    mätvärde: key,
+    värde: value,
+  }));
 
   const askAgent = () => {
     setChatDraft(
@@ -61,7 +72,7 @@ export function EventInspector() {
   };
 
   return (
-    <div className="absolute right-4 top-4 z-20 w-[21.5rem] max-w-[calc(100%-2rem)] animate-fade-up">
+    <div className="absolute right-4 top-4 z-20 max-h-[calc(100%-2rem)] w-[21.5rem] max-w-[calc(100%-2rem)] animate-fade-up overflow-y-auto sm:top-32 sm:max-h-[calc(100%-9rem)]">
       <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0b1324]/92 shadow-2xl shadow-black/40 backdrop-blur-xl">
         <div className="h-1 w-full" style={{ backgroundColor: color }} />
         <div className="p-4">
@@ -148,6 +159,9 @@ export function EventInspector() {
                     </div>
                   </div>
                 ))}
+              </div>
+              <div className="mt-2 rounded-lg border border-white/[0.05] bg-white/[0.02] px-1 pb-1 pt-1.5">
+                <PlotChart spec={METRIC_SPEC} data={metricData} />
               </div>
             </div>
           )}

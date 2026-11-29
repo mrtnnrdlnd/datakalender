@@ -17,10 +17,10 @@ export default defineConfig({
       injectRegister: null,
       includeAssets: ['favicon.svg', 'icons/*.png'],
       manifest: {
-        name: 'Datakalender – 3D',
+        name: 'Datakalender – Årshjul',
         short_name: 'Datakalender',
         description:
-          'Lokal-först 3D-datakalender med OPFS, DuckDB-Wasm, GitHub-backup och en AI-agent med egna API-nycklar.',
+          'Lokal-först datakalender med ett böjbart årshjul, OPFS, DuckDB-Wasm, GitHub-backup och en AI-agent med egna API-nycklar.',
         lang: 'sv',
         theme_color: '#070b16',
         background_color: '#070b16',

@@ -51,6 +51,7 @@ export interface AgentToolDeps {
     to?: string;
     category?: string;
     metric?: string;
+    zoom?: 'year' | 'quarter' | 'month' | 'week';
   }) => { ok: true; message: string } | { error: string };
   defaultTimezone?: () => string;
 }
@@ -318,9 +319,9 @@ export function createAgentTools(deps: AgentToolDeps) {
       }),
   });
 
-  const focus3dView = tool({
+  const focusViewTool = tool({
     description:
-      'Flytta veckofönstret i kalendern till veckan som innehåller ett datum, samt byt kategori eller mätvärde. 3D-kameran är fast. Ändrar ingen data.',
+      'Flytta tidsfönstret och zooma tidslinjen eller det böjda årshjulet, samt byt kategori eller mätvärde. Ändrar ingen data.',
     parameters: FocusViewInputSchema,
     execute: async (input) =>
       runSafely(async () => {
@@ -329,6 +330,7 @@ export function createAgentTools(deps: AgentToolDeps) {
           to: input.to ? toIso(input.to) : undefined,
           category: input.category,
           metric: input.metric,
+          zoom: input.zoom,
         });
         if ('error' in result) throw new Error(result.error);
         return FocusViewOutputSchema.parse(result);
@@ -342,7 +344,7 @@ export function createAgentTools(deps: AgentToolDeps) {
     create_events: createEvents,
     update_events: updateEvents,
     delete_events: deleteEvents,
-    focus_3d_view: focus3dView,
+    focus_view: focusViewTool,
   };
 }
 

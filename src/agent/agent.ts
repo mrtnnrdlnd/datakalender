@@ -6,6 +6,12 @@ import {
 } from 'ai';
 import { formatRangeLabel, resolvedTimeZone } from '../core/time';
 
+export interface AgentZoomContext {
+  pixelsPerDay: number;
+  bend: number;
+  visibleDays: number;
+}
+
 export interface AgentContext {
   now: Date;
   timezone: string;
@@ -14,6 +20,7 @@ export interface AgentContext {
   eventCount: number;
   partitionCount: number;
   window: { from: string; to: string };
+  zoom?: AgentZoomContext;
 }
 
 export interface AgentToolCallRecord {
@@ -58,14 +65,20 @@ export function buildSystemPrompt(context: AgentContext): string {
   );
   const metrics = context.metricKeys.length > 0 ? context.metricKeys.join(', ') : '(inga)';
   const categories = context.categories.length > 0 ? context.categories.join(', ') : '(inga)';
+  const zoom = context.zoom
+    ? `${Math.round(context.zoom.visibleDays)} dagar, böjning ${Math.round(
+        context.zoom.bend * 100,
+      )} % (${context.zoom.bend > 0.98 ? 'slutet årshjul' : 'tidslinje'})`
+    : 'okänd';
 
-  return `Du är Kalenderagenten, en noggrann assistent inbyggd i en lokal-först 3D-datakalender.
+  return `Du är Kalenderagenten, en noggrann assistent inbyggd i en lokal-först datakalender med ett böjbart årshjul.
 
 ## Aktuell tid och kontext
 - Nuvarande tidpunkt (UTC): ${context.now.toISOString()}
 - Användarens lokala tid: ${localTime} (${weekday})
 - Användarens IANA-tidszon: ${timeZone}
 - Aktivt tidsfönster: ${formatRangeLabel(context.window.from, context.window.to)}
+- Aktiv vy: ${zoom}
 - Händelser i databasen: ${context.eventCount} (${context.partitionCount} partitioner)
 - Tillgängliga mätvärden: ${metrics}
 - Kategorier: ${categories}
@@ -75,7 +88,7 @@ export function buildSystemPrompt(context: AgentContext): string {
 - aggregate_metric: summera/snitt per dag, vecka eller månad och kategori.
 - find_gaps: hitta luckor i schemat.
 - create_events, update_events, delete_events: förbereder ändringar.
-- focus_3d_view: flytta veckofönstret i kalendern (kameran är fast), byt kategori eller mätvärde.
+- focus_view: flytta tidsfönstret och zooma tidslinjen eller det böjda årshjulet (zoom=year/quarter/month/week), samt byt kategori eller mätvärde.
 
 ## Obligatoriska regler
 1. Skapa, ändra och ta bort händelser ENDAST via verktygen med dry_run=true. Verktyget förbereder ändringen och visar en bekräftelseknapp i chatten. Verkställ aldrig ändringar själv och anropa aldrig dry_run=false.
