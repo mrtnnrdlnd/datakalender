@@ -1,6 +1,6 @@
 # Datakalender – Böjbart årshjul
 
-En helt backend-fri **Progressive Web App** för en datakalender med ett **böjbart årshjul**. All data ligger i webbläsarens Origin Private File System som Hive-partitionerade JSONL-filer, frågas via DuckDB-Wasm i en Web Worker, kan speglas till GitHub och kan styras av en BYOK-LLM-agent.
+En helt backend-fri **Progressive Web App** för en datakalender med en **veckokalender och ett böjbart årshjul i samma grafyta**. All data ligger i webbläsarens Origin Private File System som Hive-partitionerade JSONL-filer, frågas via DuckDB-Wasm i en Web Worker, kan speglas till GitHub och kan styras av en BYOK-LLM-agent.
 
 ![Datakalender](public/icons/icon-512.png)
 
@@ -28,8 +28,9 @@ npm run smoke        # bygger + röktestar OPFS, workern, canvasen och årshjule
 ## Funktioner
 
 - **Böjbart årshjul:** En hårdvaruaccelererad HTML5 2D-canvas renderar kalendern enligt Grammar of Graphics. När du zoomar in är tidslinjen helt platt; när du zoomar ut böjs den kontinuerligt ihop till ett slutet årshjul (`k` 0 → 1). Ett år är exakt ett varv: `365,25 × pixelsPerDay = 2πR`.
+- **Veckokalender i samma yta:** Under baslinjen ligger en veckokalender med en kolumn per vecka och en rad per veckodag. Den använder exakt samma tidsaxel, veckor och projektion som grafen: veckorubrikerna i grafen sitter ovanför samma kolumner, och veckolinjerna fortsätter ner genom kalendern. Antalet veckor som visas anpassas efter skärmens bredd så att både grafen och kalendern fyller ytan. När hjulet sluts blir kalendern en inre ring och grafen en yttre ring.
 - **Grammar of Graphics:** Data → d3-skalor → marks (`interval`, `area`, `point`, `rule`) → projektion → canvas. Kategorier blir banor/ringar, mätvärden blir höjder och dag-/vecko-/månadslinjer blir regler. Zod validerar varje scen innan den ritas.
-- **Interaktion:** Dra för att panorera, skrolla eller nyp för att zooma/böja, klicka för att välja en händelse. Topbaren har **−**, **+**, **Årshjul** och **1:1**. Piltangenter, `+`/`−`, `Home` och `Escape` fungerar när canvasen är fokuserad.
+- **Interaktion:** Dra för att panorera, skrolla eller nyp för att zooma/böja, och klicka på en dag eller händelse för att välja. Vågrät skroll (eller `Shift` + skroll) panorerar i sidled. Topbaren har **−**, **+**, **Årshjul** och **1:1**. Piltangenter, `+`/`−`, `Home` och `Escape` fungerar när canvasen är fokuserad.
 - **Analysgrafer:** `@observablehq/plot` ritar deklarativa grafer i chattpanelen (händelser per dag) och i detaljvyn (händelsens mätvärden).
 - **Lokal-först:** All data skrivs först till OPFS (`data/year=YYYY/month=MM/events.jsonl`). Inget backend-konto krävs.
 - **Frågemotor:** DuckDB-Wasm i en dedikerad worker (nästlad DuckDB-worker) med COI-bundle när webbläsaren är cross-origin isolerad. SQL ligger samlad i `src/core/db/queries.ts`. Workern bygger ett typat relationssnapshot (`event_rows`, `event_metrics`, `event_tags`) av OPFS-JSONL och exponerar vyn `events` – helt utan runtime-extensioner så att appen fungerar offline.
@@ -40,7 +41,9 @@ npm run smoke        # bygger + röktestar OPFS, workern, canvasen och årshjule
 
 ## Böjbart årshjul och GoG
 
-Vyn styrs av ett centrumdatum (`centerMs`) och en skala (`pixelsPerDay`). Projicerade datakoordinater `(x, y)` är pixlar relativt mitten respektive höjd över baslinjen.
+Vyn styrs av ett centrumdatum (`centerMs`) och en skala (`pixelsPerDay`). Projicerade datakoordinater `(x, y)` är pixlar relativt mitten respektive höjd över baslinjen. Grafen ligger ovanför baslinjen (`y ≥ 0`) och veckokalendern under den (`y < 0`), så båda delar samma koordinatsystem, skalor och projektion.
+
+**Veckokalendern** har en kolumn per vecka (måndag–söndag) och sju rader, en per veckodag. Veckans bredd är `7 × pixelsPerDay`, så veckogränserna i grafen och kalenderkolumnerna sammanfaller. Vid standardzoom är dagcellerna kvadratiska och kalendern fyller ungefär 56 % av den tillgängliga höjden; antalet synliga veckor blir då `bredd / cellbredd` och anpassas automatiskt till enheten. Dagens cell är ljusgrå, vald händelses dag vit och tomma dagar mörka. Varje dag har `firstEventId`, så ett klick i kalendern väljer dagens första händelse.
 
 **Böjningen** beräknas från zoomnivån. Vid `pixelsPerDay` nära hjulets passform blir `k = 1`; vid fyra gånger den skalan är `k = 0`. Däremellan interpoleras `k` mjukt och logaritmiskt.
 
@@ -53,8 +56,8 @@ sx     = Xc + (R + y) * sin(theta)
 sy     = Yc + R - (R + y) * cos(theta)
 ```
 
-- `k = 0`: `sx = Xc + x`, `sy = Yc - y` (platt tidslinje).
-- `k = 1`: ett års bredd blir omkretsen, cirkeln sluts och `Yc` flyttas så att hjulets centrum hamnar mitt på skärmen.
+- `k = 0`: `sx = Xc + x`, `sy = Yc - y` (platt tidslinje med veckokalender under baslinjen).
+- `k = 1`: ett års bredd blir omkretsen, cirkeln sluts och `Yc` flyttas så att hjulets centrum hamnar mitt på skärmen. Kalendern blir en inre ring (`R - kalenderhöjd`) och grafen en yttre ring (`R + plotthöjd`).
 - Canvas utgår från klockan 3, medan projektionen utgår från klockan 12: `canvasAngle = theta - π/2`.
 - Invers projektion används för träffsäker klickning i både platt och böjt läge:
 
@@ -69,11 +72,11 @@ y = r - R
 
 **Rendering:**
 
-- `interval`-marks blir `fillRect` i platt läge och annulära sektorer (`ctx.arc` med inre/yttre radie) i hjulläget. Händelser får alltid en minsta bredd så att korta pass syns.
-- `area`-marks ritar kategoribanorna/ringarna.
-- `rule`-marks ritar dag-, vecko- och månadslinjer: vertikala i platt läge, radiella ekrar i hjulet. Dagens datum markeras med en cyan linje.
+- `interval`-marks blir `fillRect` i platt läge och annulära sektorer (`ctx.arc` med inre/yttre radie) i hjulläget. Händelser får alltid en minsta bredd så att korta pass syns. Dagcellerna är också `interval`-marks: i platt läge en kvadratisk ruta i veckokolumnen, i hjulet en sektor i den inre ringen.
+- `area`-marks ritar kategoribanorna/ringarna och kalenderpanelen under baslinjen.
+- `rule`-marks ritar dag-, vecko- och månadslinjer: vertikala i platt läge, radiella ekrar i hjulet. Vecko- och månadslinjer spänner över både grafen och kalendern så att tidsaxeln delas; dagens datum markeras med en cyan linje.
 - `point`-marks markerar händelsernas topp; vald händelse blir vit och får en kontur.
-- Hjulets mitt visar årtalet och centrumdatumet. Månadsnamnen placeras runt ringen och vänds så att de går att läsa.
+- Hjulets mitt visar årtalet och centrumdatumet. Månadsnamnen placeras runt ringen och vänds så att de går att läsa. Veckonummer och veckodagsbokstäver ritas bara i det platta läget, där de behövs.
 
 **Tidsfönstret** (`store.window`) härleds från centrum, skala och böjning och är alltid högst ett år. När du panorera utanför det cachade intervallet laddas en ny range via DuckDB. Kategorifiltret slår igenom på marksen, medan alla kategoribanor finns kvar så att hjulets geometri är stabil.
 
@@ -156,9 +159,9 @@ src/
 │   ├── gog/
 │   │   ├── schema.ts     # Zod: marks, scener och Plot-specs
 │   │   ├── scales.ts     # d3-scale: tid, banor, mätvärden, färg
-│   │   ├── projection.ts # Platt ↔ cirkel, böjning och invers träffyta
-│   │   ├── marks.canvas.ts # Canvas-ritare för alla marks
-│   │   └── scene.ts      # Data → skalor → marks
+│   │   ├── projection.ts # Platt ↔ cirkel, böjning, kalendergeometri och invers träffyta
+│   │   ├── marks.canvas.ts # Canvas-ritare för alla marks och dag-hit-test
+│   │   └── scene.ts      # Data → skalor → marks (graf + veckokalender)
 │   ├── BendingWheelCanvas.tsx # Helskärmscanvas, DPR, gester, hit-test
 │   └── PlotChart.tsx     # Observable Plot-wrapper med ResizeObserver
 ├── state/store.ts        # Zustand: vy, data, chatt, mutationer, synk

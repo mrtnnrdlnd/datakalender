@@ -119,6 +119,9 @@ try {
   const seededView = await readView();
   const statsAfterSeed = await page.locator('main').innerText();
   const canvasCount = await page.locator('canvas').count();
+  const calendarDays = Number(
+    (await page.locator('canvas').getAttribute('data-calendar-days')) ?? 0,
+  );
   await page.screenshot({ path: resolve(outDir, 'smoke-flat.png') });
 
   // The topbar date field shows the centre date and the arrows shift it.
@@ -207,11 +210,12 @@ try {
   await page.getByRole('button', { name: 'Återställ zoom' }).click();
   await page.waitForTimeout(600);
 
-  // Click-scan the plot until an event is selected.
+  // Click-scan the shared surface, starting in the week calendar below the
+  // baseline, until an event is selected.
   let selected = false;
   if (canvasBox) {
     const found = await (async () => {
-      for (let y = 100; y < canvasBox.height - 30; y += 24) {
+      for (let y = canvasBox.height - 30; y > 90; y -= 24) {
         for (let x = 40; x < canvasBox.width - 40; x += 24) {
           await page.mouse.click(canvasBox.x + x, canvasBox.y + y);
           const visible = await page
@@ -333,6 +337,9 @@ try {
   });
 
   const mobileBox = await mobilePage.locator('canvas').boundingBox();
+  const mobileCalendarDays = Number(
+    (await mobilePage.locator('canvas').getAttribute('data-calendar-days')) ?? 0,
+  );
   const pinchCenterX = mobileBox ? mobileBox.x + mobileBox.width / 2 : 195;
   const pinchCenterY = mobileBox ? mobileBox.y + mobileBox.height / 2 : 430;
   const pinchBefore = mobileLayout
@@ -392,6 +399,8 @@ try {
         isolatedAfterReload,
         mode,
         canvasCount,
+        calendarDays,
+        mobileCalendarDays,
         emptyAfterReload,
         initErrorVisible,
         swCount,
@@ -443,6 +452,9 @@ try {
   if (initialView.days < 80 || initialView.days > 200) {
     throw new Error(`Oväntat startfönster: ${initialView.days} dagar.`);
   }
+  if (calendarDays < 49 || calendarDays % 7 !== 0) {
+    throw new Error(`Veckokalendern visar ${calendarDays} dagceller.`);
+  }
   if (seededView.events < 20) {
     throw new Error(`Exempeldata gav bara ${seededView.events} händelser.`);
   }
@@ -474,6 +486,9 @@ try {
   }
   if (!mobileLayout.canvasFillsMain) {
     throw new Error('2D-canvasen fyller inte mobilens main-yta.');
+  }
+  if (mobileCalendarDays < 21 || mobileCalendarDays % 7 !== 0) {
+    throw new Error(`Mobilens veckokalender visar ${mobileCalendarDays} dagceller.`);
   }
   if (mobileWheel.bend < 0.97) {
     throw new Error(`Mobilens årshjul stängdes inte (bend=${mobileWheel.bend}).`);

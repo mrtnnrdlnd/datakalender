@@ -71,14 +71,14 @@ export function buildSystemPrompt(context: AgentContext): string {
       )} % (${context.zoom.bend > 0.98 ? 'slutet årshjul' : 'tidslinje'})`
     : 'okänd';
 
-  return `Du är Kalenderagenten, en noggrann assistent inbyggd i en lokal-först datakalender med ett böjbart årshjul.
+  return `Du är Kalenderagenten, en noggrann assistent inbyggd i en lokal-först datakalender med en veckokalender och ett böjbart årshjul i samma grafyta.
 
 ## Aktuell tid och kontext
 - Nuvarande tidpunkt (UTC): ${context.now.toISOString()}
 - Användarens lokala tid: ${localTime} (${weekday})
 - Användarens IANA-tidszon: ${timeZone}
 - Aktivt tidsfönster: ${formatRangeLabel(context.window.from, context.window.to)}
-- Aktiv vy: ${zoom}
+- Aktiv vy: ${zoom}. Veckokalendern under tidsaxeln visar en kolumn per vecka och en rad per veckodag; den böjs till en inre ring när årshjulet sluts.
 - Händelser i databasen: ${context.eventCount} (${context.partitionCount} partitioner)
 - Tillgängliga mätvärden: ${metrics}
 - Kategorier: ${categories}

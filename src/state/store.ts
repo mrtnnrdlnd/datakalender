@@ -25,9 +25,9 @@ import type { CalendarEvent } from '../core/schema/event.schema';
 import { createDemoEvents } from '../core/demo';
 import { DAY_MS, formatRangeLabel, resolvedTimeZone } from '../core/time';
 import {
-  FLAT_START_FACTOR,
   clampPixelsPerDay,
   computeProjection,
+  defaultPixelsPerDay,
   pixelsPerDayForDays,
   wheelGeometry,
   windowDaysFor,
@@ -48,7 +48,6 @@ import { friendlyAgentError, runAgent } from '../agent/agent';
 
 const DATA_LIMIT = 5000;
 const CHAT_HISTORY_LIMIT = 12;
-const INITIAL_PIXELS_PER_DAY = 12;
 const DEFAULT_VIEWPORT: Viewport = { width: 1280, height: 800 };
 const DATA_RANGE_DAYS = 400;
 
@@ -277,7 +276,7 @@ function computeViewState(
 ): ViewState {
   const width = Math.max(viewport.width, 1);
   const height = Math.max(viewport.height, 1);
-  const geometry = wheelGeometry(width, height, laneCount);
+  const geometry = wheelGeometry(width, height);
   const scale = clampPixelsPerDay(pixelsPerDay, geometry.wheelPixelsPerDay);
   const frame = computeProjection({
     width,
@@ -405,20 +404,12 @@ export const useStore = create<CalendarStore>((set, get) => {
   const initialCenter = Date.now();
   const initialView = computeViewState(
     initialCenter,
-    INITIAL_PIXELS_PER_DAY,
+    defaultPixelsPerDay(DEFAULT_VIEWPORT.width, DEFAULT_VIEWPORT.height),
     DEFAULT_VIEWPORT,
     1,
   );
   const initialRange = dataRangeAround(initialCenter);
   let viewportInitialized = false;
-
-  const defaultPixelsPerDay = (width: number, height: number, laneCount: number): number => {
-    const geometry = wheelGeometry(width, height, laneCount);
-    return Math.max(
-      INITIAL_PIXELS_PER_DAY,
-      geometry.wheelPixelsPerDay * FLAT_START_FACTOR * 1.05,
-    );
-  };
 
   const applyView = (centerMs: number, pixelsPerDay: number): void => {
     const state = get();
@@ -589,15 +580,10 @@ export const useStore = create<CalendarStore>((set, get) => {
       set({ viewport: next });
       if (!viewportInitialized) {
         viewportInitialized = true;
-        const minimumFlat = defaultPixelsPerDay(
-          next.width,
-          next.height,
-          laneCountFor(state.dbState),
-        );
-        if (get().pixelsPerDay < minimumFlat) {
-          get().setView({ pixelsPerDay: minimumFlat });
-          return;
-        }
+        get().setView({
+          pixelsPerDay: defaultPixelsPerDay(next.width, next.height),
+        });
+        return;
       }
       get().setView({});
     },
@@ -622,11 +608,7 @@ export const useStore = create<CalendarStore>((set, get) => {
 
     zoomToDays(days) {
       const state = get();
-      const geometry = wheelGeometry(
-        state.viewport.width,
-        state.viewport.height,
-        laneCountFor(state.dbState),
-      );
+      const geometry = wheelGeometry(state.viewport.width, state.viewport.height);
       if (days >= 300) {
         get().setView({ pixelsPerDay: geometry.wheelPixelsPerDay });
         return;
@@ -636,22 +618,14 @@ export const useStore = create<CalendarStore>((set, get) => {
 
     zoomToWheel() {
       const state = get();
-      const geometry = wheelGeometry(
-        state.viewport.width,
-        state.viewport.height,
-        laneCountFor(state.dbState),
-      );
+      const geometry = wheelGeometry(state.viewport.width, state.viewport.height);
       get().setView({ pixelsPerDay: geometry.wheelPixelsPerDay });
     },
 
     resetZoom() {
       const state = get();
       get().setView({
-        pixelsPerDay: defaultPixelsPerDay(
-          state.viewport.width,
-          state.viewport.height,
-          laneCountFor(state.dbState),
-        ),
+        pixelsPerDay: defaultPixelsPerDay(state.viewport.width, state.viewport.height),
       });
     },
 
@@ -756,11 +730,7 @@ export const useStore = create<CalendarStore>((set, get) => {
       if (target.category !== undefined) get().setCategoryFilter(target.category);
 
       if (target.zoom) {
-        const geometry = wheelGeometry(
-          state.viewport.width,
-          state.viewport.height,
-          laneCountFor(catalog),
-        );
+        const geometry = wheelGeometry(state.viewport.width, state.viewport.height);
         const daysByPreset: Record<Exclude<ZoomPreset, 'year'>, number> = {
           quarter: 90,
           month: 31,

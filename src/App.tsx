@@ -132,11 +132,10 @@ function WheelZoomControl() {
   const visibleDays = useStore((state) => state.visibleDays);
   const bend = useStore((state) => state.bend);
   const viewport = useStore((state) => state.viewport);
-  const laneCount = useStore((state) => Math.max(state.dbState.categories.length, 1));
   const zoomBy = useStore((state) => state.zoomBy);
   const zoomToWheel = useStore((state) => state.zoomToWheel);
   const resetZoom = useStore((state) => state.resetZoom);
-  const geometry = wheelGeometry(viewport.width, viewport.height, laneCount);
+  const geometry = wheelGeometry(viewport.width, viewport.height);
   const wheel = bend > 0.98;
 
   return (
@@ -435,7 +434,7 @@ function EmptyState() {
             ? 'Ladda exempeldata för att se tidslinjen och det böjbara årshjulet, eller skapa egna händelser via agenten.'
             : categoryFilter
               ? `Inga händelser i kategorin "${categoryFilter}" i det här tidsfönstret.`
-              : 'Dra i tidslinjen eller zooma ut mot årshjulet.'}
+              : 'Dra i tidslinjen, klicka på en dag i veckokalendern eller zooma ut mot årshjulet.'}
         </p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
           {categoryFilter && (
@@ -491,7 +490,7 @@ function WheelHint() {
   return (
     <div className="pointer-events-none absolute right-5 top-28 z-10 hidden items-center gap-4 rounded-xl border border-white/[0.05] bg-[#0a1120]/55 px-3 py-2 text-[10px] text-slate-500 backdrop-blur-md lg:flex">
       <span className="inline-flex items-center gap-1.5">
-        <MousePointerClick className="h-3 w-3" /> Klicka på en händelse
+        <MousePointerClick className="h-3 w-3" /> Klicka på en dag eller händelse
       </span>
       <span>Dra för att panorera · Skrolla eller nyp för att böja tidslinjen till ett årshjul</span>
     </div>

@@ -1,4 +1,9 @@
-import { isoWeekNumber, monthShort, startOfWeek } from '../../core/calendar';
+import {
+  isoWeekNumber,
+  localDayKey,
+  monthShort,
+  startOfWeek,
+} from '../../core/calendar';
 import { DAY_MS, addDays, startOfLocalDay } from '../../core/time';
 import {
   computeProjection,
@@ -8,6 +13,7 @@ import {
 import { createLaneScale, createMetricScale } from './scales';
 import {
   GogSceneSchema,
+  type CalendarDayMark,
   type GogMark,
   type GogScene,
   type IntervalMark,
@@ -41,7 +47,19 @@ export interface BuildSceneInput {
 }
 
 const EMPTY_LANE: VizLane = { name: '(inga)', color: '#1e293b', count: 0 };
+const EMPTY_DAY_FILL = '#121a2a';
+const TODAY_DAY_FILL = '#dbe3ee';
+const SELECTED_DAY_FILL = '#f8fafc';
 const MIN_EVENT_MS = 30 * 60 * 1000;
+const MAX_DAY_CELLS = 400;
+const DAY_RANGE_GUARD = 430;
+
+interface DayStats {
+  count: number;
+  firstEventId: string;
+  firstStartMs: number;
+  categories: Map<string, number>;
+}
 
 function monthStarts(fromMs: number, toMs: number): number[] {
   const first = new Date(fromMs);
@@ -52,6 +70,42 @@ function monthStarts(fromMs: number, toMs: number): number[] {
     cursor.setMonth(cursor.getMonth() + 1);
   }
   return starts;
+}
+
+function collectDayStats(events: readonly VizEvent[]): Map<string, DayStats> {
+  const stats = new Map<string, DayStats>();
+  for (const event of events) {
+    const key = localDayKey(new Date(event.startMs));
+    let day = stats.get(key);
+    if (!day) {
+      day = {
+        count: 0,
+        firstEventId: event.id,
+        firstStartMs: event.startMs,
+        categories: new Map(),
+      };
+      stats.set(key, day);
+    }
+    day.count += 1;
+    day.categories.set(event.category, (day.categories.get(event.category) ?? 0) + 1);
+    if (event.startMs < day.firstStartMs) {
+      day.firstEventId = event.id;
+      day.firstStartMs = event.startMs;
+    }
+  }
+  return stats;
+}
+
+function dominantCategory(day: DayStats): string | null {
+  let best: string | null = null;
+  let bestCount = -1;
+  for (const [category, count] of day.categories) {
+    if (count > bestCount) {
+      best = category;
+      bestCount = count;
+    }
+  }
+  return best;
 }
 
 /** Builds the GoG scene in data space. Rendering and hit-testing stay separate. */
@@ -68,9 +122,30 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   const xFrom = timeToX(frame, fromMs);
   const xTo = timeToX(frame, toMs);
   const laneByName = new Map(lanes.map((lane) => [lane.name, lane]));
+  const dayStats = collectDayStats(events);
+  let maxDayCount = 1;
+  for (const day of dayStats.values()) maxDayCount = Math.max(maxDayCount, day.count);
+  const todayKey = localDayKey(new Date(input.nowMs));
+  const selectedEvent = events.find((event) => event.id === selectedEventId);
+  const selectedDayKey = selectedEvent
+    ? localDayKey(new Date(selectedEvent.startMs))
+    : null;
 
   const marks: GogMark[] = [];
   const labels: GogScene['labels'] = [];
+  const days: CalendarDayMark[] = [];
+
+  // The calendar panel and the graph share one surface: the calendar is the
+  // band below the baseline, the graph the band above it.
+  marks.push({
+    kind: 'area',
+    x0: xFrom,
+    x1: xTo,
+    y0: -frame.calendarHeight,
+    y1: 0,
+    fill: '#0a1220',
+    opacity: 0.72,
+  });
 
   for (const lane of lanes) {
     const start = laneScale(lane.name);
@@ -86,14 +161,92 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     });
   }
 
+  const weekRuleStroke = '#273449';
+  const nowRuleStroke = '#22d3ee';
+  const calendarBottom = -frame.calendarHeight;
+  const cell = Math.max(frame.calendarCell, 1);
+  const header = Math.max(frame.calendarHeader, 0);
+  const gapY = Math.min(1.6, cell * 0.08);
+
+  let cursor = startOfWeek(new Date(fromMs));
+  for (let guard = 0; guard < DAY_RANGE_GUARD; guard += 1) {
+    if (cursor.getTime() > toMs + 7 * DAY_MS) break;
+    if (days.length >= MAX_DAY_CELLS) break;
+    const weekStart = startOfWeek(cursor);
+    const weekEnd = addDays(weekStart, 7);
+    const weekX0 = timeToX(frame, weekStart.getTime());
+    const weekX1 = timeToX(frame, weekEnd.getTime());
+    const visible = Math.max(weekX0, weekX1) >= xFrom && Math.min(weekX0, weekX1) <= xTo;
+    if (visible) {
+      const key = localDayKey(cursor);
+      const stats = dayStats.get(key);
+      const count = stats?.count ?? 0;
+      const row = (cursor.getDay() + 6) % 7;
+      const top = -(header + row * cell);
+      const bottom = -(header + (row + 1) * cell);
+      const rawLeft = Math.max(Math.min(weekX0, weekX1), xFrom);
+      const rawRight = Math.min(Math.max(weekX0, weekX1), xTo);
+      if (rawRight > rawLeft) {
+        const gapX = Math.min(1.6, (rawRight - rawLeft) * 0.03);
+        const x0 = rawLeft + gapX / 2;
+        const x1 = rawRight - gapX / 2;
+        const y0 = bottom + gapY / 2;
+        const y1 = top - gapY / 2;
+
+        let fill = EMPTY_DAY_FILL;
+        let opacity = 1;
+        if (count > 0 && stats) {
+          const dominant = dominantCategory(stats);
+          const color = dominant ? laneByName.get(dominant)?.color : undefined;
+          if (color) {
+            fill = color;
+            opacity = 0.55 + 0.45 * Math.min(1, Math.sqrt(count / maxDayCount));
+          }
+        }
+        if (key === todayKey) {
+          fill = TODAY_DAY_FILL;
+          opacity = 1;
+        }
+        if (key === selectedDayKey) {
+          fill = SELECTED_DAY_FILL;
+          opacity = 1;
+        }
+
+        marks.push({
+          kind: 'interval',
+          x0,
+          x1,
+          y0,
+          y1,
+          fill,
+          opacity,
+          selected: false,
+        });
+        days.push({
+          dayKey: key,
+          x0,
+          x1,
+          y0,
+          y1,
+          color: fill,
+          count,
+          isToday: key === todayKey,
+          selected: key === selectedDayKey,
+          firstEventId: stats?.firstEventId,
+        });
+      }
+    }
+    cursor = addDays(cursor, 1);
+  }
+
   const showDays = frame.pixelsPerDay >= 26;
   const showWeeks = frame.pixelsPerDay >= 5;
   const showWeekLabels = showWeeks && 7 * frame.pixelsPerDay >= 34;
 
   if (showDays) {
-    let cursor = startOfLocalDay(new Date(fromMs));
-    for (let guard = 0; guard < 400 && cursor.getTime() <= toMs; guard += 1) {
-      const start = cursor.getTime();
+    let dayCursor = startOfLocalDay(new Date(fromMs));
+    for (let guard = 0; guard < 400 && dayCursor.getTime() <= toMs; guard += 1) {
+      const start = dayCursor.getTime();
       if (start >= fromMs) {
         marks.push({
           kind: 'rule',
@@ -105,29 +258,22 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
           dash: [],
           opacity: 0.6,
         });
-        if (frame.pixelsPerDay >= 46) {
-          labels.push({
-            kind: 'day',
-            text: String(cursor.getDate()),
-            x: timeToX(frame, start + 12 * 60 * 60 * 1000),
-          });
-        }
       }
-      cursor = addDays(cursor, 1);
+      dayCursor = addDays(dayCursor, 1);
     }
   }
 
   if (showWeeks) {
-    let cursor = startOfWeek(new Date(fromMs));
-    for (let guard = 0; guard < 200 && cursor.getTime() <= toMs; guard += 1) {
-      const start = cursor.getTime();
+    let weekCursor = startOfWeek(new Date(fromMs));
+    for (let guard = 0; guard < 200 && weekCursor.getTime() <= toMs; guard += 1) {
+      const start = weekCursor.getTime();
       if (start >= fromMs) {
         marks.push({
           kind: 'rule',
           x: timeToX(frame, start),
-          y0: 0,
+          y0: calendarBottom,
           y1: frame.plotHeight,
-          stroke: '#273449',
+          stroke: weekRuleStroke,
           width: 0.9,
           dash: [3, 5],
           opacity: 0.75,
@@ -135,12 +281,12 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
         if (showWeekLabels) {
           labels.push({
             kind: 'week',
-            text: `v.${isoWeekNumber(cursor)}`,
+            text: `v.${isoWeekNumber(weekCursor)}`,
             x: timeToX(frame, start + (7 * DAY_MS) / 2),
           });
         }
       }
-      cursor = addDays(cursor, 7);
+      weekCursor = addDays(weekCursor, 7);
     }
   }
 
@@ -153,7 +299,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     marks.push({
       kind: 'rule',
       x: timeToX(frame, start),
-      y0: 0,
+      y0: calendarBottom,
       y1: frame.plotHeight,
       stroke: '#475569',
       width: 1.1,
@@ -174,9 +320,9 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     marks.push({
       kind: 'rule',
       x: timeToX(frame, input.nowMs),
-      y0: 0,
+      y0: calendarBottom,
       y1: frame.plotHeight,
-      stroke: '#22d3ee',
+      stroke: nowRuleStroke,
       width: 1.6,
       dash: [4, 4],
       opacity: 0.9,
@@ -196,10 +342,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
       frame,
       Math.max(event.endMs ?? event.startMs + MIN_EVENT_MS, event.startMs + MIN_EVENT_MS),
     );
-    const end = Math.max(
-      rawEnd,
-      start + Math.max(4, frame.pixelsPerDay * 0.5),
-    );
+    const end = Math.max(rawEnd, start + Math.max(4, frame.pixelsPerDay * 0.5));
     const band = laneScale.bandwidth();
     const y0 = laneStart + band * 0.12;
     const y1 = y0 + metricScale(event.value);
@@ -236,7 +379,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     ...points,
   );
 
-  return GogSceneSchema.parse({ marks, intervals, labels });
+  return GogSceneSchema.parse({ marks, intervals, labels, days });
 }
 
 /** Convenience for tests and storybook-like previews. */

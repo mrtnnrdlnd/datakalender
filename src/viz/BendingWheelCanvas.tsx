@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useGesture } from '@use-gesture/react';
+import { WEEKDAY_SHORT } from '../core/calendar';
 import { DAY_MS } from '../core/time';
 import { useStore } from '../state/store';
-import { drawMarks, hitTestIntervals } from './gog/marks.canvas';
+import { drawMarks, hitTestDays, hitTestIntervals } from './gog/marks.canvas';
 import {
   clampPixelsPerDay,
   computeProjection,
@@ -84,6 +85,10 @@ function drawGuides(ctx: CanvasRenderingContext2D, frame: ProjectionFrame): void
     ctx.moveTo(0, frame.Yc - frame.plotHeight + 0.5);
     ctx.lineTo(frame.width, frame.Yc - frame.plotHeight + 0.5);
     ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, frame.Yc + frame.calendarHeight + 0.5);
+    ctx.lineTo(frame.width, frame.Yc + frame.calendarHeight + 0.5);
+    ctx.stroke();
   } else {
     ctx.strokeStyle = 'rgba(51, 65, 85, 0.85)';
     ctx.lineWidth = 1;
@@ -94,6 +99,17 @@ function drawGuides(ctx: CanvasRenderingContext2D, frame: ProjectionFrame): void
     ctx.beginPath();
     ctx.arc(frame.Xc, frame.cy, frame.R + frame.plotHeight, 0, TAU);
     ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(frame.Xc, frame.cy, Math.max(frame.R - frame.calendarHeight, 0), 0, TAU);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(39, 52, 73, 0.45)';
+    for (let row = 1; row < 7; row += 1) {
+      const radius = frame.R - row * frame.calendarCell;
+      if (radius <= 0) continue;
+      ctx.beginPath();
+      ctx.arc(frame.Xc, frame.cy, radius, 0, TAU);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -105,7 +121,6 @@ function drawLabels(
 ): void {
   const months = scene.labels.filter((label) => label.kind === 'month');
   const weeks = scene.labels.filter((label) => label.kind === 'week');
-  const days = scene.labels.filter((label) => label.kind === 'day');
 
   ctx.save();
   if (frame.k < 0.28) {
@@ -119,19 +134,14 @@ function drawLabels(
       if (x < -60 || x > frame.width + 60) continue;
       ctx.fillText(label.text, x, monthY);
     }
-    ctx.textBaseline = 'top';
+    ctx.textBaseline = 'middle';
     ctx.font = `500 10px ${FONT}`;
     ctx.fillStyle = '#64748b';
+    const weekY = frame.Yc + Math.max(8, frame.calendarHeader * 0.55);
     for (const label of weeks) {
       const x = frame.Xc + label.x;
       if (x < -40 || x > frame.width + 40) continue;
-      ctx.fillText(label.text, x, frame.Yc + 11);
-    }
-    ctx.fillStyle = '#475569';
-    for (const label of days) {
-      const x = frame.Xc + label.x;
-      if (x < -30 || x > frame.width + 30) continue;
-      ctx.fillText(label.text, x, frame.Yc + 25);
+      ctx.fillText(label.text, x, weekY);
     }
   } else {
     ctx.textAlign = 'center';
@@ -203,6 +213,58 @@ function drawEventTitles(
   ctx.restore();
 }
 
+function drawCalendarDetails(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectionFrame,
+  scene: GogScene,
+): void {
+  if (frame.k > 0.12) return;
+  const header = Math.max(frame.calendarHeader, 0);
+  const cell = Math.max(frame.calendarCell, 1);
+
+  ctx.save();
+  if (frame.contentLeft > 10) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 10px ${FONT}`;
+    ctx.fillStyle = '#64748b';
+    for (let row = 0; row < 7; row += 1) {
+      const y = frame.Yc + header + (row + 0.5) * cell;
+      if (y < 0 || y > frame.height) continue;
+      ctx.fillText(WEEKDAY_SHORT[row] ?? '', frame.contentLeft / 2, y);
+    }
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(frame.contentLeft + 0.5, frame.Yc);
+    ctx.lineTo(frame.contentLeft + 0.5, frame.Yc + frame.calendarHeight);
+    ctx.stroke();
+  }
+
+  if (cell >= 14) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `500 10px ${FONT}`;
+    for (const day of scene.days) {
+      const number = Number(day.dayKey.slice(8));
+      if (!Number.isFinite(number)) continue;
+      const point = projectPoint(frame, (day.x0 + day.x1) / 2, (day.y0 + day.y1) / 2);
+      if (
+        point.sx < 0 ||
+        point.sx > frame.width ||
+        point.sy < 0 ||
+        point.sy > frame.height
+      ) {
+        continue;
+      }
+      ctx.fillStyle =
+        day.isToday || day.selected ? '#0f172a' : day.count > 0 ? '#dbe5f1' : '#526078';
+      ctx.fillText(String(number), point.sx, point.sy);
+    }
+  }
+  ctx.restore();
+}
+
 function drawWheel(
   ctx: CanvasRenderingContext2D,
   frame: ProjectionFrame,
@@ -211,6 +273,7 @@ function drawWheel(
   drawBackground(ctx, frame);
   drawGuides(ctx, frame);
   drawMarks(ctx, scene, frame);
+  drawCalendarDetails(ctx, frame, scene);
   drawEventTitles(ctx, frame, scene);
   drawLabels(ctx, frame, scene);
   drawCenter(ctx, frame);
@@ -321,10 +384,15 @@ export function BendingWheelCanvas() {
   const selectAt = useCallback(
     (point: Coordinate) => {
       const data = invertPoint(frame, point.x, point.y);
+      if (data.y < 0) {
+        const day = hitTestDays(scene.days, data.x, data.y);
+        selectEvent(day?.firstEventId ?? null);
+        return;
+      }
       const hit = hitTestIntervals(scene.intervals, data.x, data.y);
       selectEvent(hit?.id ?? null);
     },
-    [frame, scene.intervals, selectEvent],
+    [frame, scene.days, scene.intervals, selectEvent],
   );
 
   const zoomAbout = useCallback(
@@ -372,14 +440,25 @@ export function BendingWheelCanvas() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const onWheel = (event: WheelEvent) => {
-      if (Math.abs(event.deltaY) < 0.5) return;
+      if (Math.abs(event.deltaY) < 0.5 && Math.abs(event.deltaX) < 0.5) return;
       event.preventDefault();
+      const horizontal = event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY);
+      if (horizontal) {
+        const dx = Math.abs(event.deltaX) > 0.5 ? event.deltaX : event.deltaY;
+        const state = useStore.getState();
+        setView({
+          centerMs:
+            state.centerMs +
+            (dx / Math.max(state.pixelsPerDay, 1e-6)) * DAY_MS,
+        });
+        return;
+      }
       const point = localPoint(event.clientX, event.clientY);
       zoomAbout(point, Math.exp(-event.deltaY * 0.0015));
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [localPoint, zoomAbout]);
+  }, [localPoint, setView, zoomAbout]);
 
   const bind = useGesture(
     {
@@ -434,8 +513,9 @@ export function BendingWheelCanvas() {
         if (!canvas || dragRef.current) return;
         const point = localPoint(state.xy[0], state.xy[1]);
         const data = invertPoint(frame, point.x, point.y);
-        const hit = hitTestIntervals(scene.intervals, data.x, data.y);
-        canvas.style.cursor = hit ? 'pointer' : 'grab';
+        const day = data.y < 0 ? hitTestDays(scene.days, data.x, data.y) : null;
+        const eventId = day ? day.firstEventId : hitTestIntervals(scene.intervals, data.x, data.y)?.id;
+        canvas.style.cursor = eventId ? 'pointer' : 'grab';
       },
     },
     {
@@ -476,7 +556,8 @@ export function BendingWheelCanvas() {
         style={{ touchAction: 'none' }}
         tabIndex={0}
         role="application"
-        aria-label="Böjbart årshjul. Dra för att panorera, skrolla eller nyp för att zooma och klicka för att välja en händelse."
+        data-calendar-days={scene.days.length}
+        aria-label="Böjbart årshjul med veckokalender. Dra för att panorera, skrolla eller nyp för att zooma, klicka för att välja en dag eller händelse."
         onKeyDown={handleKeyDown}
         {...bind()}
       />
@@ -510,10 +591,11 @@ export function BendingWheelCanvas() {
       </div>
       <div className="pointer-events-none absolute bottom-4 left-4 z-10 hidden items-center gap-2 text-[10px] text-slate-600 lg:flex">
         <span className="h-1.5 w-1.5 rounded-full bg-cyan-400/70" />
-        <span>Dra för att panorera · skrolla/nyp för att böja tidslinjen till ett årshjul</span>
+        <span>Dra för att panorera · skrolla/nyp för att zooma · klicka på en dag eller händelse</span>
       </div>
       <span className="sr-only" aria-live="polite">
-        {windowEvents.length} händelser i vyn. Böjning {Math.round(bend * 100)} procent.
+        {windowEvents.length} händelser i vyn. Veckokalender med {scene.days.length} dagar. Böjning{' '}
+        {Math.round(bend * 100)} procent.
       </span>
     </div>
   );

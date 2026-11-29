@@ -35,8 +35,24 @@ describe('GoG schemas', () => {
         },
       ],
       labels: [{ kind: 'month', text: 'JUN', x: 0 }],
+      days: [
+        {
+          dayKey: '2026-06-15',
+          x0: 0,
+          x1: 50,
+          y0: -50,
+          y1: 0,
+          color: '#38bdf8',
+          count: 2,
+          firstEventId: 'event-1',
+        },
+      ],
     });
     expect(scene.marks).toHaveLength(4);
+    expect(scene.days).toHaveLength(1);
+    expect(scene.days[0]?.isToday).toBe(false);
+    expect(scene.days[0]?.selected).toBe(false);
+    expect(scene.days[0]?.firstEventId).toBe('event-1');
     const rule = scene.marks.find((mark) => mark.kind === 'rule');
     expect(rule?.dash).toEqual([]);
     const interval = scene.marks.find((mark) => mark.kind === 'interval');
@@ -51,6 +67,24 @@ describe('GoG schemas', () => {
         marks: [{ kind: 'interval', x0: 0, x1: 1, y0: 0, y1: 1, fill: '#fff', opacity: 2 }],
         intervals: [],
         labels: [],
+      }),
+    ).toThrow();
+    expect(() =>
+      GogSceneSchema.parse({
+        marks: [],
+        intervals: [],
+        labels: [],
+        days: [
+          {
+            dayKey: '2026-06-15',
+            x0: 0,
+            x1: 1,
+            y0: -1,
+            y1: 0,
+            color: '#fff',
+            count: -1,
+          },
+        ],
       }),
     ).toThrow();
   });

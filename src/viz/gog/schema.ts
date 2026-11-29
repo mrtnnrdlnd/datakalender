@@ -66,9 +66,25 @@ export const GogMarkSchema = z.discriminatedUnion('kind', [
 ]);
 export type GogMark = z.infer<typeof GogMarkSchema>;
 
+/** One square week-calendar cell below the shared time axis. */
+export const CalendarDayMarkSchema = z.object({
+  dayKey: z.string().min(1),
+  x0: z.number(),
+  x1: z.number(),
+  y0: z.number(),
+  y1: z.number(),
+  color: z.string().min(1),
+  count: z.number().int().min(0),
+  isToday: z.boolean().default(false),
+  selected: z.boolean().default(false),
+  firstEventId: z.string().min(1).optional(),
+});
+export type CalendarDayMark = z.infer<typeof CalendarDayMarkSchema>;
+
 export const GogSceneSchema = z.object({
   marks: z.array(GogMarkSchema),
   intervals: z.array(IntervalMarkSchema),
+  days: z.array(CalendarDayMarkSchema).default([]),
   labels: z.array(
     z.object({
       kind: z.enum(['month', 'week', 'day']),

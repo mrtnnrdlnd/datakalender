@@ -4,6 +4,7 @@ import {
   bendFromPixelsPerDay,
   clampPixelsPerDay,
   computeProjection,
+  defaultPixelsPerDay,
   invertPoint,
   MAX_PIXELS_PER_DAY,
   pixelsPerDayForDays,
@@ -18,7 +19,8 @@ import {
 const SIZE = { width: 1200, height: 800 };
 const LANES = 4;
 const CENTER = Date.UTC(2026, 5, 15, 12);
-const GEOMETRY = wheelGeometry(SIZE.width, SIZE.height, LANES);
+const GEOMETRY = wheelGeometry(SIZE.width, SIZE.height);
+const FLAT_PPD = defaultPixelsPerDay(SIZE.width, SIZE.height);
 
 function frameAt(pixelsPerDay: number): ProjectionFrame {
   return computeProjection({
@@ -34,6 +36,10 @@ describe('bending projection', () => {
     const frame = frameAt(20);
     expect(frame.k).toBe(0);
     expect(frame.R).toBe(Infinity);
+    expect(frame.contentLeft).toBeCloseTo(26, 5);
+    expect(frame.viewWidth).toBeCloseTo(SIZE.width - 26, 5);
+    expect(frame.Xc).toBeCloseTo(SIZE.width / 2 + 13, 5);
+
     const projected = projectPoint(frame, 120, 75);
     expect(projected.sx).toBeCloseTo(frame.Xc + 120, 6);
     expect(projected.sy).toBeCloseTo(frame.Yc - 75, 6);
@@ -41,20 +47,50 @@ describe('bending projection', () => {
       x: 120,
       y: 75,
     });
+
+    // Calendar cells live below the baseline; the inverse must handle them.
+    const below = projectPoint(frame, -60, -40);
+    const inverted = invertPoint(frame, below.sx, below.sy);
+    expect(inverted.x).toBeCloseTo(-60, 6);
+    expect(inverted.y).toBeCloseTo(-40, 6);
+  });
+
+  it('starts flat with square day cells that fill the shared surface', () => {
+    const frame = frameAt(FLAT_PPD);
+    expect(frame.k).toBe(0);
+    expect(frame.calendarCell).toBeCloseTo(frame.weekWidth, 2);
+    expect(frame.calendarHeight).toBeCloseTo(
+      frame.calendarHeader + 7 * frame.calendarCell,
+      5,
+    );
+    expect(frame.calendarHeader).toBeGreaterThan(0);
+    expect(frame.plotHeight + frame.calendarHeight).toBeLessThanOrEqual(SIZE.height);
   });
 
   it('bends monotonically from flat to a closed wheel', () => {
-    expect(bendFromPixelsPerDay(GEOMETRY.wheelPixelsPerDay, GEOMETRY.wheelPixelsPerDay)).toBe(1);
     expect(
-      bendFromPixelsPerDay(GEOMETRY.wheelPixelsPerDay * 4, GEOMETRY.wheelPixelsPerDay),
+      bendFromPixelsPerDay(
+        GEOMETRY.wheelPixelsPerDay,
+        GEOMETRY.wheelPixelsPerDay,
+        FLAT_PPD,
+      ),
+    ).toBe(1);
+    expect(
+      bendFromPixelsPerDay(
+        FLAT_PPD * 1.1,
+        GEOMETRY.wheelPixelsPerDay,
+        FLAT_PPD,
+      ),
     ).toBe(0);
     const near = bendFromPixelsPerDay(
-      GEOMETRY.wheelPixelsPerDay * 1.5,
+      GEOMETRY.wheelPixelsPerDay * 1.2,
       GEOMETRY.wheelPixelsPerDay,
+      FLAT_PPD,
     );
     const far = bendFromPixelsPerDay(
-      GEOMETRY.wheelPixelsPerDay * 3,
+      GEOMETRY.wheelPixelsPerDay * 1.5,
       GEOMETRY.wheelPixelsPerDay,
+      FLAT_PPD,
     );
     expect(near).toBeGreaterThan(0);
     expect(near).toBeLessThan(1);
@@ -66,6 +102,11 @@ describe('bending projection', () => {
     expect(frame.k).toBe(1);
     expect(frame.R).toBeCloseTo(GEOMETRY.wheelInnerRadius, 5);
     expect(frame.cy).toBeCloseTo(GEOMETRY.wheelCenterY, 5);
+    expect(frame.Xc).toBeCloseTo(SIZE.width / 2, 5);
+    expect(frame.contentLeft).toBeCloseTo(0, 5);
+    expect(frame.viewWidth).toBeCloseTo(SIZE.width, 5);
+    expect(frame.calendarCell).toBeCloseTo(GEOMETRY.wheelCalendarHeight / 7, 5);
+    expect(frame.calendarHeader).toBeCloseTo(0, 5);
     expect(frame.W_year / TAU).toBeCloseTo(frame.R, 5);
 
     const top = projectPoint(frame, 0, 0);
@@ -80,15 +121,20 @@ describe('bending projection', () => {
 
     const radius = Math.hypot(top.sx - frame.Xc, top.sy - frame.cy);
     expect(radius).toBeCloseTo(frame.R, 5);
+
+    // The inner calendar ring stays inside the wheel.
+    expect(frame.R - frame.calendarHeight).toBeGreaterThan(0);
   });
 
   it('round-trips hit-test coordinates in both modes', () => {
-    for (const pixelsPerDay of [20, GEOMETRY.wheelPixelsPerDay * 2, GEOMETRY.wheelPixelsPerDay]) {
+    for (const pixelsPerDay of [20, GEOMETRY.wheelPixelsPerDay * 1.5, GEOMETRY.wheelPixelsPerDay]) {
       const frame = frameAt(pixelsPerDay);
       for (const [x, y] of [
         [0, 0],
         [120, 60],
         [-80, 30],
+        [-120, -60],
+        [60, -20],
       ] as const) {
         const projected = projectPoint(frame, x, y);
         const inverted = invertPoint(frame, projected.sx, projected.sy);
@@ -104,9 +150,18 @@ describe('bending projection', () => {
   });
 
   it('grows the window towards one year but never beyond it', () => {
-    expect(windowDaysFor(frameAt(20))).toBeCloseTo(60, 5);
+    const flat = frameAt(20);
+    expect(windowDaysFor(flat)).toBeCloseTo(flat.viewWidth / 20, 5);
+    expect(windowDaysFor(frameAt(FLAT_PPD))).toBeCloseTo(
+      frameAt(FLAT_PPD).viewWidth / FLAT_PPD,
+      5,
+    );
     expect(windowDaysFor(frameAt(GEOMETRY.wheelPixelsPerDay))).toBeCloseTo(YEAR_DAYS, 5);
-    for (const pixelsPerDay of [4, 6, 8, 12]) {
+    for (const pixelsPerDay of [
+      GEOMETRY.wheelPixelsPerDay * 1.2,
+      GEOMETRY.wheelPixelsPerDay * 1.5,
+      GEOMETRY.wheelPixelsPerDay * 2,
+    ]) {
       expect(windowDaysFor(frameAt(pixelsPerDay))).toBeLessThanOrEqual(YEAR_DAYS);
     }
   });

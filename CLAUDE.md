@@ -45,7 +45,9 @@ Detta är en helt backend-fri Progressive Web App (PWA) för en datakalender med
 
 ## 6. Grammar of Graphics och projektion (`src/viz/gog/`)
 - **Renderingen är uppdelad i rena steg:** `scene.ts` mappar data till marks via `scales.ts`; `marks.canvas.ts` projicerar och ritar; `projection.ts` äger all böjningsmatematik. Ingen SQL eller dataläsning i dessa filer.
-- **Zod:** Varje scen valideras mot `GogSceneSchema` innan den ritas. Marktyperna är `interval`, `area`, `point` och `rule`. Lägg inte till nya marktyper utan att uppdatera schemat och ritaren.
+- **Zod:** Varje scen valideras mot `GogSceneSchema` innan den ritas. Marktyperna är `interval`, `area`, `point` och `rule`. Kalenderdagarna ligger i `scene.days` (`CalendarDayMarkSchema`) och ritas som `interval`-marks. Lägg inte till nya marktyper utan att uppdatera schemat och ritaren.
+- **Kalendern delar grafyta med grafen:** Grafen ligger ovanför baslinjen (`y ≥ 0`) och veckokalendern under (`y < 0`). Båda använder samma `x`, veckor och projektion. En vecka är `7 × pixelsPerDay` bred, har en kolumn i kalendern och sju dagceller (måndag 0 → söndag 6) staplade i rader. Vecko- och månadsregler spänner från `-calendarHeight` till `plotHeight` så att veckorna i grafen och kalendern alltid är i linje. Dagens cell är ljusgrå, vald händelses dag vit och tomma dagar mörka.
+- **Kalendergeometri i platt läge:** `frame.calendarCell` är både cellbredd och cellhöjd vid standardzoom; kalendern tar `CALENDAR_SHARE` av den tillgängliga höjden och antalet veckor fyller bredden. Det finns en veckonummerrad (`calendarHeader`) och en veckodagsgutter (`contentLeft`) som tonar bort när hjulet sluts. I hjulläget blir kalenderhöjden `wheelCalendarHeight`, cellhöjden `wheelCalendarHeight / 7` och kalendern en inre ring (`R - y`).
 - **Kontinuerlig böjning:** Låt `k ∈ [0, 1]` styras av `pixelsPerDay` relativt hjulets passform. Vid `k = 0` är tidslinjen platt; vid `k = 1` gäller `365,25 × pixelsPerDay = 2πR` och cirkeln sluts. Interpolera mjukt (logaritmiskt + smoothstep), aldrig i diskreta hopp.
 - **Projektionsformler:** Följ den matematiska specifikationen i `projection.ts`:
   - Platt: `sx = Xc + x`, `sy = Yc - y`.
@@ -55,19 +57,19 @@ Detta är en helt backend-fri Progressive Web App (PWA) för en datakalender med
 - **Centrering:** Vid `k = 1` placeras hjulets centrum på skärmens mitt, vilket innebär att baslinjens tangent `Yc = hjulmitt − R`. Hela hjulet (inte bara tangentpunkten) ska vara centrerat och rymmas med marginal för månadsetiketter.
 - **Hjulets geometri:** Ringens yttre radie är cirka 40 % av skärmens kortaste sida. Ringens tjocklek får inte bero på antalet kategorier, så att böjningen inte hoppar när data laddas; endast banhöjden i platt läge får variera med antalet kategorier.
 - **Marks i canvas:**
-  - `interval`: `fillRect` i platt läge, annulär sektor med `ctx.arc` (inre/yttre radie) i hjulläget. Korta händelser ska ha en minsta bredd så att de syns.
-  - `area`: kategoribanornas/ringarnas bakgrund.
-  - `rule`: vertikala linjer i platt läge, radiella ekrar i hjulet. Dagens datum markeras separat.
+  - `interval`: `fillRect` i platt läge, annulär sektor med `ctx.arc` (inre/yttre radie) i hjulläget. Korta händelser ska ha en minsta bredd så att de syns. Dagceller är också `interval`-marks; i hjulet klämms den inre radien till `R + y ≥ 0`.
+  - `area`: kategoribanornas/ringarnas bakgrund samt kalenderpanelen under baslinjen.
+  - `rule`: vertikala linjer i platt läge, radiella ekrar i hjulet. Vecko-/månadsregler och "nu"-linjen går genom både grafen och kalendern; dagregler bara genom grafen. Dagens datum markeras separat.
   - `point`: händelsernas topp, vald händelse i vitt.
-- **Hit-testing:** Använd alltid `invertPoint()` och jämför mot marksens datakoordinater. Använd aldrig DOM-element per händelse eller webbläsarens `elementFromPoint`. Toleransen ska vara i datapixlar så att den fungerar lika bra platt som böjt.
+- **Hit-testing:** Använd alltid `invertPoint()` och jämför mot marksens datakoordinater. För `y < 0` slås dagen upp med `hitTestDays()` och dess `firstEventId` väljs. Använd aldrig DOM-element per händelse eller webbläsarens `elementFromPoint`. Toleransen ska vara i datapixlar så att den fungerar lika bra platt som böjt.
 
 ## 7. Böjbar vy, state och interaktion
 - **Store-modellen:** `store.centerMs` (vycentrum), `store.pixelsPerDay` (skala) och `store.viewport` (canvasens CSS-storlek) är sanningskällan. Härled `store.bend`, `store.visibleDays` och `store.window` i `computeViewState()`; sätt dem aldrig manuellt på olika håll.
 - **Fönstret:** `window` får vara högst ett år och centreras kring `centerMs`. Vid `k = 1` är det exakt 365,25 dagar; årsgränsen möts vid hjulets nederkant. Ladda om data utanför cachen, inte vid varje drag.
 - **Interaktion:**
   - Drag panorerar tiden linjärt (`centerMs -= dx / pixelsPerDay`), oavsett böjning.
-  - Skroll och nyp zoomar kring pekarens horisontella position (`offset = px - Xc`). Använd inte den inversa vinkeln för zoomankaret: nära hjulets centrum är vinkeln instabil och kan hoppa ett halvår.
-  - Klick väljer händelse via invers träffyta. Ignorera klick som följer på drag/nyp. Använd en native `click`-lyssnare om `@use-gesture` filtrerar bort taps.
+  - Skroll och nyp zoomar kring pekarens horisontella position (`offset = px - Xc`). Använd inte den inversa vinkeln för zoomankaret: nära hjulets centrum är vinkeln instabil och kan hoppa ett halvår. Vågrät skroll (eller `Shift` + skroll) panorerar i stället för att zooma.
+  - Klick väljer händelse via invers träffyta, eller dagen under baslinjen via `hitTestDays()` → `firstEventId`. Ignorera klick som följer på drag/nyp. Använd en native `click`-lyssnare om `@use-gesture` filtrerar bort taps.
   - Tangentbord: pilar panorerar, `+`/`−` zoomar, `Home` går till idag och `Escape` rensar valet.
 - **Topbar:** Datumfältet visar centrumdatumet. Veckopilarna flyttar centrum ±7 dagar. **Idag** centrerar på nuet. Zoomkontrollen visar dagar och böjning samt knapparna **−**, **+**, **Årshjul** och **1:1**.
 - **PlotChart:** `src/viz/PlotChart.tsx` äger Observable Plot-integrationen (Zod-spec, `ResizeObserver`, cleanup). Använd den i chattpanelen och detaljvyn i stället för att skapa plottar ad hoc.
@@ -76,7 +78,7 @@ Detta är en helt backend-fri Progressive Web App (PWA) för en datakalender med
 ## 8. Kodstandard och verifiering
 - Undvik `any` och otypad `as`-casting.
 - Kör `npm run typecheck` och `npm run test` efter varje ändring i `src/core/`, `src/agent/` eller `src/viz/gog/`. Kör även `npm run build` innan en ändring anses klar.
-- `npm run verify:sql` kör SQL-motorverifieringen mot DuckDB-Wasm i Node (utan extensions). `npm run smoke` bygger och kör en Chrome-baserad rök test av OPFS, worker, canvasen, böjning/zoom, nyp, urval, Plot-grafer, offline och mobil.
+- `npm run verify:sql` kör SQL-motorverifieringen mot DuckDB-Wasm i Node (utan extensions). `npm run smoke` bygger och kör en Chrome-baserad rök test av OPFS, worker, canvasen, veckokalendern, böjning/zoom, nyp, urval, Plot-grafer, offline och mobil.
 - Nya rena GoG-moduler ska ha Vitest-tester. Rendering med `ctx` testas via rök testet i Chrome, inte i Node.
 
 ## 9. Lokala implementationstillägg (viktigt för fortsatt arbete)

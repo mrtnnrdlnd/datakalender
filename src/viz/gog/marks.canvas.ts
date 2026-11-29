@@ -6,6 +6,7 @@ import {
 } from './projection';
 import type {
   AreaMark,
+  CalendarDayMark,
   GogMark,
   GogScene,
   IntervalMark,
@@ -191,6 +192,25 @@ export function hitTestIntervals(
     const bottom = Math.min(mark.y0, mark.y1) - tolerance;
     const top = Math.max(mark.y0, mark.y1) + tolerance;
     if (x >= left && x <= right && y >= bottom && y <= top) return mark;
+  }
+  return null;
+}
+
+/** Looks up a calendar day cell in data coordinates. */
+export function hitTestDays(
+  days: readonly CalendarDayMark[],
+  x: number,
+  y: number,
+  tolerance = 1.5,
+): CalendarDayMark | null {
+  for (let index = days.length - 1; index >= 0; index -= 1) {
+    const day = days[index];
+    if (!day) continue;
+    const left = Math.min(day.x0, day.x1) - tolerance;
+    const right = Math.max(day.x0, day.x1) + tolerance;
+    const bottom = Math.min(day.y0, day.y1) - tolerance;
+    const top = Math.max(day.y0, day.y1) + tolerance;
+    if (x >= left && x <= right && y >= bottom && y <= top) return day;
   }
   return null;
 }
