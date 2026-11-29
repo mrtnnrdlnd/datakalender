@@ -60,10 +60,17 @@ export function formatDayLabel(iso: string, timeZone?: string): string {
   });
 }
 
+const rangeLabelCache = new Map<string, string>();
+
 export function formatRangeLabel(fromIso: string, toIso: string): string {
   const from = new Date(fromIso);
   const to = new Date(new Date(toIso).getTime() - 1);
   const sameYear = from.getFullYear() === to.getFullYear();
+  // The label only changes when the calendar day changes; cache it so the
+  // per-frame view updates do not recreate Intl formatters.
+  const cacheKey = `${from.getFullYear()}-${from.getMonth()}-${from.getDate()}|${to.getFullYear()}-${to.getMonth()}-${to.getDate()}|${sameYear ? 1 : 0}`;
+  const cached = rangeLabelCache.get(cacheKey);
+  if (cached) return cached;
   const fromLabel = new Intl.DateTimeFormat('sv-SE', {
     day: 'numeric',
     month: 'short',
@@ -74,7 +81,10 @@ export function formatRangeLabel(fromIso: string, toIso: string): string {
     month: 'short',
     year: 'numeric',
   }).format(to);
-  return `${fromLabel} – ${toLabel}`;
+  const label = `${fromLabel} – ${toLabel}`;
+  if (rangeLabelCache.size > 16) rangeLabelCache.clear();
+  rangeLabelCache.set(cacheKey, label);
+  return label;
 }
 
 export function resolvedTimeZone(): string {

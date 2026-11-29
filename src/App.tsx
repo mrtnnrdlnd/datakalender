@@ -72,12 +72,12 @@ function BootScreen() {
 }
 
 function TimeControls() {
-  const centerMs = useStore((state) => state.centerMs);
+  const centerValue = useStore((state) =>
+    dateInputValue(new Date(state.centerMs).toISOString()),
+  );
   const jumpToDate = useStore((state) => state.jumpToDate);
   const goToToday = useStore((state) => state.goToToday);
   const panDays = useStore((state) => state.panDays);
-  const centerDate = new Date(centerMs);
-  const centerValue = dateInputValue(centerDate.toISOString());
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -355,17 +355,15 @@ function TopBar() {
 }
 
 function WheelStats() {
-  const windowRange = useStore((state) => state.window);
-  const windowEvents = useStore((state) => state.windowEvents);
-  const categories = useStore((state) => state.categories);
-  const timelineEvents = useStore((state) => state.timelineEvents);
+  const rangeLabel = useStore((state) => formatRangeLabel(state.window.from, state.window.to));
+  const windowEventCount = useStore((state) => state.windowEvents.length);
+  const categoryCount = useStore((state) => state.categories.length);
+  const windowMetricTotal = useStore((state) => state.windowMetricTotal);
   const metricKey = useStore((state) => state.metricKey);
   const visibleDays = useStore((state) => state.visibleDays);
   const bend = useStore((state) => state.bend);
   const truncated = useStore((state) => state.calendarTruncated);
   const refreshing = useStore((state) => state.refreshing);
-
-  const total = timelineEvents.reduce((sum, event) => sum + event.value, 0);
 
   return (
     <div className="pointer-events-none absolute right-4 top-4 z-10 hidden max-w-[calc(100%-2rem)] select-none sm:block">
@@ -374,7 +372,7 @@ function WheelStats() {
           Tidsfönster
         </div>
         <div className="mt-0.5 text-base font-semibold tracking-tight text-slate-100">
-          {formatRangeLabel(windowRange.from, windowRange.to)}
+          {rangeLabel}
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
           <span className="inline-flex items-center gap-1">
@@ -383,14 +381,16 @@ function WheelStats() {
             ) : (
               <Database className="h-3 w-3 text-slate-500" />
             )}
-            {windowEvents.length} händelser
+            {windowEventCount} händelser
           </span>
           <span>{Math.round(visibleDays)} dagar</span>
           <span className="tabular-nums">{Math.round(bend * 100)} % hjul</span>
-          <span>{categories.length} kategorier</span>
+          <span>{categoryCount} kategorier</span>
           <span className="text-slate-300">
             {metricKey === 'count' ? 'Antal' : metricKey}:{' '}
-            <span className="font-semibold text-cyan-200">{formatMetricValue(total)}</span>
+            <span className="font-semibold text-cyan-200">
+              {formatMetricValue(windowMetricTotal)}
+            </span>
           </span>
         </div>
         {truncated && (
@@ -406,7 +406,7 @@ function WheelStats() {
 function EmptyState() {
   const initialized = useStore((state) => state.initialized);
   const refreshing = useStore((state) => state.refreshing);
-  const windowEvents = useStore((state) => state.windowEvents);
+  const windowEventCount = useStore((state) => state.windowEvents.length);
   const dbEventCount = useStore((state) => state.dbState.eventCount);
   const categoryFilter = useStore((state) => state.categoryFilter);
   const setCategoryFilter = useStore((state) => state.setCategoryFilter);
@@ -416,7 +416,7 @@ function EmptyState() {
   const openSettings = useStore((state) => state.openSettings);
   const chatOpen = useStore((state) => state.chatOpen);
 
-  if (!initialized || refreshing || windowEvents.length > 0 || chatOpen) return null;
+  if (!initialized || refreshing || windowEventCount > 0 || chatOpen) return null;
 
   const emptyDatabase = dbEventCount === 0;
 
@@ -543,10 +543,6 @@ export default function App() {
   const initializing = useStore((state) => state.initializing);
   const initError = useStore((state) => state.initError);
   const initialize = useStore((state) => state.initialize);
-  const bend = useStore((state) => state.bend);
-  const visibleDays = useStore((state) => state.visibleDays);
-  const centerMs = useStore((state) => state.centerMs);
-  const timelineEvents = useStore((state) => state.timelineEvents);
 
   useEffect(() => {
     if (!initialized && !initializing && !initError) {
@@ -559,13 +555,7 @@ export default function App() {
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#070b16] text-slate-100">
       <TopBar />
-      <main
-        className="relative min-h-0 flex-1 overflow-hidden"
-        data-bend={bend.toFixed(3)}
-        data-days={Math.round(visibleDays)}
-        data-center={new Date(centerMs).toISOString()}
-        data-event-count={timelineEvents.length}
-      >
+      <main className="relative min-h-0 flex-1 overflow-hidden">
         <BendingWheelCanvas />
         <div className="wheel-vignette pointer-events-none absolute inset-0" />
         <WheelStats />

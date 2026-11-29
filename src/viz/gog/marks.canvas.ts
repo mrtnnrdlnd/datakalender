@@ -21,13 +21,6 @@ import type {
  * radial spokes).
  */
 
-const ORDER: Record<GogMark['kind'], number> = {
-  area: 0,
-  rule: 1,
-  interval: 2,
-  point: 3,
-};
-
 function drawFlatBox(
   ctx: CanvasRenderingContext2D,
   frame: ProjectionFrame,
@@ -144,18 +137,9 @@ export function drawMarks(
   scene: GogScene,
   frame: ProjectionFrame,
 ): void {
-  const marks = scene.marks
-    .map((mark, index) => ({ mark, index }))
-    .sort((a, b) => {
-      const byKind = ORDER[a.mark.kind] - ORDER[b.mark.kind];
-      if (byKind !== 0) return byKind;
-      if (a.mark.kind === 'interval' && b.mark.kind === 'interval') {
-        return Number(a.mark.selected) - Number(b.mark.selected);
-      }
-      return a.index - b.index;
-    });
-
-  for (const { mark } of marks) {
+  // The scene builder emits marks in draw order (areas → rules → intervals →
+  // points), so the hot path avoids sorting thousands of marks every frame.
+  for (const mark of scene.marks) {
     switch (mark.kind) {
       case 'area':
         drawArea(ctx, frame, mark);

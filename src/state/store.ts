@@ -155,6 +155,7 @@ interface CalendarStore {
   categories: TimelineCategory[];
   metricKeys: string[];
   maxMetricValue: number;
+  windowMetricTotal: number;
   refreshing: boolean;
 
   selectedEventId: string | null;
@@ -308,57 +309,76 @@ function computeViewState(
   };
 }
 
-function timelineFromEvents(
-  events: readonly CalendarEvent[],
-  categoryFilter: string | null,
-  metricKey: string,
-  allCategories: readonly string[],
-): {
-  timelineEvents: TimelineEvent[];
-  categories: TimelineCategory[];
-  maxMetricValue: number;
-} {
-  const filtered = events.filter(
-    (event) => !event.deleted && (!categoryFilter || event.category === categoryFilter),
-  );
+let cachedTimelineSource: readonly CalendarEvent[] | null = null;
+let cachedTimelineMetric = '';
+let cachedTimeline: TimelineEvent[] = [];
 
+/** Maps calendar events once per data/metric change, not on every pan frame. */
+function mapTimelineEvents(
+  events: readonly CalendarEvent[],
+  metricKey: string,
+): TimelineEvent[] {
+  if (cachedTimelineSource === events && cachedTimelineMetric === metricKey) {
+    return cachedTimeline;
+  }
+  const mapped = events
+    .filter((event) => !event.deleted)
+    .map((event): TimelineEvent => {
+      const startMs = Date.parse(event.start);
+      const endMs = event.end ? Date.parse(event.end) : null;
+      const rawMetric = metricKey === 'count' ? 1 : metricValue(event.metrics, metricKey);
+      return {
+        id: event.id,
+        title: event.title,
+        category: event.category,
+        color: colorForCategory(event.category),
+        startMs,
+        endMs,
+        value: Math.max(0, rawMetric ?? 0),
+        hasMetric: metricKey === 'count' || rawMetric !== null,
+        metrics: event.metrics,
+        tags: event.tags,
+        timezone: event.timezone,
+        durationMinutes:
+          endMs !== null && endMs > startMs ? Math.round((endMs - startMs) / 60000) : null,
+      };
+    });
+  cachedTimelineSource = events;
+  cachedTimelineMetric = metricKey;
+  cachedTimeline = mapped;
+  return mapped;
+}
+
+function mergeCategories(
+  timelineEvents: readonly TimelineEvent[],
+  allCategories: readonly string[],
+  previous: TimelineCategory[],
+): TimelineCategory[] {
   const counts = new Map<string, number>();
-  for (const event of filtered) {
+  for (const event of timelineEvents) {
     counts.set(event.category, (counts.get(event.category) ?? 0) + 1);
   }
   const names =
     allCategories.length > 0
       ? [...allCategories]
       : [...counts.keys()].sort((a, b) => a.localeCompare(b, 'sv'));
-  const categories = names.map((name) => ({
+  const next = names.map((name) => ({
     name,
     color: colorForCategory(name),
     count: counts.get(name) ?? 0,
   }));
-
-  const timelineEvents = filtered.map((event): TimelineEvent => {
-    const startMs = Date.parse(event.start);
-    const endMs = event.end ? Date.parse(event.end) : null;
-    const rawMetric = metricKey === 'count' ? 1 : metricValue(event.metrics, metricKey);
-    return {
-      id: event.id,
-      title: event.title,
-      category: event.category,
-      color: colorForCategory(event.category),
-      startMs,
-      endMs,
-      value: Math.max(0, rawMetric ?? 0),
-      hasMetric: metricKey === 'count' || rawMetric !== null,
-      metrics: event.metrics,
-      tags: event.tags,
-      timezone: event.timezone,
-      durationMinutes:
-        endMs !== null && endMs > startMs ? Math.round((endMs - startMs) / 60000) : null,
-    };
-  });
-
-  const maxMetricValue = Math.max(1, ...timelineEvents.map((event) => event.value));
-  return { timelineEvents, categories, maxMetricValue };
+  const unchanged =
+    previous.length === next.length &&
+    next.every((category, index) => {
+      const old = previous[index];
+      return (
+        old !== undefined &&
+        old.name === category.name &&
+        old.count === category.count &&
+        old.color === category.color
+      );
+    });
+  return unchanged ? previous : next;
 }
 
 function buildCoreHistory(messages: readonly ChatMessage[]): CoreMessage[] {
@@ -460,6 +480,7 @@ export const useStore = create<CalendarStore>((set, get) => {
     categories: [],
     metricKeys: [],
     maxMetricValue: 1,
+    windowMetricTotal: 0,
     refreshing: false,
 
     selectedEventId: null,
@@ -517,9 +538,10 @@ export const useStore = create<CalendarStore>((set, get) => {
     },
 
     async loadCalendarData(range = get().calendarRange) {
-      const generation = ++calendarGeneration;
       const db = getDuckDbClient();
+      // Never invalidate an in-flight load just because the worker is not ready.
       if (!db.getState().ready) return;
+      const generation = ++calendarGeneration;
       set({ refreshing: true, calendarLoading: true });
       try {
         const events = await fetchEventsForRange(range, DATA_LIMIT);
@@ -546,26 +568,40 @@ export const useStore = create<CalendarStore>((set, get) => {
 
     deriveTimeline() {
       const state = get();
-      const events = eventsInWindow(state.calendarEvents, state.window);
+      const from = Date.parse(state.window.from);
+      const to = Date.parse(state.window.to);
       const catalog = state.dbState;
       const nextMetric =
         state.metricKey !== 'count' && !catalog.metricKeys.includes(state.metricKey)
           ? 'count'
           : state.metricKey;
-      const timeline = timelineFromEvents(
-        events,
-        state.categoryFilter,
-        nextMetric,
-        catalog.categories,
+      const mapped = mapTimelineEvents(state.calendarEvents, nextMetric);
+      const timelineEvents = mapped.filter(
+        (event) =>
+          event.startMs >= from &&
+          event.startMs < to &&
+          (!state.categoryFilter || event.category === state.categoryFilter),
       );
+      const categories = mergeCategories(
+        timelineEvents,
+        catalog.categories,
+        state.categories,
+      );
+      let maxMetricValue = 1;
+      let windowMetricTotal = 0;
+      for (const event of timelineEvents) {
+        if (event.value > maxMetricValue) maxMetricValue = event.value;
+        windowMetricTotal += event.value;
+      }
       const selectedStillExists =
         state.selectedEventId !== null &&
-        timeline.timelineEvents.some((event) => event.id === state.selectedEventId);
+        timelineEvents.some((event) => event.id === state.selectedEventId);
       set({
-        windowEvents: events,
-        timelineEvents: timeline.timelineEvents,
-        categories: timeline.categories,
-        maxMetricValue: timeline.maxMetricValue,
+        windowEvents: eventsInWindow(state.calendarEvents, state.window),
+        timelineEvents,
+        categories,
+        maxMetricValue,
+        windowMetricTotal,
         metricKeys: catalog.metricKeys,
         dbState: catalog,
         metricKey: nextMetric,

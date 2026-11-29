@@ -8,7 +8,7 @@ import {
   YEAR_DAYS,
 } from './projection';
 import { buildWheelScene, type VizEvent } from './scene';
-import type { PointMark } from './schema';
+import { GogSceneSchema, type PointMark } from './schema';
 
 const CENTER = Date.UTC(2026, 5, 15, 12);
 const SIZE = { width: 1200, height: 800 };
@@ -50,6 +50,19 @@ function flatFrame() {
 }
 
 describe('wheel scene builder', () => {
+  it('produces scenes that satisfy the Zod schema', () => {
+    const { frame, window } = flatFrame();
+    const scene = buildWheelScene({
+      frame,
+      events: EVENTS,
+      window,
+      maxMetricValue: 8,
+      selectedEventId: null,
+      nowMs: CENTER,
+    });
+    expect(() => GogSceneSchema.parse(scene)).not.toThrow();
+  });
+
   it('keeps one shared plot area with overlaid category series', () => {
     const { frame, window } = flatFrame();
     const scene = buildWheelScene({
@@ -235,5 +248,6 @@ describe('wheel scene builder', () => {
     expect(scene.days.length).toBeGreaterThan(350);
     expect(scene.days.length).toBeLessThanOrEqual(400);
     expect(scene.days.every((day) => day.y0 < 0 && day.y1 < 0)).toBe(true);
+    expect(() => GogSceneSchema.parse(scene)).not.toThrow();
   });
 });

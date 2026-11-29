@@ -306,8 +306,20 @@ export function BendingWheelCanvas() {
   const dragRef = useRef<DragStart | null>(null);
   const pinchRef = useRef<PinchStart | null>(null);
   const movedRef = useRef(false);
+  const pendingViewRef = useRef<{
+    centerMs?: number;
+    pixelsPerDay?: number;
+  } | null>(null);
+  const viewFrameRef = useRef<number | null>(null);
+  const wheelRef = useRef<{
+    point: Coordinate;
+    deltaX: number;
+    deltaY: number;
+    shiftKey: boolean;
+  } | null>(null);
+  const wheelFrameRef = useRef<number | null>(null);
 
-  const windowEvents = useStore((state) => state.windowEvents);
+  const windowEventCount = useStore((state) => state.windowEvents.length);
   const timelineEvents = useStore((state) => state.timelineEvents);
   const categories = useStore((state) => state.categories);
   const windowRange = useStore((state) => state.window);
@@ -431,11 +443,33 @@ export function BendingWheelCanvas() {
       // pointer sits near the middle of the wheel.
       const offset = point.x - frame.Xc;
       const anchorTimeMs = frame.centerMs + (offset / frame.pixelsPerDay) * DAY_MS;
-      const nextCenterMs =
-        anchorTimeMs - (offset / nextPixelsPerDay) * DAY_MS;
+      const nextCenterMs = anchorTimeMs - (offset / nextPixelsPerDay) * DAY_MS;
       setView({ centerMs: nextCenterMs, pixelsPerDay: nextPixelsPerDay });
     },
     [frame, setView],
+  );
+
+  /** Coalesce drag/pinch updates to at most one view change per frame. */
+  const scheduleView = useCallback(
+    (next: { centerMs?: number; pixelsPerDay?: number }) => {
+      pendingViewRef.current = { ...pendingViewRef.current, ...next };
+      if (viewFrameRef.current !== null) return;
+      viewFrameRef.current = window.requestAnimationFrame(() => {
+        viewFrameRef.current = null;
+        const pending = pendingViewRef.current;
+        pendingViewRef.current = null;
+        if (pending) setView(pending);
+      });
+    },
+    [setView],
+  );
+
+  useEffect(
+    () => () => {
+      if (viewFrameRef.current !== null) window.cancelAnimationFrame(viewFrameRef.current);
+      if (wheelFrameRef.current !== null) window.cancelAnimationFrame(wheelFrameRef.current);
+    },
+    [],
   );
 
   useEffect(() => {
@@ -465,19 +499,38 @@ export function BendingWheelCanvas() {
     const onWheel = (event: WheelEvent) => {
       if (Math.abs(event.deltaY) < 0.5 && Math.abs(event.deltaX) < 0.5) return;
       event.preventDefault();
-      const horizontal = event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY);
-      if (horizontal) {
-        const dx = Math.abs(event.deltaX) > 0.5 ? event.deltaX : event.deltaY;
-        const state = useStore.getState();
-        setView({
-          centerMs:
-            state.centerMs +
-            (dx / Math.max(state.pixelsPerDay, 1e-6)) * DAY_MS,
-        });
-        return;
-      }
       const point = localPoint(event.clientX, event.clientY);
-      zoomAbout(point, Math.exp(-event.deltaY * 0.0015));
+      const pending = wheelRef.current ?? {
+        point,
+        deltaX: 0,
+        deltaY: 0,
+        shiftKey: false,
+      };
+      pending.point = point;
+      pending.deltaX += event.deltaX;
+      pending.deltaY += event.deltaY;
+      pending.shiftKey = event.shiftKey;
+      wheelRef.current = pending;
+      if (wheelFrameRef.current !== null) return;
+      wheelFrameRef.current = window.requestAnimationFrame(() => {
+        wheelFrameRef.current = null;
+        const next = wheelRef.current;
+        wheelRef.current = null;
+        if (!next) return;
+        const state = useStore.getState();
+        const horizontal =
+          next.shiftKey || Math.abs(next.deltaX) > Math.abs(next.deltaY);
+        if (horizontal) {
+          const dx = Math.abs(next.deltaX) > 0.5 ? next.deltaX : next.deltaY;
+          setView({
+            centerMs:
+              state.centerMs +
+              (dx / Math.max(state.pixelsPerDay, 1e-6)) * DAY_MS,
+          });
+          return;
+        }
+        zoomAbout(next.point, Math.exp(-next.deltaY * 0.0015));
+      });
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
@@ -495,6 +548,14 @@ export function BendingWheelCanvas() {
           return;
         }
         if (state.last) {
+          const start = dragRef.current;
+          if (start) {
+            const dx = point.x - start.start.x;
+            scheduleView({
+              centerMs:
+                start.frame.centerMs - (dx / start.frame.pixelsPerDay) * DAY_MS,
+            });
+          }
           dragRef.current = null;
           canvas.style.cursor = 'grab';
           return;
@@ -505,7 +566,7 @@ export function BendingWheelCanvas() {
         if (Math.abs(dx) > 4) movedRef.current = true;
         const nextCenterMs =
           start.frame.centerMs - (dx / start.frame.pixelsPerDay) * DAY_MS;
-        setView({ centerMs: nextCenterMs });
+        scheduleView({ centerMs: nextCenterMs });
       },
       onPinch: (state) => {
         const canvas = canvasRef.current;
@@ -529,7 +590,7 @@ export function BendingWheelCanvas() {
           start.frame.centerMs + (offset / start.frame.pixelsPerDay) * DAY_MS;
         const nextCenterMs =
           anchorTimeMs - (offset / nextPixelsPerDay) * DAY_MS;
-        setView({ centerMs: nextCenterMs, pixelsPerDay: nextPixelsPerDay });
+        scheduleView({ centerMs: nextCenterMs, pixelsPerDay: nextPixelsPerDay });
       },
       onMove: (state) => {
         const canvas = canvasRef.current;
@@ -586,6 +647,10 @@ export function BendingWheelCanvas() {
         style={{ touchAction: 'none' }}
         tabIndex={0}
         role="application"
+        data-bend={bend.toFixed(3)}
+        data-days={Math.round(visibleDays)}
+        data-center={new Date(centerMs).toISOString()}
+        data-event-count={timelineEvents.length}
         data-calendar-days={scene.days.length}
         aria-label="Böjbart årshjul med veckokalender. Dra för att panorera, skrolla eller nyp för att zooma, klicka för att välja en dag eller händelse."
         onKeyDown={handleKeyDown}
@@ -624,7 +689,7 @@ export function BendingWheelCanvas() {
         <span>Dra för att panorera · skrolla/nyp för att zooma · klicka på en dag eller händelse</span>
       </div>
       <span className="sr-only" aria-live="polite">
-        {windowEvents.length} händelser i vyn. Veckokalender med {scene.days.length} dagar. Böjning{' '}
+        {windowEventCount} händelser i vyn. Veckokalender med {scene.days.length} dagar. Böjning{' '}
         {Math.round(bend * 100)} procent.
       </span>
     </div>

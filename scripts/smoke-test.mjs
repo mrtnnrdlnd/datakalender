@@ -82,12 +82,12 @@ try {
 
   const readView = () =>
     page.evaluate(() => {
-      const main = document.querySelector('main');
+      const canvas = document.querySelector('canvas');
       return {
-        bend: Number(main?.getAttribute('data-bend') ?? 0),
-        days: Number(main?.getAttribute('data-days') ?? 0),
-        center: main?.getAttribute('data-center') ?? '',
-        events: Number(main?.getAttribute('data-event-count') ?? 0),
+        bend: Number(canvas?.getAttribute('data-bend') ?? 0),
+        days: Number(canvas?.getAttribute('data-days') ?? 0),
+        center: canvas?.getAttribute('data-center') ?? '',
+        events: Number(canvas?.getAttribute('data-event-count') ?? 0),
       };
     });
 
@@ -329,10 +329,10 @@ try {
         canvasRect.width >= mainRect.width - 2 &&
         canvasRect.height >= mainRect.height - 2,
       mainHeight: Math.round(mainRect.height),
-      bend: Number(main.getAttribute('data-bend') ?? 0),
-      days: Number(main.getAttribute('data-days') ?? 0),
-      events: Number(main.getAttribute('data-event-count') ?? 0),
-      center: main.getAttribute('data-center') ?? '',
+      bend: Number(canvas.getAttribute('data-bend') ?? 0),
+      days: Number(canvas.getAttribute('data-days') ?? 0),
+      events: Number(canvas.getAttribute('data-event-count') ?? 0),
+      center: canvas.getAttribute('data-center') ?? '',
     };
   });
 
@@ -366,11 +366,11 @@ try {
   });
   await mobilePage.waitForTimeout(800);
   const pinchAfter = await mobilePage.evaluate(() => {
-    const main = document.querySelector('main');
+    const canvas = document.querySelector('canvas');
     return {
-      bend: Number(main?.getAttribute('data-bend') ?? 0),
-      days: Number(main?.getAttribute('data-days') ?? 0),
-      center: main?.getAttribute('data-center') ?? '',
+      bend: Number(canvas?.getAttribute('data-bend') ?? 0),
+      days: Number(canvas?.getAttribute('data-days') ?? 0),
+      center: canvas?.getAttribute('data-center') ?? '',
     };
   });
   const pinchWorked =
@@ -382,10 +382,10 @@ try {
     .click();
   await mobilePage.waitForTimeout(800);
   const mobileWheel = await mobilePage.evaluate(() => {
-    const main = document.querySelector('main');
+    const canvas = document.querySelector('canvas');
     return {
-      bend: Number(main?.getAttribute('data-bend') ?? 0),
-      days: Number(main?.getAttribute('data-days') ?? 0),
+      bend: Number(canvas?.getAttribute('data-bend') ?? 0),
+      days: Number(canvas?.getAttribute('data-days') ?? 0),
     };
   });
   await mobilePage.screenshot({ path: resolve(outDir, 'smoke-mobile.png') });
@@ -479,6 +479,9 @@ try {
   if (inspectorPlotCount < 1) throw new Error('Detaljvyn saknar Observable Plot-graf.');
   if (chatPlotCount < 1) throw new Error('Chattpanelen saknar Observable Plot-graf.');
   if (emptyAfterReload) throw new Error('Exempeldata försvann efter reload.');
+  if (viewAfterReload.events < 20) {
+    throw new Error(`Efter reload visade vyn bara ${viewAfterReload.events} händelser.`);
+  }
   if (initErrorVisible) throw new Error('Datalagret visar init-fel.');
   if (!mobileLayout) throw new Error('Mobil layout saknar canvas.');
   if (mobileLayout.events < 20) {

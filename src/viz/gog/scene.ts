@@ -8,12 +8,13 @@ import { DAY_MS, addDays, startOfLocalDay } from '../../core/time';
 import { timeToX, type ProjectionFrame } from './projection';
 import { createMetricScale } from './scales';
 import {
-  GogSceneSchema,
+  type AreaMark,
   type CalendarDayMark,
   type GogMark,
   type GogScene,
   type IntervalMark,
   type PointMark,
+  type RuleMark,
 } from './schema';
 
 export interface VizEvent {
@@ -161,12 +162,14 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     eventWeekSum.set(event.id, weekly.get(weekStartMs)?.get(event.category)?.sum ?? 0);
   }
 
-  const marks: GogMark[] = [];
+  const areaMarks: AreaMark[] = [];
+  const ruleMarks: RuleMark[] = [];
+  const intervalMarks: IntervalMark[] = [];
   const labels: GogScene['labels'] = [];
   const days: CalendarDayMark[] = [];
 
   // One shared plot surface above the baseline and one calendar band below it.
-  marks.push({
+  areaMarks.push({
     kind: 'area',
     x0: xFrom,
     x1: xTo,
@@ -175,7 +178,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     fill: '#0a1220',
     opacity: 0.72,
   });
-  marks.push({
+  areaMarks.push({
     kind: 'area',
     x0: xFrom,
     x1: xTo,
@@ -236,7 +239,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
           opacity = 1;
         }
 
-        marks.push({
+        intervalMarks.push({
           kind: 'interval',
           x0,
           x1,
@@ -272,7 +275,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     for (let guard = 0; guard < 400 && dayCursor.getTime() <= toMs; guard += 1) {
       const start = dayCursor.getTime();
       if (start >= fromMs) {
-        marks.push({
+        ruleMarks.push({
           kind: 'rule',
           x: timeToX(frame, start),
           y0: 0,
@@ -292,7 +295,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     for (let guard = 0; guard < 200 && weekCursor.getTime() <= toMs; guard += 1) {
       const start = weekCursor.getTime();
       if (start >= fromMs) {
-        marks.push({
+        ruleMarks.push({
           kind: 'rule',
           x: timeToX(frame, start),
           y0: calendarBottom,
@@ -320,7 +323,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     if (start === undefined) continue;
     const next = months[index + 1] ?? toMs;
     const date = new Date(start);
-    marks.push({
+    ruleMarks.push({
       kind: 'rule',
       x: timeToX(frame, start),
       y0: calendarBottom,
@@ -341,7 +344,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   }
 
   if (input.nowMs >= fromMs && input.nowMs <= toMs) {
-    marks.push({
+    ruleMarks.push({
       kind: 'rule',
       x: timeToX(frame, input.nowMs),
       y0: calendarBottom,
@@ -372,7 +375,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
       const bottom = previous ? metricScale(previous.sum) : 0;
       const top = metricScale(bucket.sum);
       if (Math.abs(top - bottom) < 0.5) continue;
-      marks.push({
+      ruleMarks.push({
         kind: 'rule',
         x,
         y0: Math.min(bottom, top),
@@ -395,7 +398,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     const x1 = Math.min(Math.max(rawX0, rawX1), xTo);
     if (x1 <= x0) continue;
     const y = Math.max(metricScale(bucket.sum), 1.5);
-    marks.push({
+    areaMarks.push({
       kind: 'area',
       x0,
       x1,
@@ -404,7 +407,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
       fill: bucket.color,
       opacity: 0.12,
     });
-    marks.push({
+    intervalMarks.push({
       kind: 'interval',
       x0,
       x1,
@@ -458,7 +461,20 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   intervals.sort(
     (a, b) => Number(a.selected) - Number(b.selected) || a.y1 - b.y1,
   );
-  marks.push(...points);
 
-  return GogSceneSchema.parse({ marks, intervals, labels, days });
+  const selectedPointIndex = points.findIndex((point) => point.selected);
+  if (selectedPointIndex >= 0) {
+    const [selectedPoint] = points.splice(selectedPointIndex, 1);
+    if (selectedPoint) points.push(selectedPoint);
+  }
+
+  const marks: GogMark[] = [
+    ...areaMarks,
+    ...ruleMarks,
+    ...intervalMarks,
+    ...points,
+  ];
+
+  const scene = { marks, intervals, labels, days };
+  return scene;
 }
