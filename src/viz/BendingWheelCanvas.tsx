@@ -29,6 +29,102 @@ const MOMENTUM_MAX_VELOCITY = 3;
 const MOMENTUM_TAU_MS = 260;
 const MOMENTUM_MIN_VELOCITY = 0.03;
 
+/** Day-of-month, cached so a spinning wheel allocates no strings per frame. */
+const DAY_NUMBER_CACHE = new Map<string, number>();
+
+function dayNumberFor(dayKey: string): number {
+  const cached = DAY_NUMBER_CACHE.get(dayKey);
+  if (cached !== undefined) return cached;
+  const number = Number(dayKey.slice(8));
+  const value =
+    Number.isFinite(number) && number >= 1 && number <= 31 ? number : 0;
+  if (DAY_NUMBER_CACHE.size >= 4096) DAY_NUMBER_CACHE.clear();
+  DAY_NUMBER_CACHE.set(dayKey, value);
+  return value;
+}
+
+interface DayAtlas {
+  canvas: HTMLCanvasElement;
+  cellWidth: number;
+  cellHeight: number;
+  dpr: number;
+}
+
+interface DayAtlasGroup {
+  empty: DayAtlas;
+  count: DayAtlas;
+  light: DayAtlas;
+  sunday: DayAtlas;
+}
+
+const DAY_ATLAS_CACHE = new Map<string, DayAtlasGroup>();
+
+function makeDayAtlas(
+  fill: string,
+  stroke: boolean,
+  fontSize: number,
+  dpr: number,
+): DayAtlas {
+  const cellWidth = Math.ceil(fontSize * 2.2 * dpr) + 4;
+  const cellHeight = Math.ceil(fontSize * 1.7 * dpr) + 4;
+  const canvas = document.createElement('canvas');
+  canvas.width = cellWidth * 31;
+  canvas.height = cellHeight;
+  const atlas = canvas.getContext('2d');
+  if (!atlas) throw new Error('Kunde inte skapa atlas för dagsiffrorna.');
+  atlas.font = `500 ${fontSize * dpr}px ${FONT}`;
+  atlas.textAlign = 'center';
+  atlas.textBaseline = 'middle';
+  atlas.fillStyle = fill;
+  if (stroke) {
+    atlas.strokeStyle = 'rgba(2, 6, 23, 0.85)';
+    atlas.lineWidth = Math.max(1, fontSize * 0.16) * dpr;
+  }
+  for (let number = 1; number <= 31; number += 1) {
+    const x = (number - 0.5) * cellWidth;
+    const y = cellHeight / 2;
+    if (stroke) atlas.strokeText(String(number), x, y);
+    atlas.fillText(String(number), x, y);
+  }
+  return { canvas, cellWidth, cellHeight, dpr };
+}
+
+function dayAtlases(fontSize: number, dpr: number): DayAtlasGroup {
+  const key = `${fontSize}|${dpr}`;
+  const cached = DAY_ATLAS_CACHE.get(key);
+  if (cached) return cached;
+  const group: DayAtlasGroup = {
+    empty: makeDayAtlas('#526078', false, fontSize, dpr),
+    count: makeDayAtlas('#dbe5f1', false, fontSize, dpr),
+    light: makeDayAtlas('#0f172a', false, fontSize, dpr),
+    sunday: makeDayAtlas('#fb7185', true, fontSize, dpr),
+  };
+  DAY_ATLAS_CACHE.set(key, group);
+  return group;
+}
+
+function drawDayNumber(
+  ctx: CanvasRenderingContext2D,
+  atlas: DayAtlas,
+  number: number,
+  x: number,
+  y: number,
+): void {
+  const width = atlas.cellWidth / atlas.dpr;
+  const height = atlas.cellHeight / atlas.dpr;
+  ctx.drawImage(
+    atlas.canvas,
+    (number - 1) * atlas.cellWidth,
+    0,
+    atlas.cellWidth,
+    atlas.cellHeight,
+    x - width / 2,
+    y - height / 2,
+    width,
+    height,
+  );
+}
+
 interface Size {
   width: number;
   height: number;
@@ -283,6 +379,7 @@ function drawCalendarDetails(
   ctx: CanvasRenderingContext2D,
   frame: ProjectionFrame,
   scene: GogScene,
+  dpr: number,
 ): void {
   const header = Math.max(frame.calendarHeader, 0);
   const cell = Math.max(frame.calendarCell, 1);
@@ -314,45 +411,80 @@ function drawCalendarDetails(
   // Keep day numbers readable as long as the cells have room, also while the
   // calendar is bending, down into the closed wheel where the cells still fit.
   if (cell >= 11) {
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
     const fontSize =
       cell >= 34 ? 12 : cell >= 26 ? 11 : cell >= 19 ? 10 : cell >= 14 ? 9 : 8;
-    ctx.font = `500 ${fontSize}px ${FONT}`;
-    for (const day of scene.days) {
-      const number = Number(day.dayKey.slice(8));
-      if (!Number.isFinite(number)) continue;
-      const middleY = (day.y0 + day.y1) / 2;
-      const xMid = (day.x0 + day.x1) / 2;
-      const left = projectPoint(frame, day.x0, middleY);
-      const point = projectPoint(frame, xMid, middleY);
-      if (
-        left.sx < frame.contentLeft - 0.5 ||
-        point.sx < 0 ||
-        point.sx > frame.width ||
-        point.sy < 0 ||
-        point.sy > frame.height
-      ) {
-        continue;
+    // Pre-rendered glyphs: filling 365 texts per frame makes the browser shape
+    // the same digits over and over and produces garbage. Blitting a sprite is
+    // cheap and keeps every number visible.
+    const atlases = dayAtlases(fontSize, dpr);
+    const useGutter = frame.contentLeft > 1;
+
+    if (frame.k < 1e-4) {
+      // Flat: no rotation, so draw straight into screen coordinates.
+      for (const day of scene.days) {
+        const number = dayNumberFor(day.dayKey);
+        if (number === 0) continue;
+        const sx = frame.Xc + (day.x0 + day.x1) / 2;
+        const sy = frame.Yc - (day.y0 + day.y1) / 2;
+        if (
+          (useGutter && frame.Xc + day.x0 < frame.contentLeft - 0.5) ||
+          sx < 0 ||
+          sx > frame.width ||
+          sy < 0 ||
+          sy > frame.height
+        ) {
+          continue;
+        }
+        const atlas = day.isSunday
+          ? atlases.sunday
+          : day.isToday || day.selected
+            ? atlases.light
+            : day.count > 0
+              ? atlases.count
+              : atlases.empty;
+        drawDayNumber(ctx, atlas, number, sx, sy);
       }
-      ctx.save();
-      ctx.translate(point.sx, point.sy);
-      ctx.rotate(tangentAngle(frame, xMid));
-      const light = day.isToday || day.selected;
-      ctx.fillStyle = day.isSunday
-        ? '#fb7185'
-        : light
-          ? '#0f172a'
-          : day.count > 0
-            ? '#dbe5f1'
-            : '#526078';
-      if (day.isSunday) {
-        ctx.strokeStyle = 'rgba(2, 6, 23, 0.85)';
-        ctx.lineWidth = Math.max(1, fontSize * 0.16);
-        ctx.strokeText(String(number), 0, 0);
+    } else {
+      // Bent: all rows in a period column share one tangent, so one
+      // translate/rotate serves the whole column instead of one per cell.
+      let columnX0 = Number.NaN;
+      let columnX1 = Number.NaN;
+      let sin = 0;
+      let cos = 1;
+      let started = false;
+      for (const day of scene.days) {
+        const number = dayNumberFor(day.dayKey);
+        if (number === 0) continue;
+        if (day.x0 !== columnX0 || day.x1 !== columnX1) {
+          if (started) ctx.restore();
+          columnX0 = day.x0;
+          columnX1 = day.x1;
+          const angle = frame.kappa * ((day.x0 + day.x1) / 2);
+          sin = Math.sin(angle);
+          cos = Math.cos(angle);
+          ctx.save();
+          ctx.translate(frame.Xc, frame.cy);
+          ctx.rotate(angle);
+          started = true;
+        }
+        const r = frame.R + (day.y0 + day.y1) / 2;
+        const sx = frame.Xc + r * sin;
+        const sy = frame.cy - r * cos;
+        if (sx < 0 || sx > frame.width || sy < 0 || sy > frame.height) continue;
+        if (useGutter) {
+          const leftSx = frame.Xc + r * Math.sin(frame.kappa * day.x0);
+          if (leftSx < frame.contentLeft - 0.5) continue;
+        }
+        const atlas = day.isSunday
+          ? atlases.sunday
+          : day.isToday || day.selected
+            ? atlases.light
+            : day.count > 0
+              ? atlases.count
+              : atlases.empty;
+        drawDayNumber(ctx, atlas, number, 0, -r);
       }
-      ctx.fillText(String(number), 0, 0);
-      ctx.restore();
+      if (started) ctx.restore();
     }
   }
   ctx.restore();
@@ -362,6 +494,7 @@ function drawWheel(
   ctx: CanvasRenderingContext2D,
   frame: ProjectionFrame,
   scene: GogScene,
+  dpr: number,
 ): void {
   drawBackground(ctx, frame);
   ctx.save();
@@ -376,7 +509,7 @@ function drawWheel(
   drawMarks(ctx, scene, frame);
   ctx.restore();
   drawValueLabels(ctx, frame, scene.valueMax);
-  drawCalendarDetails(ctx, frame, scene);
+  drawCalendarDetails(ctx, frame, scene, dpr);
   drawLabels(ctx, frame, scene);
   drawYearLabels(ctx, frame, scene);
 }
@@ -490,7 +623,7 @@ export function BendingWheelCanvas() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawWheel(ctx, frame, scene);
+    drawWheel(ctx, frame, scene, dpr);
   }, [size, frame, scene]);
 
   const localPoint = useCallback((clientX: number, clientY: number): Coordinate => {
