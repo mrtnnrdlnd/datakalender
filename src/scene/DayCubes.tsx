@@ -3,14 +3,15 @@ import { useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../state/store';
 import {
+  VISIBLE_WEEKS,
   WEEKDAY_SHORT,
-  isoWeekNumber,
+  addWeeks,
   localDayKey,
   monthShort,
   sameLocalDay,
   startOfWeek,
 } from '../core/calendar';
-import { addDays } from '../core/time';
+import { DAY_MS, addDays } from '../core/time';
 import { colorForCategory } from '../core/palette';
 import type { CalendarEvent } from '../core/schema/event.schema';
 import {
@@ -18,17 +19,23 @@ import {
   DAY_CUBE_SIZE,
   DAY_GRID_DAYS,
   DAY_GRID_TOP_Y,
-  DAY_GRID_WEEKS,
   WORLD_SPAN_X,
   calendarZFor,
 } from './layout';
 
-const WEEK_COUNT = DAY_GRID_WEEKS;
 const DAY_COUNT = DAY_GRID_DAYS;
 const CUBE_SIZE = DAY_CUBE_SIZE;
 const PITCH = DAY_CUBE_PITCH;
+const MAX_COLUMNS = VISIBLE_WEEKS + 4;
+const MAX_CUBES = MAX_COLUMNS * DAY_COUNT;
 const EMPTY_COLOR = '#172033';
 const TODAY_COLOR = '#d8d8d8';
+
+/** Clip the sliding cube grid to the graph's plot area. */
+const DAY_CLIP_PLANES = [
+  new THREE.Plane(new THREE.Vector3(1, 0, 0), WORLD_SPAN_X / 2),
+  new THREE.Plane(new THREE.Vector3(-1, 0, 0), WORLD_SPAN_X / 2),
+];
 
 interface DayAggregate {
   count: number;
@@ -37,8 +44,9 @@ interface DayAggregate {
   categoryCounts: Map<string, number>;
 }
 
-interface VisibleWeek {
+interface VisibleColumn {
   start: Date;
+  x: number;
   days: Date[];
 }
 
@@ -94,6 +102,7 @@ function TextSprite({
   height = 0.5,
   weight = 600,
   renderOrder = 30,
+  clipped = true,
 }: {
   text: string;
   color: string;
@@ -101,6 +110,7 @@ function TextSprite({
   height?: number;
   weight?: number;
   renderOrder?: number;
+  clipped?: boolean;
 }) {
   const label = textTexture(text, color, weight);
   return (
@@ -115,13 +125,10 @@ function TextSprite({
         depthTest={false}
         depthWrite={false}
         toneMapped={false}
+        clippingPlanes={clipped ? DAY_CLIP_PLANES : undefined}
       />
     </sprite>
   );
-}
-
-function weekX(week: number): number {
-  return ((week + 0.5) / WEEK_COUNT - 0.5) * WORLD_SPAN_X;
 }
 
 function rowY(day: number): number {
@@ -169,10 +176,10 @@ function buildDayIndex(events: readonly CalendarEvent[]): Map<string, DayAggrega
   return index;
 }
 
-function monthRuns(weeks: readonly VisibleWeek[]): { label: string; from: number; to: number }[] {
+function monthRuns(columns: readonly VisibleColumn[]): { label: string; from: number; to: number }[] {
   const runs: { label: string; from: number; to: number }[] = [];
-  weeks.forEach((week, index) => {
-    const label = monthShort(week.days[3] ?? week.start);
+  columns.forEach((column, index) => {
+    const label = monthShort(column.days[3] ?? column.start);
     const last = runs.at(-1);
     if (last && last.label === label) {
       last.to = index;
@@ -185,10 +192,10 @@ function monthRuns(weeks: readonly VisibleWeek[]): { label: string; from: number
 
 /**
  * The week calendar as a wall of square day cubes under the graph's X axis.
- * Columns sit at the graph's week positions and share the x-axis label plane,
- * so both views use the same time axis. Dragging or wheeling over the lower
- * half of the canvas moves the six-week window; clicking a cube selects that
- * day's first event.
+ * Week columns sit at their time positions on the graph's axis and slide
+ * continuously with it; columns outside the plot are clipped at the plot edge.
+ * Dragging or wheeling over the lower half of the canvas moves the window;
+ * clicking a cube selects that day's first event.
  */
 export function DayCubes() {
   const windowEvents = useStore((state) => state.windowEvents);
@@ -196,11 +203,21 @@ export function DayCubes() {
   const catalogCategories = useStore((state) => state.dbState.categories);
   const selectedEventId = useStore((state) => state.selectedEventId);
   const selectEvent = useStore((state) => state.selectEvent);
+  const camera = useThree((state) => state.camera);
+  const gl = useThree((state) => state.gl);
 
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const color = useMemo(() => new THREE.Color(), []);
-  const dragRef = useRef({ active: false, moved: false, lastX: 0 });
+  const frameRef = useRef<number | null>(null);
+  const dragRef = useRef({
+    active: false,
+    moved: false,
+    startX: 0,
+    lastX: 0,
+    pendingDx: 0,
+    weeksPerPixel: 0.02,
+  });
 
   const laneCount = Math.max(catalogCategories.length, 1);
   const calendarZ = calendarZFor(laneCount);
@@ -211,34 +228,48 @@ export function DayCubes() {
   const today = new Date();
   const currentWeekStart = startOfWeek(today);
 
-  const weeks = useMemo<VisibleWeek[]>(() => {
-    const first = startOfWeek(new Date(windowRange.from));
-    const built: VisibleWeek[] = [];
-    for (let index = 0; index < WEEK_COUNT; index += 1) {
-      const start = addDays(first, index * 7);
-      const days = Array.from({ length: DAY_COUNT }, (_, day) => addDays(start, day));
-      built.push({ start, days });
+  const columns = useMemo<VisibleColumn[]>(() => {
+    const from = Date.parse(windowRange.from);
+    const to = Date.parse(windowRange.to);
+    const span = Math.max(to - from, 1);
+    const built: VisibleColumn[] = [];
+    let cursor = addWeeks(startOfWeek(new Date(from)), -1);
+    const last = addWeeks(startOfWeek(new Date(to)), 1);
+
+    for (let guard = 0; guard < 64 && cursor.getTime() <= last.getTime(); guard += 1) {
+      const startMs = cursor.getTime();
+      const endMs = addWeeks(cursor, 1).getTime();
+      if (startMs < to && endMs > from) {
+        const centerMs = startMs + 3.5 * DAY_MS;
+        built.push({
+          start: new Date(cursor),
+          x: ((centerMs - from) / span - 0.5) * WORLD_SPAN_X,
+          days: Array.from({ length: DAY_COUNT }, (_, day) => addDays(cursor, day)),
+        });
+      }
+      cursor = addWeeks(cursor, 1);
     }
+
     return built;
-  }, [windowRange.from]);
+  }, [windowRange.from, windowRange.to]);
 
-  const currentWeekIndex = weeks.findIndex((week) =>
-    sameLocalDay(week.start, currentWeekStart),
-  );
-
-  const months = monthRuns(weeks);
+  const currentColumn = columns.find((column) => sameLocalDay(column.start, currentWeekStart));
+  const currentX = currentColumn?.x ?? null;
+  const months = monthRuns(columns);
   const monthY = rowY(DAY_COUNT - 1) - CUBE_SIZE / 2 - 0.55;
-  const weekdayX = weekX(0) - CUBE_SIZE / 2 - 0.7;
+  const weekdayX = -WORLD_SPAN_X / 2 - 1.0;
 
   useLayoutEffect(() => {
     const mesh = meshRef.current;
     if (!mesh) return;
 
-    for (let week = 0; week < WEEK_COUNT; week += 1) {
-      const weekDays = weeks[week]?.days ?? [];
+    const columnCount = Math.min(columns.length, MAX_COLUMNS);
+    for (let columnIndex = 0; columnIndex < columnCount; columnIndex += 1) {
+      const column = columns[columnIndex];
+      if (!column) continue;
       for (let day = 0; day < DAY_COUNT; day += 1) {
-        const index = week * DAY_COUNT + day;
-        const date = weekDays[day];
+        const index = columnIndex * DAY_COUNT + day;
+        const date = column.days[day];
         if (!date) continue;
         const key = localDayKey(date);
         const aggregate = dayIndex.get(key);
@@ -261,7 +292,7 @@ export function DayCubes() {
           color.multiplyScalar(0.92 + Math.min(aggregate?.count ?? 1, 4) * 0.04);
         }
 
-        dummy.position.set(weekX(week), rowY(day), calendarZ + (isSelected ? 0.09 : 0));
+        dummy.position.set(column.x, rowY(day), calendarZ + (isSelected ? 0.09 : 0));
         dummy.scale.set(
           CUBE_SIZE * (isSelected ? 1.06 : 1),
           CUBE_SIZE * (isSelected ? 1.06 : 1),
@@ -274,11 +305,11 @@ export function DayCubes() {
       }
     }
 
-    mesh.count = WEEK_COUNT * DAY_COUNT;
+    mesh.count = columnCount * DAY_COUNT;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
-  }, [weeks, dayIndex, selectedEventId, calendarZ, dummy, color]);
+  }, [columns, dayIndex, selectedEventId, calendarZ, dummy, color]);
 
   useEffect(() => {
     return () => {
@@ -296,28 +327,21 @@ export function DayCubes() {
   }, []);
 
   const frameGeometry = useMemo(() => {
-    if (currentWeekIndex < 0) return null;
-    const centerX = weekX(currentWeekIndex);
+    if (currentX === null) return null;
     const halfWidth = CUBE_SIZE / 2 + 0.08;
     const top = rowY(0) + CUBE_SIZE / 2 + 0.08;
     const bottom = rowY(DAY_COUNT - 1) - CUBE_SIZE / 2 - 0.08;
     const z = calendarZ + CUBE_SIZE / 2 + 0.05;
-    const left = centerX - halfWidth;
-    const right = centerX + halfWidth;
-    const topLeft = new THREE.Vector3(left, top, z);
-    const topRight = new THREE.Vector3(right, top, z);
-    const bottomRight = new THREE.Vector3(right, bottom, z);
-    const bottomLeft = new THREE.Vector3(left, bottom, z);
+    const left = currentX - halfWidth;
+    const right = currentX + halfWidth;
     const points = [
-      topLeft,
-      topRight,
-      topRight,
-      bottomRight,
-      bottomRight,
-      bottomLeft,
-      bottomLeft,
-      topLeft,
+      new THREE.Vector3(left, top, z),
+      new THREE.Vector3(right, top, z),
+      new THREE.Vector3(right, bottom, z),
+      new THREE.Vector3(left, bottom, z),
+      new THREE.Vector3(left, top, z),
     ];
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
     const width = right - left;
     const height = top - bottom;
     const lineDistances = [
@@ -330,13 +354,12 @@ export function DayCubes() {
       width * 2 + height,
       width * 2 + height * 2,
     ];
-    const geometry = new THREE.BufferGeometry().setFromPoints(points);
     geometry.setAttribute(
       'lineDistance',
       new THREE.Float32BufferAttribute(lineDistances, 1),
     );
     return geometry;
-  }, [currentWeekIndex, calendarZ]);
+  }, [currentX, calendarZ]);
 
   useEffect(() => {
     return () => {
@@ -344,43 +367,74 @@ export function DayCubes() {
     };
   }, [frameGeometry]);
 
-  // Native canvas listeners keep drag/wheel smooth and independent of R3F's
-  // pointer events on individual cubes.
-  const gl = useThree((state) => state.gl);
+  // Continuous drag/wheel scrolling. Window changes are throttled to one per
+  // animation frame; the cube columns simply follow the shared time axis.
   useEffect(() => {
     const canvas = gl.domElement;
-    let wheelAccumulator = 0;
-    let wheelTimer: ReturnType<typeof setTimeout> | null = null;
 
     const nearCalendar = (clientY: number): boolean => {
       const rect = canvas.getBoundingClientRect();
       return clientY - rect.top > rect.height * 0.48;
     };
 
-    const shiftWindow = (delta: number) => {
+    const weeksPerPixelNow = (): number => {
+      camera.updateMatrixWorld();
+      const left = new THREE.Vector3(-WORLD_SPAN_X / 2, 0, calendarZ).project(camera);
+      const right = new THREE.Vector3(WORLD_SPAN_X / 2, 0, calendarZ).project(camera);
+      const plotPixels = Math.abs((right.x - left.x) * 0.5 * canvas.clientWidth);
+      return plotPixels > 1 ? VISIBLE_WEEKS / plotPixels : 0.02;
+    };
+
+    const scrollByPixels = (pixels: number, weeksPerPixel: number) => {
       const state = useStore.getState();
-      const start = addDays(startOfWeek(new Date(state.window.from)), delta * 7);
-      state.setWeekWindow(start.toISOString());
+      const from = new Date(
+        Date.parse(state.window.from) - pixels * weeksPerPixel * 7 * DAY_MS,
+      );
+      state.setWindowFrom(from.toISOString());
+    };
+
+    const applyPending = () => {
+      frameRef.current = null;
+      const drag = dragRef.current;
+      const dx = drag.pendingDx;
+      drag.pendingDx = 0;
+      if (dx === 0) return;
+      scrollByPixels(dx, drag.weeksPerPixel);
     };
 
     const handlePointerDown = (event: PointerEvent) => {
       if (event.button !== 0 || !nearCalendar(event.clientY)) return;
-      dragRef.current = { active: true, moved: false, lastX: event.clientX };
+      dragRef.current = {
+        active: true,
+        moved: false,
+        startX: event.clientX,
+        lastX: event.clientX,
+        pendingDx: 0,
+        weeksPerPixel: weeksPerPixelNow(),
+      };
     };
 
     const handlePointerMove = (event: PointerEvent) => {
-      if (!dragRef.current.active) return;
-      const delta = event.clientX - dragRef.current.lastX;
-      if (Math.abs(delta) < 70) return;
-      dragRef.current.moved = true;
-      dragRef.current.lastX = event.clientX;
-      shiftWindow(delta < 0 ? 1 : -1);
+      const drag = dragRef.current;
+      if (!drag.active) return;
+      drag.pendingDx += event.clientX - drag.lastX;
+      drag.lastX = event.clientX;
+      if (Math.abs(event.clientX - drag.startX) > 4) drag.moved = true;
+      if (frameRef.current === null) {
+        frameRef.current = requestAnimationFrame(applyPending);
+      }
     };
 
     const handlePointerUp = () => {
-      if (!dragRef.current.active) return;
-      dragRef.current.active = false;
-      if (dragRef.current.moved) {
+      const drag = dragRef.current;
+      if (!drag.active) return;
+      if (frameRef.current !== null) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+        applyPending();
+      }
+      drag.active = false;
+      if (drag.moved) {
         setTimeout(() => {
           dragRef.current.moved = false;
         }, 220);
@@ -393,15 +447,11 @@ export function DayCubes() {
         Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
       if (Math.abs(delta) < 1) return;
       event.preventDefault();
-      wheelAccumulator += delta;
-      if (Math.abs(wheelAccumulator) >= 80) {
-        shiftWindow(wheelAccumulator > 0 ? 1 : -1);
-        wheelAccumulator = 0;
-      }
-      if (wheelTimer) clearTimeout(wheelTimer);
-      wheelTimer = setTimeout(() => {
-        wheelAccumulator = 0;
-      }, 200);
+      const state = useStore.getState();
+      const from = new Date(
+        Date.parse(state.window.from) + (delta / 100) * 7 * DAY_MS,
+      );
+      state.setWindowFrom(from.toISOString());
     };
 
     canvas.addEventListener('pointerdown', handlePointerDown);
@@ -414,18 +464,20 @@ export function DayCubes() {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       canvas.removeEventListener('wheel', handleWheel);
-      if (wheelTimer) clearTimeout(wheelTimer);
+      if (frameRef.current !== null) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+      }
     };
-  }, [gl]);
+  }, [gl, camera, calendarZ]);
 
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
     event.stopPropagation();
     if (dragRef.current.moved) return;
     const index = event.instanceId;
     if (index === undefined) return;
-    const week = Math.floor(index / DAY_COUNT);
-    const day = index % DAY_COUNT;
-    const date = weeks[week]?.days[day];
+    const column = columns[Math.floor(index / DAY_COUNT)];
+    const date = column?.days[index % DAY_COUNT];
     if (!date) return;
     const aggregate = dayIndex.get(localDayKey(date));
     const first = aggregate?.events[0];
@@ -436,9 +488,8 @@ export function DayCubes() {
     event.stopPropagation();
     const index = event.instanceId;
     if (index === undefined) return;
-    const week = Math.floor(index / DAY_COUNT);
-    const day = index % DAY_COUNT;
-    const date = weeks[week]?.days[day];
+    const column = columns[Math.floor(index / DAY_COUNT)];
+    const date = column?.days[index % DAY_COUNT];
     if (!date) return;
     const aggregate = dayIndex.get(localDayKey(date));
     document.body.style.cursor = aggregate && aggregate.count > 0 ? 'pointer' : '';
@@ -453,25 +504,34 @@ export function DayCubes() {
   const panelWidth = WORLD_SPAN_X + 1.6;
   const panelHeight = panelTop - panelBottom;
   const panelCenterY = (panelTop + panelBottom) / 2;
-  const monthCenterX = (from: number, to: number): number =>
-    (weekX(from) + weekX(to)) / 2;
 
   return (
     <group>
-      {/* Backing panel under the x-axis */}
+      {/* Static backing panel under the x-axis */}
       <mesh position={[0, panelCenterY, calendarZ - 0.35]}>
         <planeGeometry args={[panelWidth, panelHeight]} />
-        <meshBasicMaterial color="#0a1120" transparent opacity={0.78} depthWrite={false} />
+        <meshBasicMaterial
+          color="#0a1120"
+          transparent
+          opacity={0.78}
+          depthWrite={false}
+          clippingPlanes={DAY_CLIP_PLANES}
+        />
       </mesh>
       <mesh position={[0, panelTop + 0.1, calendarZ + 0.02]}>
         <boxGeometry args={[panelWidth, 0.035, 0.05]} />
-        <meshBasicMaterial color="#64748b" transparent opacity={0.55} />
+        <meshBasicMaterial
+          color="#64748b"
+          transparent
+          opacity={0.55}
+          clippingPlanes={DAY_CLIP_PLANES}
+        />
       </mesh>
 
-      {/* Day cubes */}
+      {/* Sliding day cubes */}
       <instancedMesh
         ref={meshRef}
-        args={[undefined, undefined, WEEK_COUNT * DAY_COUNT]}
+        args={[undefined, undefined, MAX_CUBES]}
         frustumCulled={false}
         onClick={handleClick}
         onPointerOver={handlePointerOver}
@@ -484,21 +544,11 @@ export function DayCubes() {
           metalness={0.08}
           emissive="#0b1324"
           emissiveIntensity={0.25}
+          clippingPlanes={DAY_CLIP_PLANES}
         />
       </instancedMesh>
 
-      {/* Week numbers above the columns */}
-      {weeks.map((week, weekIndex) => (
-        <TextSprite
-          key={`week-${week.start.getTime()}`}
-          text={`v.${isoWeekNumber(week.start)}`}
-          color={weekIndex === currentWeekIndex ? '#67e8f9' : '#64748b'}
-          position={[weekX(weekIndex), -0.26, labelZ]}
-          height={0.34}
-        />
-      ))}
-
-      {/* Weekday letters */}
+      {/* Static weekday letters */}
       {WEEKDAY_SHORT.map((letter, day) => (
         <TextSprite
           key={`weekday-${letter}-${day}`}
@@ -506,12 +556,13 @@ export function DayCubes() {
           color="#64748b"
           position={[weekdayX, rowY(day), labelZ]}
           height={0.34}
+          clipped={false}
         />
       ))}
 
-      {/* Day numbers */}
-      {weeks.map((week, weekIndex) =>
-        week.days.map((date, day) => {
+      {/* Day numbers on the sliding cubes */}
+      {columns.map((column) =>
+        column.days.map((date, day) => {
           const key = localDayKey(date);
           const aggregate = dayIndex.get(key);
           const isToday = sameLocalDay(date, today);
@@ -531,7 +582,7 @@ export function DayCubes() {
               color={textColor}
               weight={isToday || isSelected ? 800 : 600}
               position={[
-                weekX(weekIndex),
+                column.x,
                 rowY(day),
                 labelZ + (isSelected ? 0.18 : 0),
               ]}
@@ -541,16 +592,21 @@ export function DayCubes() {
         }),
       )}
 
-      {/* Month labels under the calendar */}
-      {months.map((run) => (
-        <TextSprite
-          key={`month-${run.label}-${run.from}`}
-          text={run.label}
-          color="#94a3b8"
-          position={[monthCenterX(run.from, run.to), monthY, labelZ]}
-          height={0.4}
-        />
-      ))}
+      {/* Month labels under the visible week runs */}
+      {months.map((run) => {
+        const from = columns[run.from];
+        const to = columns[run.to];
+        if (!from || !to) return null;
+        return (
+          <TextSprite
+            key={`month-${from.start.getTime()}-${run.label}`}
+            text={run.label}
+            color="#94a3b8"
+            position={[(from.x + to.x) / 2, monthY, labelZ]}
+            height={0.4}
+          />
+        );
+      })}
 
       {/* Dashed frame around the current week */}
       {frameGeometry && (
@@ -561,6 +617,7 @@ export function DayCubes() {
             gapSize={0.08}
             transparent
             opacity={0.6}
+            clippingPlanes={DAY_CLIP_PLANES}
           />
         </lineSegments>
       )}

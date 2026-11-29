@@ -1,7 +1,7 @@
 import { addDays, DAY_MS, startOfLocalDay } from './time';
 
-/** Number of week columns that are visible in both the calendar and the 3D graph. */
-export const VISIBLE_WEEKS = 6;
+/** Number of week columns the graph and calendar show at once. */
+export const VISIBLE_WEEKS = 16;
 /** How far back/forward the scrollable calendar extends around the current window. */
 export const CALENDAR_WEEKS_BACK = 52;
 export const CALENDAR_WEEKS_FORWARD = 13;
@@ -69,7 +69,7 @@ export interface WeekWindow {
   weekStart: Date;
 }
 
-/** Six-week window: Monday 00:00 → Monday 00:00, both local. */
+/** Window of VISIBLE_WEEKS whole weeks: Monday 00:00 → Monday 00:00, both local. */
 export function weekWindow(weekStart: Date): WeekWindow {
   const start = startOfWeek(weekStart);
   return {
@@ -81,8 +81,8 @@ export function weekWindow(weekStart: Date): WeekWindow {
 
 export function defaultWeekWindow(now: Date = new Date()): WeekWindow {
   const currentWeek = startOfWeek(now);
-  // Keep the current week as the third of six columns, like the reference strip.
-  return weekWindow(addWeeks(currentWeek, -2));
+  // Keep today near the middle of the visible span.
+  return weekWindow(addWeeks(currentWeek, -Math.floor((VISIBLE_WEEKS - 1) / 2)));
 }
 
 /** Initial long scroll range: one year back and a quarter forward. */

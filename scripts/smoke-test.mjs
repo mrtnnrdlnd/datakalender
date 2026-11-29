@@ -166,6 +166,24 @@ try {
   await page.getByRole('button', { name: 'Idag' }).click();
   await page.waitForTimeout(700);
 
+  const dateBeforeWheel = await page
+    .locator('input[aria-label="Gå till datum"]')
+    .inputValue();
+  if (canvasBox) {
+    await page.mouse.move(
+      canvasBox.x + canvasBox.width / 2,
+      canvasBox.y + canvasBox.height * 0.8,
+    );
+    await page.mouse.wheel(0, 300);
+  }
+  await page.waitForTimeout(700);
+  const dateAfterWheel = await page
+    .locator('input[aria-label="Gå till datum"]')
+    .inputValue();
+  const wheelWorked = dateAfterWheel !== dateBeforeWheel;
+  await page.getByRole('button', { name: 'Idag' }).click();
+  await page.waitForTimeout(700);
+
   await page.locator('select[title="Mätvärde på Y-axeln"]').selectOption('focus');
   await page.waitForTimeout(1200);
   const statsAfterMetric = await page.locator('main').innerText();
@@ -302,6 +320,7 @@ try {
         viewPresetWorked,
         weekButtonWorked,
         calendarDragWorked,
+        wheelWorked,
         mobileLayout,
         dateBeforeWeek,
         dateAfterButton,
@@ -325,6 +344,7 @@ try {
   if (!viewPresetWorked) throw new Error('Kameravyerna kunde inte väljas.');
   if (!weekButtonWorked) throw new Error('Veckopilarna flyttade inte kalenderfönstret.');
   if (!calendarDragWorked) throw new Error('Drag i 3D-kalendern flyttade inte veckofönstret.');
+  if (!wheelWorked) throw new Error('Skroll i 3D-kalendern flyttade inte veckofönstret.');
   if (!mobileLayout) throw new Error('Mobil layout saknar canvas.');
   if (!mobileLayout.canvasFillsMain) {
     throw new Error('3D-canvasen fyller inte mobilens main-yta.');

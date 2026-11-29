@@ -1,4 +1,6 @@
 /** Shared world geometry for the 3D calendar. */
+import { VISIBLE_WEEKS } from '../core/calendar';
+
 export const WORLD_SPAN_X = 26;
 export const LANE_WIDTH = 2.6;
 export const BAR_DEPTH = 1.15;
@@ -7,10 +9,10 @@ export const MIN_BAR_HEIGHT = 0.18;
 export const MAX_INSTANCES = 5000;
 
 /** Geometry of the 3D day-cube wall below the X axis. */
-export const DAY_GRID_WEEKS = 6;
+export const DAY_GRID_WEEKS = VISIBLE_WEEKS;
 export const DAY_GRID_DAYS = 7;
 export const DAY_CUBE_SIZE = 1.4;
-export const DAY_CUBE_PITCH = 1.6;
+export const DAY_CUBE_PITCH = WORLD_SPAN_X / VISIBLE_WEEKS;
 export const DAY_GRID_TOP_Y = -1.3;
 
 export function dayGridBounds(): {

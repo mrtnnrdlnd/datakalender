@@ -44,17 +44,17 @@ Detta är en helt backend-fri Progressive Web App (PWA) för en 3D-datakalender 
 ## 6. 3D-visualisering (`src/scene/`)
 - **Fast kamera:** `CalendarCanvas.tsx` använder fasta kamerariktningar (ingen `OrbitControls`, ingen zoom). Användaren väljer mellan vyerna `iso`, `front`, `left`, `right` och `high` via `store.viewPreset`. Kameran fit:ar in både grafen och 3D-kubkalendern genom att projicera scenens extrempunkter och backa tills allt ligger inom ramen, även på smala viewports.
 - **Instanced Rendering:** Använd alltid `<instancedMesh>` i `EventInstances.tsx` för händelsestaplar. Skapa ALDRIG enskilda `<mesh>`-komponenter per kalenderhändelse.
-- **Tidsaxeln är veckor:** X-axeln visar sex ISO-veckor (`v.46`…`v.51`) och får alltid sitt intervall från `store.window`, som i sin tur sätts av drag/skroll i `src/scene/DayCubes.tsx` eller av veckopilarna i topbaren.
+- **Tidsaxeln är veckor:** X-axeln visar de 16 ISO-veckor som fyller bredden och får alltid sitt intervall från `store.window`, som i sin tur sätts kontinuerligt av drag/skroll i `src/scene/DayCubes.tsx` eller av veckopilarna i topbaren.
 - **Prestanda i animationsloopen:**
   - Använd aldrig React `useState` eller Zustand-prenumerationer som triggar omrendering inuti `useFrame`. Läs tillstånd via `useStore.getState()` i `useFrame`.
   - Uppdatera `InstancedMesh`-matriser och färger via återanvända `THREE.Object3D` och `THREE.Color`-instanser endast när aggregerad data ändras.
   - Anropa `.dispose()` på geometrier och material vid unmount.
 
 ## 7. 3D-veckokalender (`src/scene/DayCubes.tsx` + `src/core/calendar.ts`)
-- Dagarna renderas som en `instancedMesh` med 42 kvadratiska kuber (6 veckor × 7 dagar, 1,4 enheter). Kolumnerna ligger på grafens veckopositioner i samma z-plan som x-axelns veckoetiketter, så grafen och kalendern delar tidsaxel i alla kameravyer.
-- Sex synliga veckor = `store.window` (sex veckor, måndag 00:00 → måndag 00:00, lokal tid). Dagens vecka ligger som tredje kolumn som standard.
+- Dagarna renderas som en `instancedMesh` med kvadratiska kuber (1,4 enheter) i 16 veckokolumner × 7 dagrader. Kolumnerna ligger på grafens veckopositioner i samma z-plan som x-axelns veckoetiketter, så grafen och kalendern delar tidsaxel i alla kameravyer. Kantkolumner klipps med `clippingPlanes` mot plotytan.
+- 16 synliga veckor = `store.window` (måndag 00:00 → måndag 00:00, lokal tid). Dagens vecka ligger nära mitten som standard.
 - Dagaggregat på lokal dag: dominant kategori, dagens datum ljusgrått, aktuell vecka streckad ram, vald händelse vit/utskjutande kub.
-- Dra eller skrolla i den nedre halvan av canvasen för att flytta fönstret; veckopilarna i topbaren, **Idag** och datumväljaren gör samma. Klick på en kub markerar dagens första händelse. Kameravyerna (Iso/Fram/Vänster/Höger/Fågel) påverkar bara kameran, aldrig tidsfönstret.
+- Dra eller skrolla kontinuerligt i den nedre halvan av canvasen: `setWindowFrom()` flyttar starttiden i millisekunder, så veckokolumnerna glider med grafen i stället för att hoppa hela veckor. Veckopilarna i topbaren, **Idag** och datumväljaren gör samma. Klick på en kub markerar dagens första händelse.
 - Kubkalendern använder `store.windowEvents` så kategorifiltret slår igenom; `store.calendarEvents` cachar hela intervallet så veckobyten inte kräver ny DuckDB-fråga. Endast hopp utanför intervallet laddar om via `calendarRangeAroundWeek()`.
 - Alla dagaggregat görs på **lokal** dag (`localDayKey`), medan lagring och SQL är UTC.
 - Ingen 2D-kalenderpanel: kalendern är en del av 3D-scenen och kameran är fast.

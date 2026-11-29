@@ -117,6 +117,9 @@ export function CalendarCanvas() {
       dpr={[1, 2]}
       camera={{ position: [0, 1, 44], fov: CAMERA_FOV, near: 0.1, far: 400 }}
       gl={{ antialias: true, powerPreference: 'high-performance' }}
+      onCreated={({ gl }) => {
+        gl.localClippingEnabled = true;
+      }}
       onPointerMissed={() => selectEvent(null)}
       className="!absolute inset-0"
     >

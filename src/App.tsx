@@ -28,7 +28,7 @@ import { EventInspector } from './ui/EventInspector';
 import { SettingsModal } from './ui/SettingsModal';
 import { useStore } from './state/store';
 import { dateInputValue, formatRangeLabel } from './core/time';
-import { addWeeks, startOfWeek } from './core/calendar';
+import { addWeeks } from './core/calendar';
 
 function formatMetricValue(value: number): string {
   return new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 1 }).format(
@@ -77,12 +77,12 @@ function TimeControls() {
   const windowRange = useStore((state) => state.window);
   const jumpToDate = useStore((state) => state.jumpToDate);
   const goToToday = useStore((state) => state.goToToday);
-  const setWeekWindow = useStore((state) => state.setWeekWindow);
+  const setWindowFrom = useStore((state) => state.setWindowFrom);
   const fromValue = dateInputValue(windowRange.from);
 
   const shiftWeek = (delta: number) => {
-    const start = addWeeks(startOfWeek(new Date(windowRange.from)), delta);
-    setWeekWindow(start.toISOString());
+    const start = addWeeks(new Date(windowRange.from), delta);
+    setWindowFrom(start.toISOString());
   };
 
   return (
@@ -122,7 +122,7 @@ function TimeControls() {
           onChange={(event) => jumpToDate(event.target.value)}
           className="h-7 w-[7.6rem] rounded-lg border-0 bg-transparent px-1.5 text-[11px] text-slate-300 outline-none focus:bg-white/[0.04]"
           aria-label="Gå till datum"
-          title="Gå till veckan som innehåller datumet"
+          title="Sätt veckofönstrets startdatum"
         />
       </div>
 

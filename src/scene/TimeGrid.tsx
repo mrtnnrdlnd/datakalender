@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { addWeeks, isoWeekNumber, startOfWeek, VISIBLE_WEEKS } from '../core/calendar';
+import { addWeeks, isoWeekNumber, startOfWeek } from '../core/calendar';
+import { DAY_MS } from '../core/time';
 import { useStore } from '../state/store';
 import {
   MAX_BAR_HEIGHT,
@@ -126,16 +127,29 @@ export function TimeGrid() {
   const laneCount = Math.max(categories.length, 1);
   const bounds = laneBounds(laneCount);
 
-  const firstWeek = startOfWeek(new Date(window.from));
-  const weekTicks = Array.from({ length: VISIBLE_WEEKS }, (_, index) => {
-    const weekStart = addWeeks(firstWeek, index);
-    return {
-      index,
-      x: ((index + 0.5) / VISIBLE_WEEKS - 0.5) * WORLD_SPAN_X,
-      boundaryX: (index / VISIBLE_WEEKS - 0.5) * WORLD_SPAN_X,
-      label: `v.${isoWeekNumber(weekStart)}`,
-    };
-  });
+  const fromMs = Date.parse(window.from);
+  const toMs = Date.parse(window.to);
+  const span = Math.max(toMs - fromMs, 1);
+  const xForTime = (ms: number): number => ((ms - fromMs) / span - 0.5) * WORLD_SPAN_X;
+
+  const weekTicks: { key: number; x: number; label: string }[] = [];
+  const weekBoundaries: { key: number; x: number }[] = [];
+  let cursor = startOfWeek(new Date(fromMs));
+  for (let guard = 0; guard < 64 && cursor.getTime() <= toMs; guard += 1) {
+    const centerMs = cursor.getTime() + 3.5 * DAY_MS;
+    const boundaryX = xForTime(cursor.getTime());
+    if (boundaryX > -WORLD_SPAN_X / 2 + 0.02 && boundaryX < WORLD_SPAN_X / 2 - 0.02) {
+      weekBoundaries.push({ key: cursor.getTime(), x: boundaryX });
+    }
+    if (centerMs >= fromMs && centerMs <= toMs) {
+      weekTicks.push({
+        key: cursor.getTime(),
+        x: xForTime(centerMs),
+        label: `v.${isoWeekNumber(cursor)}`,
+      });
+    }
+    cursor = addWeeks(cursor, 1);
+  }
 
   const yValues =
     metricKey === 'count'
@@ -180,8 +194,8 @@ export function TimeGrid() {
       ))}
 
       {/* Faint week boundaries across the floor */}
-      {weekTicks.slice(1).map((tick) => (
-        <mesh key={`boundary-${tick.index}`} position={[tick.boundaryX, -0.005, 0]}>
+      {weekBoundaries.map((boundary) => (
+        <mesh key={`boundary-${boundary.key}`} position={[boundary.x, -0.005, 0]}>
           <boxGeometry args={[0.018, 0.01, bounds.span]} />
           <meshBasicMaterial color="#26324a" transparent opacity={0.7} />
         </mesh>
@@ -193,7 +207,7 @@ export function TimeGrid() {
         <meshBasicMaterial color="#64748b" />
       </mesh>
       {weekTicks.map((tick) => (
-        <group key={`x-${tick.index}`}>
+        <group key={`x-${tick.key}`}>
           <mesh position={[tick.x, 0.01, xAxisZ]}>
             <boxGeometry args={[0.025, 0.02, 0.46]} />
             <meshBasicMaterial color="#475569" />
@@ -205,12 +219,6 @@ export function TimeGrid() {
           />
         </group>
       ))}
-      <SceneLabel
-        position={[0, 0.3, xAxisZ + 1.0]}
-        text="VECKA"
-        color="#64748b"
-        height={0.38}
-      />
 
       {/* Z-axis rail and category labels */}
       <mesh position={[zAxisX, 0, 0]}>

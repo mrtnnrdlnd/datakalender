@@ -31,13 +31,13 @@ describe('calendar weeks', () => {
     expect(isoWeekYear(new Date(2027, 0, 1))).toBe(2026);
   });
 
-  it('builds a six-week window aligned to Mondays with today in the third column', () => {
+  it('builds a 16-week window with today near the middle', () => {
     const window = defaultWeekWindow(new Date(2026, 10, 11));
-    expect(window.from).toBe(new Date(2026, 9, 26).toISOString());
-    expect(window.to).toBe(new Date(2026, 11, 7).toISOString());
+    expect(window.from).toBe(new Date(2026, 8, 21).toISOString());
+    expect(window.to).toBe(new Date(2027, 0, 11).toISOString());
     expect(weeksBetween(window.from, window.to)).toBe(VISIBLE_WEEKS);
     expect(isoWeekNumber(new Date(2026, 10, 11))).toBe(46);
-    expect(isoWeekNumber(new Date(2026, 9, 26))).toBe(44);
+    expect(isoWeekNumber(new Date(2026, 8, 21))).toBe(39);
   });
 
   it('creates a long scroll range around the current week', () => {

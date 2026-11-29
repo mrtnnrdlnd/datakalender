@@ -28,7 +28,7 @@ npm run smoke        # bygger + röktestar OPFS/workern/3D i Chrome
 ## Funktioner
 
 - **3D-vy:** En `InstancedMesh` per händelsestapel. X = vecka, Z = kategori, Y = aktivt mätvärde. Kameran är fast; klick öppnar en detaljpanel.
-- **3D-kalender:** Dagarna är 42 kvadratiska kuber i en kubvägg under grafens x-axel — sex veckokolumner × sju dagrader. Kuberna färgas av dominant kategori, dagens datum är ljusgrått och aktuell vecka har en streckad ram. Dra/skrolla i kuberna eller använd veckopilarna.
+- **3D-kalender:** Dagarna är kvadratiska kuber i en kubvägg under grafens x-axel — sexton veckokolumner × sju dagrader fyller bredden. Kuberna färgas av dominant kategori, dagens datum är ljusgrått och aktuell vecka har en streckad ram. Dra/skrolla kontinuerligt i kuberna eller använd veckopilarna.
 - **Fasta kameravyer:** Välj mellan **Iso**, **Fram**, **Vänster**, **Höger** och **Fågel** i topbaren. Kameran fit:ar automatiskt in grafen och kubkalendern för vald vy; ingen fri orbit eller zoom.
 - **Lokal-först:** All data skrivs först till OPFS (`data/year=YYYY/month=MM/events.jsonl`). Inget backend-konto krävs.
 - **Frågemotor:** DuckDB-Wasm i en dedikerad worker (nästlad DuckDB-worker) med COI-bundle när webbläsaren är cross-origin isolerad. SQL ligger samlad i `src/core/db/queries.ts`. Workern bygger ett typat relationssnapshot (`event_rows`, `event_metrics`, `event_tags`) av OPFS-JSONL och exponerar vyn `events` – helt utan runtime-extensioner så att appen fungerar offline.
@@ -39,11 +39,11 @@ npm run smoke        # bygger + röktestar OPFS/workern/3D i Chrome
 
 ## 3D-kalender och 3D-synk
 
-Grafen och kubkalendern delar samma sexveckorsfönster (`store.window`):
+Grafen och kubkalendern delar samma 16-veckorsfönster (`store.window`):
 
-- Kalendern är en kubvägg i scenen, strax under x-axeln och i samma z-plan som veckoetiketterna. Sex veckokolumner × sju dagrader (måndag–söndag) ligger på grafens veckopositioner, så grafen och kalendern delar tidsaxel; varje kolumn har en egen veckoetikett (`v.46`…`v.51`).
+- Kalendern är en kubvägg i scenen, strax under x-axeln och i samma z-plan som veckoetiketterna. Sexton veckokolumner × sju dagrader (måndag–söndag) ligger på grafens veckopositioner; veckokolumnerna glider kontinuerligt med tidsaxeln och klipps vid plotkanten.
 - Dagarna aggregeras på lokal dag och färgas av dominant kategori. Dagens datum är ljusgrått, aktuell vecka har en streckad ram och den valda händelsens dag blir vit och skjuter ut.
-- Dra i den nedre halvan av 3D-vyn (eller skrolla där) för att flytta veckofönstret. Veckopilarna i topbaren, **Idag** och datumväljaren gör samma sak. Klick på en dagskub markerar dagens första händelse.
+- Dra i den nedre halvan av 3D-vyn (eller skrolla där) för att flytta veckofönstret **kontinuerligt** — `window.from` flyttas i millisekunder, så grafen och kubkolumnerna glider i samma takt. Veckopilarna i topbaren, **Idag** och datumväljaren gör samma sak. Klick på en dagskub markerar dagens första händelse.
 - Kubkalendern läser `store.windowEvents`, så kategorifiltret slår igenom direkt. Hela det långa intervallet cachas i `store.calendarEvents`, så ett veckobyte kräver ingen ny DuckDB-fråga. Endast hopp utanför intervallet laddar om via `calendarRangeAroundWeek()`.
 - Kameran är **fast**: ingen fri orbit och ingen zoom. Välj en av de fasta vyerna **Iso**, **Fram**, **Vänster**, **Höger** eller **Fågel** i topbaren; `CalendarCanvas` fit:ar in både grafen och kubkalendern genom att projicera scenens extrempunkter för vald riktning.
 - 3D-axeln visar ISO-veckor (`v.46`…`v.51`) och veckogränser på golvet.
@@ -126,7 +126,7 @@ src/
 
 - OPFS kräver säker kontext (HTTPS eller localhost) och en modern webbläsare.
 - GitHub Contents API är avsett för filer under ~1 MB per request; månadsfiler håller sig normalt väl under det. Större filer läses via Git Blob API.
-- 3D-vyn visar max 5 000 händelser per veckofönster (sex veckor).
+- 3D-vyn visar max 5 000 händelser per veckofönster (16 veckor).
 - DuckDB-Wasm laddar ~34 MB Wasm första gången; därefter cacheas det av service workern.
 - Inga DuckDB-extensioner laddas alls – JSONL tolkas av Zod och infogas i typade tabeller, vilket håller appen offline-säker.
 - Inga automatiska tester kör OPFS/WebGL i `npm test`; `npm run smoke` täcker det i Chrome.
