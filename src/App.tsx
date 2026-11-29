@@ -7,12 +7,10 @@ import {
   ChevronRight,
   CircleDot,
   CloudUpload,
-  Database,
   Info,
   Loader2,
   MessageSquare,
   Minus,
-  MousePointerClick,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -26,7 +24,7 @@ import { EventInspector } from './ui/EventInspector';
 import { SettingsModal } from './ui/SettingsModal';
 import { EVENT_CACHE_LIMIT, useStore } from './state/store';
 import { dateInputValue, formatRangeLabel } from './core/time';
-import { MAX_PIXELS_PER_DAY, wheelGeometry } from './viz/gog/projection';
+import { MAX_PIXELS_PER_DAY, maxFlatPixelsPerDay, wheelGeometry } from './viz/gog/projection';
 
 function formatMetricValue(value: number): string {
   return new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 1 }).format(
@@ -137,6 +135,7 @@ function WheelZoomControl() {
   const resetZoom = useStore((state) => state.resetZoom);
   const geometry = wheelGeometry(viewport.width, viewport.height);
   const wheel = bend > 0.98;
+  const maxZoom = Math.min(MAX_PIXELS_PER_DAY, maxFlatPixelsPerDay(viewport.height));
 
   return (
     <div
@@ -160,7 +159,7 @@ function WheelZoomControl() {
       <button
         type="button"
         onClick={() => zoomBy(1.25)}
-        disabled={pixelsPerDay >= MAX_PIXELS_PER_DAY - 1e-6}
+        disabled={pixelsPerDay >= maxZoom - 1e-6}
         className="grid h-7 w-6 place-items-center rounded-lg text-slate-400 transition hover:bg-white/[0.06] hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent"
         title="Zooma in tidslinjen"
         aria-label="Zooma in tidslinjen"
@@ -359,47 +358,28 @@ function WheelStats() {
   const windowEventCount = useStore((state) => state.windowEvents.length);
   const categoryCount = useStore((state) => state.categories.length);
   const windowMetricTotal = useStore((state) => state.windowMetricTotal);
-  const metricKey = useStore((state) => state.metricKey);
   const visibleDays = useStore((state) => state.visibleDays);
-  const bend = useStore((state) => state.bend);
   const truncated = useStore((state) => state.calendarTruncated);
   const refreshing = useStore((state) => state.refreshing);
 
   return (
-    <div className="pointer-events-none absolute right-4 top-4 z-10 hidden max-w-[calc(100%-2rem)] select-none sm:block">
-      <div className="rounded-2xl border border-white/[0.06] bg-[#0a1120]/70 px-4 py-3 shadow-xl backdrop-blur-md">
-        <div className="text-[10px] font-medium uppercase tracking-[0.24em] text-slate-500">
-          Tidsfönster
-        </div>
-        <div className="mt-0.5 text-base font-semibold tracking-tight text-slate-100">
-          {rangeLabel}
-        </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
-          <span className="inline-flex items-center gap-1">
-            {refreshing ? (
-              <Loader2 className="h-3 w-3 animate-spin text-cyan-300" />
-            ) : (
-              <Database className="h-3 w-3 text-slate-500" />
-            )}
-            {windowEventCount} händelser
-          </span>
-          <span>{Math.round(visibleDays)} dagar</span>
-          <span className="tabular-nums">{Math.round(bend * 100)} % hjul</span>
-          <span>{categoryCount} kategorier</span>
-          <span className="text-slate-300">
-            {metricKey === 'count' ? 'Antal' : metricKey}:{' '}
-            <span className="font-semibold text-cyan-200">
-              {formatMetricValue(windowMetricTotal)}
-            </span>
-          </span>
-        </div>
-        {truncated && (
-          <div className="mt-1.5 text-[10px] text-amber-300/90">
-            Visar de första {EVENT_CACHE_LIMIT.toLocaleString('sv-SE')} händelserna i det laddade
-            intervallet.
-          </div>
-        )}
+    <div className="pointer-events-none absolute right-4 top-2 z-10 hidden max-w-[calc(100%-2rem)] select-none text-right sm:block">
+      <div className="text-[11px] font-medium text-slate-300">{rangeLabel}</div>
+      <div className="mt-0.5 flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-[10px] text-slate-500">
+        {refreshing && <Loader2 className="h-3 w-3 animate-spin text-cyan-300" />}
+        <span>{windowEventCount} händelser</span>
+        <span>{Math.round(visibleDays)} dagar</span>
+        <span>{categoryCount} kategorier</span>
+        <span className="font-semibold text-cyan-300">
+          {formatMetricValue(windowMetricTotal)}
+        </span>
       </div>
+      {truncated && (
+        <div className="mt-0.5 text-[10px] text-amber-300/90">
+          Visar de första {EVENT_CACHE_LIMIT.toLocaleString('sv-SE')} händelserna i det laddade
+          intervallet.
+        </div>
+      )}
     </div>
   );
 }
@@ -484,20 +464,6 @@ function EmptyState() {
   );
 }
 
-function WheelHint() {
-  const chatOpen = useStore((state) => state.chatOpen);
-  const selectedEventId = useStore((state) => state.selectedEventId);
-  if (chatOpen || selectedEventId) return null;
-  return (
-    <div className="pointer-events-none absolute right-5 top-28 z-10 hidden items-center gap-4 rounded-xl border border-white/[0.05] bg-[#0a1120]/55 px-3 py-2 text-[10px] text-slate-500 backdrop-blur-md lg:flex">
-      <span className="inline-flex items-center gap-1.5">
-        <MousePointerClick className="h-3 w-3" /> Klicka på en dag eller händelse
-      </span>
-      <span>Dra för att panorera · Skrolla eller nyp för att böja tidslinjen till ett årshjul</span>
-    </div>
-  );
-}
-
 function Toasts() {
   const toasts = useStore((state) => state.toasts);
   const dismissToast = useStore((state) => state.dismissToast);
@@ -562,7 +528,6 @@ export default function App() {
         <WheelStats />
         <EmptyState />
         <EventInspector />
-        <WheelHint />
       </main>
       <ChatDrawer />
       <SettingsModal />

@@ -26,9 +26,12 @@ import type { CalendarEvent } from '../core/schema/event.schema';
 import { createDemoEvents } from '../core/demo';
 import { DAY_MS, formatRangeLabel, resolvedTimeZone } from '../core/time';
 import {
+  SCENE_OVERSCAN_DAYS,
+  YEAR_DAYS,
   clampPixelsPerDay,
   computeProjection,
   defaultPixelsPerDay,
+  maxFlatPixelsPerDay,
   pixelsPerDayForDays,
   wheelGeometry,
   windowDaysFor,
@@ -156,6 +159,7 @@ interface CalendarStore {
 
   windowEvents: CalendarEvent[];
   timelineEvents: TimelineEvent[];
+  sceneEvents: TimelineEvent[];
   categories: TimelineCategory[];
   metricKeys: string[];
   maxMetricValue: number;
@@ -227,7 +231,8 @@ interface CalendarStore {
   dismissToast: (id: string) => void;
 }
 
-let calendarGeneration = 0;
+let calendarLoadChain: Promise<void> | null = null;
+let queuedCalendarRange: TimeWindow | null = null;
 let chatGeneration = 0;
 
 /** Keep each DuckDB result small; large Arrow results are fragile in Wasm. */
@@ -293,7 +298,11 @@ function computeViewState(
   const width = Math.max(viewport.width, 1);
   const height = Math.max(viewport.height, 1);
   const geometry = wheelGeometry(width, height);
-  const scale = clampPixelsPerDay(pixelsPerDay, geometry.wheelPixelsPerDay);
+  const scale = clampPixelsPerDay(
+    pixelsPerDay,
+    geometry.wheelPixelsPerDay,
+    maxFlatPixelsPerDay(height),
+  );
   const frame = computeProjection({
     width,
     height,
@@ -481,6 +490,7 @@ export const useStore = create<CalendarStore>((set, get) => {
 
     windowEvents: [],
     timelineEvents: [],
+    sceneEvents: [],
     categories: [],
     metricKeys: [],
     maxMetricValue: 1,
@@ -542,45 +552,62 @@ export const useStore = create<CalendarStore>((set, get) => {
     },
 
     async loadCalendarData(range = get().calendarRange) {
-      const db = getDuckDbClient();
-      // Never invalidate an in-flight load just because the worker is not ready.
-      if (!db.getState().ready) return;
-      const generation = ++calendarGeneration;
-      set({ refreshing: true, calendarLoading: true });
-      let succeeded = false;
-      try {
-        const events = await fetchEventsForRange(range, DATA_LIMIT);
-        if (generation !== calendarGeneration) return;
-        set({
-          calendarEvents: events,
-          calendarRange: range,
-          calendarTruncated: events.length >= DATA_LIMIT,
-        });
-        get().deriveTimeline();
-        succeeded = true;
-      } catch (error) {
-        if (generation === calendarGeneration) {
-          get().addToast(
-            'error',
-            `Kunde inte läsa kalendern: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      } finally {
-        if (generation === calendarGeneration) {
-          set({ refreshing: false, calendarLoading: false });
-          // If the user panned past the cache while we were fetching, load one
-          // more range around the final view instead of one request per frame.
-          if (succeeded) {
+      if (calendarLoadChain) {
+        queuedCalendarRange = range;
+        return calendarLoadChain;
+      }
+
+      const run = async (): Promise<void> => {
+        set({ refreshing: true, calendarLoading: true });
+        let next: TimeWindow | null = range;
+        try {
+          while (true) {
+            if (!next) {
+              // Give queued callers one microtask to register before finishing.
+              await Promise.resolve();
+              next = queuedCalendarRange;
+              queuedCalendarRange = null;
+              if (!next) break;
+            }
+            const requested = next;
+            next = null;
+            const events = await fetchEventsForRange(requested, DATA_LIMIT);
+            set({
+              calendarEvents: events,
+              calendarRange: requested,
+              calendarTruncated: events.length >= DATA_LIMIT,
+            });
+            get().deriveTimeline();
+
             const current = get();
             const from = Date.parse(current.window.from);
             const to = Date.parse(current.window.to);
             const covered =
               from >= Date.parse(current.calendarRange.from) &&
               to <= Date.parse(current.calendarRange.to);
-            if (!covered) {
-              void current.loadCalendarData(dataRangeAround(current.centerMs));
-            }
+            next = covered ? queuedCalendarRange : dataRangeAround(current.centerMs);
+            queuedCalendarRange = null;
           }
+        } catch (error) {
+          queuedCalendarRange = null;
+          get().addToast(
+            'error',
+            `Kunde inte läsa kalendern: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        } finally {
+          set({ refreshing: false, calendarLoading: false });
+        }
+      };
+
+      calendarLoadChain = run();
+      try {
+        await calendarLoadChain;
+      } finally {
+        calendarLoadChain = null;
+        if (queuedCalendarRange) {
+          const nextRange = queuedCalendarRange;
+          queuedCalendarRange = null;
+          void get().loadCalendarData(nextRange);
         }
       }
     },
@@ -601,6 +628,18 @@ export const useStore = create<CalendarStore>((set, get) => {
           event.startMs < to &&
           (!state.categoryFilter || event.category === state.categoryFilter),
       );
+      const overscanDays = Math.max(
+        0,
+        Math.min(SCENE_OVERSCAN_DAYS, (YEAR_DAYS - state.visibleDays) / 2),
+      );
+      const sceneFrom = from - overscanDays * DAY_MS;
+      const sceneTo = to + overscanDays * DAY_MS;
+      const sceneEvents = mapped.filter(
+        (event) =>
+          event.startMs >= sceneFrom &&
+          event.startMs < sceneTo &&
+          (!state.categoryFilter || event.category === state.categoryFilter),
+      );
       const categories = mergeCategories(
         timelineEvents,
         catalog.categories,
@@ -618,6 +657,7 @@ export const useStore = create<CalendarStore>((set, get) => {
       set({
         windowEvents: eventsInWindow(state.calendarEvents, state.window),
         timelineEvents,
+        sceneEvents,
         categories,
         maxMetricValue,
         windowMetricTotal,

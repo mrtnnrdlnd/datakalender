@@ -7,6 +7,7 @@ import {
   defaultPixelsPerDay,
   invertPoint,
   MAX_PIXELS_PER_DAY,
+  maxFlatPixelsPerDay,
   pixelsPerDayForDays,
   projectPoint,
   TAU,
@@ -63,6 +64,24 @@ describe('bending projection', () => {
     );
     expect(frame.calendarHeader).toBeGreaterThan(0);
     expect(frame.plotHeight + frame.calendarHeight).toBeLessThanOrEqual(SIZE.height);
+  });
+
+  it('keeps day cells square and the graph above a minimum height while zooming in', () => {
+    const maxZoom = maxFlatPixelsPerDay(SIZE.height);
+    expect(maxZoom).toBeGreaterThan(FLAT_PPD);
+    for (const pixelsPerDay of [FLAT_PPD, (FLAT_PPD + maxZoom) / 2, maxZoom]) {
+      const frame = frameAt(pixelsPerDay);
+      expect(frame.calendarCell).toBeCloseTo(frame.weekWidth, 5);
+      expect(frame.calendarHeight).toBeCloseTo(
+        frame.calendarHeader + 7 * frame.calendarCell,
+        5,
+      );
+      expect(frame.plotHeight).toBeGreaterThanOrEqual(60);
+      expect(frame.Yc - frame.plotHeight).toBeGreaterThanOrEqual(0);
+    }
+    expect(frameAt(maxZoom).calendarCell).toBeGreaterThan(
+      frameAt(FLAT_PPD).calendarCell * 1.2,
+    );
   });
 
   it('bends monotonically from flat to a closed wheel', () => {
@@ -169,6 +188,7 @@ describe('bending projection', () => {
       GEOMETRY.wheelPixelsPerDay,
     );
     expect(clampPixelsPerDay(10_000, GEOMETRY.wheelPixelsPerDay)).toBe(MAX_PIXELS_PER_DAY);
+    expect(clampPixelsPerDay(10_000, GEOMETRY.wheelPixelsPerDay, 9)).toBe(9);
     expect(pixelsPerDayForDays(1200, 60)).toBe(20);
   });
 });

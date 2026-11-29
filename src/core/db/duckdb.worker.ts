@@ -3,9 +3,6 @@ import mvpWasmUrl from '@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm?url';
 import mvpWorkerUrl from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?url';
 import ehWasmUrl from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url';
 import ehWorkerUrl from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url';
-import coiWasmUrl from '@duckdb/duckdb-wasm/dist/duckdb-coi.wasm?url';
-import coiWorkerUrl from '@duckdb/duckdb-wasm/dist/duckdb-browser-coi.worker.js?url';
-import coiPthreadWorkerUrl from '@duckdb/duckdb-wasm/dist/duckdb-browser-coi.pthread.worker.js?url';
 import { mergeEvents, type CalendarEvent } from '../schema/event.schema';
 import { readAllPartitions } from '../storage/events.repository';
 import {
@@ -29,7 +26,13 @@ import {
  * OPFS remains canonical. Each refresh rebuilds a typed relational snapshot
  * (events, metrics, tags) from the JSONL partitions. We deliberately avoid
  * read_json_auto/ICU here: those DuckDB extensions are downloaded at runtime
- * and fail inside a threaded COI worker, which breaks offline use.
+ * and break offline use.
+ *
+ * We intentionally use the single-threaded EH bundle instead of the threaded
+ * COI bundle. The COI build intermittently corrupts Arrow query results
+ * ("offset is out of bounds" / "Reader is not file") after a page reload,
+ * which made the calendar appear empty. The snapshot is small enough that
+ * DuckDB's own parallelism brings no measurable benefit.
  */
 
 const BUNDLES: duckdb.DuckDBBundles = {
@@ -40,11 +43,6 @@ const BUNDLES: duckdb.DuckDBBundles = {
   eh: {
     mainModule: ehWasmUrl,
     mainWorker: ehWorkerUrl,
-  },
-  coi: {
-    mainModule: coiWasmUrl,
-    mainWorker: coiWorkerUrl,
-    pthreadWorker: coiPthreadWorkerUrl,
   },
 };
 
@@ -74,11 +72,6 @@ async function createDatabase(): Promise<duckdb.AsyncDuckDB> {
   const worker = new Worker(bundle.mainWorker);
   const db = new duckdb.AsyncDuckDB(logger, worker);
   await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
-  const isolated = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated;
-  const hardwareThreads =
-    typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
-      ? navigator.hardwareConcurrency
-      : 2;
   await db.open({
     path: ':memory:',
     query: {
@@ -86,7 +79,6 @@ async function createDatabase(): Promise<duckdb.AsyncDuckDB> {
       castTimestampToDate: false,
       castDecimalToDouble: true,
     },
-    ...(isolated ? { maximumThreads: Math.max(1, Math.min(4, hardwareThreads)) } : {}),
   });
   return db;
 }
@@ -205,8 +197,15 @@ async function handle(request: DuckDbWorkerRequest): Promise<DuckDbWorkerRespons
       }
       case 'query': {
         const conn = await getConnection();
-        const table = await conn.query(request.sql);
-        const rows = normalizeRows(table.toArray());
+        // `conn.query()` asserts that DuckDB returns a complete Arrow file and
+        // silently yields an empty table when the result arrives as a stream.
+        // `send()` streams the batches instead, which is also safer for large
+        // Arrow results in Wasm.
+        const reader = await conn.send(request.sql);
+        const rows: Record<string, unknown>[] = [];
+        for await (const batch of reader) {
+          for (const row of normalizeRows(batch)) rows.push(row);
+        }
         return { id: request.id, ok: true, result: rows, state };
       }
       case 'close': {

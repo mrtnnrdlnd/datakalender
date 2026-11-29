@@ -20,13 +20,17 @@ export const TAU = Math.PI * 2;
 export const FLAT_EPSILON = 1e-4;
 export const MAX_PIXELS_PER_DAY = 160;
 export const CALENDAR_ROWS = 7;
+/** Extra days rendered outside the viewport so cells and series do not pop in. */
+export const SCENE_OVERSCAN_DAYS = 35;
 
-const FLAT_TOP_RATIO = 0.14;
+const FLAT_TOP_RATIO = 0.09;
 const FLAT_BOTTOM_RATIO = 0.045;
-const CALENDAR_SHARE = 0.56;
+const CALENDAR_SHARE = 0.44;
 const CALENDAR_HEADER = 18;
 const CALENDAR_GUTTER = 26;
 const MIN_CELL = 6;
+const MIN_PLOT_RATIO = 0.12;
+const MIN_PLOT_PIXELS = 90;
 const WHEEL_OUTER_RATIO = 0.4;
 const WHEEL_GRAPH_RING_RATIO = 0.27;
 const WHEEL_CALENDAR_RING_RATIO = 0.31;
@@ -85,17 +89,15 @@ export interface FlatGeometry {
 
 function flatGeometry(height: number, pixelsPerDay: number): FlatGeometry {
   const h = Math.max(height, 1);
-  const topMargin = Math.max(h * FLAT_TOP_RATIO, 80);
+  const topMargin = Math.max(h * FLAT_TOP_RATIO, 64);
   const bottomMargin = Math.max(h * FLAT_BOTTOM_RATIO, 24);
   const availableHeight = Math.max(h - topMargin - bottomMargin, 160);
-  const calendarTarget = availableHeight * CALENDAR_SHARE;
-  const header = Math.min(CALENDAR_HEADER, calendarTarget * 0.2);
-  const cellTarget = Math.max((calendarTarget - header) / CALENDAR_ROWS, MIN_CELL);
+  const header = Math.min(CALENDAR_HEADER, availableHeight * 0.2);
+  // Day cells are cubes: their side equals the week's width on the shared time
+  // axis. Zooming therefore grows the calendar band, and the dynamic maximum
+  // zoom (see maxFlatPixelsPerDay) keeps a minimum plot height.
   const weekWidth = CALENDAR_ROWS * Math.max(pixelsPerDay, 1e-6);
-  const cell = Math.max(
-    Math.min(weekWidth, cellTarget),
-    Math.min(MIN_CELL, weekWidth),
-  );
+  const cell = weekWidth;
   const calendarHeight = header + CALENDAR_ROWS * cell;
   const baselineY = h - bottomMargin - calendarHeight;
   const plotHeight = Math.max(baselineY - topMargin, 60);
@@ -112,21 +114,52 @@ function flatGeometry(height: number, pixelsPerDay: number): FlatGeometry {
   };
 }
 
+function flatMargins(height: number): {
+  topMargin: number;
+  bottomMargin: number;
+  availableHeight: number;
+} {
+  const h = Math.max(height, 1);
+  const topMargin = Math.max(h * FLAT_TOP_RATIO, 64);
+  const bottomMargin = Math.max(h * FLAT_BOTTOM_RATIO, 24);
+  return {
+    topMargin,
+    bottomMargin,
+    availableHeight: Math.max(h - topMargin - bottomMargin, 160),
+  };
+}
+
 /**
- * Default zoom: the week calendar fills roughly 56 % of the available height
+ * Largest flat zoom that still leaves the graph a minimum height. Beyond this
+ * the calendar would push the baseline off-screen, so the gestures stop there.
+ */
+export function maxFlatPixelsPerDay(height: number): number {
+  const h = Math.max(height, 1);
+  const { availableHeight } = flatMargins(h);
+  const header = Math.min(CALENDAR_HEADER, availableHeight * 0.2);
+  const minPlot = Math.max(h * MIN_PLOT_RATIO, MIN_PLOT_PIXELS);
+  const maxCell = Math.max(
+    (availableHeight - header - minPlot) / CALENDAR_ROWS,
+    MIN_CELL,
+  );
+  return Math.max(maxCell / CALENDAR_ROWS, 1e-6);
+}
+
+/**
+ * Default zoom: the week calendar fills roughly 44 % of the available height
  * with square day cells and the graph gets the rest. The timeline is flat at
  * this scale.
  */
 export function defaultPixelsPerDay(width: number, height: number): number {
   const h = Math.max(height, 1);
-  const topMargin = Math.max(h * FLAT_TOP_RATIO, 80);
-  const bottomMargin = Math.max(h * FLAT_BOTTOM_RATIO, 24);
-  const availableHeight = Math.max(h - topMargin - bottomMargin, 160);
+  const { availableHeight } = flatMargins(h);
   const calendarTarget = availableHeight * CALENDAR_SHARE;
   const header = Math.min(CALENDAR_HEADER, calendarTarget * 0.2);
   const square = Math.max((calendarTarget - header) / (CALENDAR_ROWS * CALENDAR_ROWS), 0.5);
+  const wheel = wheelGeometry(width, height).wheelPixelsPerDay;
   // Stay clearly on the flat side of the bend, even on very short viewports.
-  return Math.max(4, square, wheelGeometry(width, height).wheelPixelsPerDay * 1.25);
+  const preferred = Math.max(4, square, wheel * 1.25);
+  return Math.max(Math.min(preferred, maxFlatPixelsPerDay(h)), wheel * 1.25);
 }
 
 /**
@@ -147,9 +180,16 @@ export function bendFromPixelsPerDay(
   return 1 - smoothstep(t);
 }
 
-export function clampPixelsPerDay(pixelsPerDay: number, wheelPixelsPerDay: number): number {
+export function clampPixelsPerDay(
+  pixelsPerDay: number,
+  wheelPixelsPerDay: number,
+  maxPixelsPerDay: number = MAX_PIXELS_PER_DAY,
+): number {
   return Math.max(
-    Math.min(Math.max(pixelsPerDay, 1e-6), MAX_PIXELS_PER_DAY),
+    Math.min(
+      Math.max(pixelsPerDay, 1e-6),
+      Math.max(Math.min(maxPixelsPerDay, MAX_PIXELS_PER_DAY), 1e-6),
+    ),
     Math.max(wheelPixelsPerDay, 1e-6),
   );
 }

@@ -88,6 +88,9 @@ try {
         days: Number(canvas?.getAttribute('data-days') ?? 0),
         center: canvas?.getAttribute('data-center') ?? '',
         events: Number(canvas?.getAttribute('data-event-count') ?? 0),
+        cell: Number(canvas?.getAttribute('data-cell') ?? 0),
+        weekWidth: Number(canvas?.getAttribute('data-week-width') ?? 0),
+        plotHeight: Number(canvas?.getAttribute('data-plot-height') ?? 0),
       };
     });
 
@@ -122,6 +125,8 @@ try {
   const calendarDays = Number(
     (await page.locator('canvas').getAttribute('data-calendar-days')) ?? 0,
   );
+  const cellsAreSquare =
+    seededView.cell > 0 && Math.abs(seededView.cell - seededView.weekWidth) < 0.6;
   await page.screenshot({ path: resolve(outDir, 'smoke-flat.png') });
 
   // The topbar date field shows the centre date and the arrows shift it.
@@ -189,7 +194,8 @@ try {
   }
   await page.waitForTimeout(600);
   const zoomedInView = await readView();
-  const zoomInWorked = zoomedInView.days < seededView.days;
+  const zoomInWorked =
+    zoomedInView.days < seededView.days && zoomedInView.cell > seededView.cell * 1.15;
   await page.getByRole('button', { name: 'Återställ zoom' }).click();
   await page.waitForTimeout(600);
 
@@ -409,6 +415,7 @@ try {
         canvasFillsMain,
         initialView,
         seededView,
+        cellsAreSquare,
         wheelView,
         wheelCenterDriftDays,
         afterReset,
@@ -449,11 +456,16 @@ try {
   if (initialView.bend > 0.02) {
     throw new Error(`Startvyn ska vara platt, men böjningen är ${initialView.bend}.`);
   }
-  if (initialView.days < 80 || initialView.days > 200) {
+  if (initialView.days < 80 || initialView.days > 320) {
     throw new Error(`Oväntat startfönster: ${initialView.days} dagar.`);
   }
   if (calendarDays < 49 || calendarDays % 7 !== 0) {
     throw new Error(`Veckokalendern visar ${calendarDays} dagceller.`);
+  }
+  if (!cellsAreSquare) {
+    throw new Error(
+      `Dagcellerna är inte kvadratiska (cell=${seededView.cell}, vecka=${seededView.weekWidth}).`,
+    );
   }
   if (seededView.events < 20) {
     throw new Error(`Exempeldata gav bara ${seededView.events} händelser.`);

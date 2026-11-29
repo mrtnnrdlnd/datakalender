@@ -58,11 +58,25 @@ export const PointMarkSchema = z.object({
 });
 export type PointMark = z.infer<typeof PointMarkSchema>;
 
+export const LineMarkSchema = z.object({
+  kind: z.literal('line'),
+  points: z.array(z.object({ x: z.number(), y: z.number() })).min(2),
+  stroke: z.string().min(1),
+  width: z.number().min(0.5).default(2),
+  opacity: z.number().min(0).max(1).default(1),
+  dash: z.array(z.number().min(0)).default([]),
+  fill: z.string().min(1).optional(),
+  fillOpacity: z.number().min(0).max(1).default(0.16),
+  selected: z.boolean().default(false),
+});
+export type LineMark = z.infer<typeof LineMarkSchema>;
+
 export const GogMarkSchema = z.discriminatedUnion('kind', [
   IntervalMarkSchema,
   AreaMarkSchema,
   RuleMarkSchema,
   PointMarkSchema,
+  LineMarkSchema,
 ]);
 export type GogMark = z.infer<typeof GogMarkSchema>;
 
@@ -85,6 +99,8 @@ export const GogSceneSchema = z.object({
   marks: z.array(GogMarkSchema),
   intervals: z.array(IntervalMarkSchema),
   days: z.array(CalendarDayMarkSchema).default([]),
+  /** Highest weekly value used by the shared y scale. */
+  valueMax: z.number().min(1).default(1),
   labels: z.array(
     z.object({
       kind: z.enum(['month', 'week', 'day']),

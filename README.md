@@ -33,7 +33,7 @@ npm run smoke        # bygger + röktestar OPFS, workern, canvasen och årshjule
 - **Interaktion:** Dra för att panorera, skrolla eller nyp för att zooma/böja, och klicka på en dag eller händelse för att välja. Vågrät skroll (eller `Shift` + skroll) panorerar i sidled. Topbaren har **−**, **+**, **Årshjul** och **1:1**. Piltangenter, `+`/`−`, `Home` och `Escape` fungerar när canvasen är fokuserad.
 - **Analysgrafer:** `@observablehq/plot` ritar deklarativa grafer i chattpanelen (händelser per dag) och i detaljvyn (händelsens mätvärden).
 - **Lokal-först:** All data skrivs först till OPFS (`data/year=YYYY/month=MM/events.jsonl`). Inget backend-konto krävs.
-- **Frågemotor:** DuckDB-Wasm i en dedikerad worker (nästlad DuckDB-worker) med COI-bundle när webbläsaren är cross-origin isolerad. SQL ligger samlad i `src/core/db/queries.ts`. Workern bygger ett typat relationssnapshot (`event_rows`, `event_metrics`, `event_tags`) av OPFS-JSONL och exponerar vyn `events` – helt utan runtime-extensioner så att appen fungerar offline.
+- **Frågemotor:** DuckDB-Wasm i en dedikerad worker (nästlad DuckDB-worker) med den **enkeltrådade EH-bundlen**. SQL ligger samlad i `src/core/db/queries.ts`. Workern bygger ett typat relationssnapshot (`event_rows`, `event_metrics`, `event_tags`) av OPFS-JSONL och exponerar vyn `events` – helt utan runtime-extensioner så att appen fungerar offline. Frågeresultat läses som Arrow-strömmar via `conn.send()`; `conn.query()` antog ibland att resultatet var en komplett Arrow-fil och gav då tyst en tom tabell.
 - **GitHub-backup:** Octokit Contents API med UTF-8-säker Base64, konflikthantering (merge per `event.id`, senaste `updated_at` vinner), tombstones och tydliga commit-meddelanden.
 - **Agent:** Vercel AI SDK med OpenAI, Anthropic eller Google Gemini. Nyckeln sparas bara i IndexedDB. Verktyg för att läsa, aggregera, hitta luckor, flytta/zooma vyn (`focus_view`) och förbereda ändringar.
 - **PWA:** Installerbar med offline-cache för appskal, workers och Wasm.
@@ -43,7 +43,7 @@ npm run smoke        # bygger + röktestar OPFS, workern, canvasen och årshjule
 
 Vyn styrs av ett centrumdatum (`centerMs`) och en skala (`pixelsPerDay`). Projicerade datakoordinater `(x, y)` är pixlar relativt mitten respektive höjd över baslinjen. Grafen ligger ovanför baslinjen (`y ≥ 0`) och veckokalendern under den (`y < 0`), så båda delar samma koordinatsystem, skalor och projektion.
 
-**Veckokalendern** har en kolumn per vecka (måndag–söndag) och sju rader, en per veckodag. Veckans bredd är `7 × pixelsPerDay`, så veckogränserna i grafen och kalenderkolumnerna sammanfaller. Vid standardzoom är dagcellerna kvadratiska och kalendern fyller ungefär 56 % av den tillgängliga höjden; antalet synliga veckor blir då `bredd / cellbredd` och anpassas automatiskt till enheten. Dagens cell är ljusgrå, vald händelses dag vit och tomma dagar mörka. Varje dag har `firstEventId`, så ett klick i kalendern väljer dagens första händelse.
+**Veckokalendern** har en kolumn per vecka (måndag–söndag) och sju rader, en per veckodag. Veckans bredd är `7 × pixelsPerDay`, så veckogränserna i grafen och kalenderkolumnerna sammanfaller. Dagcellerna är alltid kvadratiska: cellens sida är exakt veckans bredd. Vid standardzoom fyller kalendern ungefär 44 % av den tillgängliga höjden; antalet synliga veckor blir `bredd / cellbredd` och anpassas automatiskt till enheten. Att skrolla eller nypa zoomar kuberna – kalenderbandet växer och grafen krymper tills en minsta plotthöjd nås (`maxFlatPixelsPerDay`). Utanför vyn ritas 35 dagars overscan så att dagar glider in i stället för att poppa in, och grafens vänsterkant klipps mot veckodagsguttern. Dagens cell är ljusgrå, vald händelses dag vit och tomma dagar mörka. Varje dag har `firstEventId`, så ett klick i kalendern väljer dagens första händelse.
 
 **Böjningen** beräknas från zoomnivån. Vid `pixelsPerDay` nära hjulets passform blir `k = 1`; vid fyra gånger den skalan är `k = 0`. Däremellan interpoleras `k` mjukt och logaritmiskt.
 
@@ -97,7 +97,9 @@ Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: credentialless
 ```
 
-`public/_headers` innehåller motsvarande för Netlify/Cloudflare Pages. **Safari** stödjer inte `credentialless`; byt till `require-corp` på båda ställena om Safari måste fungera. Utan isolation faller DuckDB tillbaka på EH/MVP-bundlen och appen fungerar fortfarande, men enkeltrådat.
+`public/_headers` innehåller motsvarande för Netlify/Cloudflare Pages. **Safari** stödjer inte `credentialless`; byt till `require-corp` på båda ställena om Safari måste fungera.
+
+Appen använder ändå medvetet den **enkeltrådade EH-bundlen**, inte den trådade COI-bundlen. COI-bygget gav intermittenta korrupta Arrow-resultat efter omladdning (`Reader is not file` / `offset is out of bounds`), vilket gjorde att kalendern ibland visades tom. Snapshotet är litet nog att en tråd räcker. COOP/COEP ligger kvar eftersom de krävs för `SharedArrayBuffer` i utvecklingsservern och gör det enkelt att återinföra trådar om DuckDB-Wasm fixar buggen.
 
 ## Datamodell
 
@@ -122,7 +124,7 @@ Varje JSONL-rad valideras mot `CalendarEventSchema` i `src/core/schema/event.sch
 - Tider är alltid UTC ISO-8601 med `Z`; tidszonen är en separat IANA-sträng.
 - `metrics` är platta `number`-värden. Nycklar begränsas till `A-Z a-z 0-9 _` så att de kan användas säkert i SQL.
 - Borttagningar är **tombstones** (`deleted: true`) så att GitHub-merge inte återupplivar dem.
-- DuckDB läser OPFS-filerna i workern, validerar med Zod och bygger om relationssnapshotet vid varje refresh. Vyn `events` har `metrics` som `MAP(VARCHAR, DOUBLE)` och `tags` som `VARCHAR[]`. Inga `read_json_auto`/ICU-extensioner används: de laddas från nätet och är inkompatibla med den trådade COI-workern. Se `CLAUDE.md` för detaljer.
+- DuckDB läser OPFS-filerna i workern, validerar med Zod och bygger om relationssnapshotet vid varje refresh. Vyn `events` har `metrics` som `MAP(VARCHAR, DOUBLE)` och `tags` som `VARCHAR[]`. Inga `read_json_auto`/ICU-extensioner används: de laddas från nätet och bryter offline-läget. Resultatrader hämtas som en Arrow-ström med `conn.send()` (inte `conn.query()`, vars `isFile`-antagande kan ge tomma tabeller). Se `CLAUDE.md` för detaljer.
 
 ## GitHub-synk
 
@@ -174,7 +176,7 @@ src/
 
 - OPFS kräver säker kontext (HTTPS eller localhost) och en modern webbläsare.
 - GitHub Contents API är avsett för filer under ~1 MB per request; månadsfiler håller sig normalt väl under det. Större filer läses via Git Blob API.
-- Vyn renderar max 12 000 händelser per laddat tidsintervall. Intervallet cachar ungefär **±3 år** kring vyns centrum, medan det som visas är högst ett år – panorering inom bufferten laddar alltså inte om data. Vid kanten laddas en ny range först när gesten har landat. Händelserna läses i sidor om 750 rader så att stora resultat inte knäcker DuckDB-Wasm.
+- Vyn renderar max 12 000 händelser per laddat tidsintervall. Intervallet cachar ungefär **±3 år** kring vyns centrum, medan det som visas är högst ett år – panorering inom bufferten laddar alltså inte om data. Laddningar serialiseras i en kö så att en pågående range aldrig kastar den senaste datan; vid kanten laddas en ny range för den slutliga vyn. Händelserna läses i sidor om 750 rader så att stora resultat inte knäcker DuckDB-Wasm.
 - Årshjulet visar ett rullande år kring vyens centrumdatum. Årsgränsen ligger vid hjulets nederkant.
 - DuckDB-Wasm laddar ~34 MB Wasm första gången; därefter cacheas det av service workern.
 - Inga DuckDB-extensioner laddas alls – JSONL tolkas av Zod och infogas i typade tabeller, vilket håller appen offline-säker.

@@ -1,3 +1,4 @@
+import { curveLinear, curveMonotoneX, line as d3Line } from 'd3-shape';
 import {
   angleToCanvas,
   projectPoint,
@@ -10,6 +11,7 @@ import type {
   GogMark,
   GogScene,
   IntervalMark,
+  LineMark,
   PointMark,
   RuleMark,
 } from './schema';
@@ -33,7 +35,14 @@ function drawFlatBox(
   const height = Math.max(Math.abs(mark.y1 - mark.y0), 0.75);
   ctx.globalAlpha = mark.opacity;
   ctx.fillStyle = mark.fill;
-  ctx.fillRect(left, top, width, height);
+  if (mark.kind === 'interval' && mark.y1 <= 0) {
+    const radius = Math.min(8, width * 0.22, height * 0.22);
+    ctx.beginPath();
+    ctx.roundRect(left, top, width, height, radius);
+    ctx.fill();
+  } else {
+    ctx.fillRect(left, top, width, height);
+  }
   if (stroke) {
     ctx.globalAlpha = 1;
     ctx.strokeStyle = '#f8fafc';
@@ -132,6 +141,49 @@ function drawPoint(
   }
 }
 
+function drawLine(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectionFrame,
+  mark: LineMark,
+): void {
+  if (mark.points.length < 2) return;
+  const projected = mark.points.map((point) => projectPoint(frame, point.x, point.y));
+  const first = projected[0];
+  if (!first) return;
+
+  // In the flat timeline weekly series read as smooth trend lines. Inside the
+  // closed wheel the x order wraps, so keep straight radial segments there.
+  const smooth = frame.k < 1e-4;
+  const seriesLine = d3Line<{ sx: number; sy: number }>()
+    .x((point) => point.sx)
+    .y((point) => point.sy)
+    .curve(smooth ? curveMonotoneX : curveLinear);
+
+  ctx.save();
+  if (mark.fill) {
+    const bases = mark.points.map((point) => projectPoint(frame, point.x, 0));
+    ctx.beginPath();
+    seriesLine.context(ctx)(projected);
+    for (let index = bases.length - 1; index >= 0; index -= 1) {
+      const base = bases[index];
+      if (base) ctx.lineTo(base.sx, base.sy);
+    }
+    ctx.closePath();
+    ctx.globalAlpha = mark.fillOpacity;
+    ctx.fillStyle = mark.fill;
+    ctx.fill();
+  }
+
+  ctx.beginPath();
+  seriesLine.context(ctx)(projected);
+  ctx.globalAlpha = mark.opacity;
+  ctx.strokeStyle = mark.stroke;
+  ctx.lineWidth = mark.width;
+  ctx.setLineDash(mark.dash);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function drawMarks(
   ctx: CanvasRenderingContext2D,
   scene: GogScene,
@@ -152,6 +204,9 @@ export function drawMarks(
         break;
       case 'point':
         drawPoint(ctx, frame, mark);
+        break;
+      case 'line':
+        drawLine(ctx, frame, mark);
         break;
     }
   }

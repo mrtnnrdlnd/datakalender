@@ -8,7 +8,7 @@ import {
   YEAR_DAYS,
 } from './projection';
 import { buildWheelScene, type VizEvent } from './scene';
-import { GogSceneSchema, type PointMark } from './schema';
+import { GogSceneSchema } from './schema';
 
 const CENTER = Date.UTC(2026, 5, 15, 12);
 const SIZE = { width: 1200, height: 800 };
@@ -74,14 +74,16 @@ describe('wheel scene builder', () => {
       nowMs: CENTER,
     });
 
-    // Calendar band, one plot panel and one filled weekly step per category/week.
-    expect(scene.marks.filter((mark) => mark.kind === 'area')).toHaveLength(4);
+    // Calendar band and one plot panel; the series themselves are line marks.
+    expect(scene.marks.filter((mark) => mark.kind === 'area')).toHaveLength(2);
+    expect(scene.marks.filter((mark) => mark.kind === 'line')).toHaveLength(2);
+    expect(scene.marks.filter((mark) => mark.kind === 'point')).toHaveLength(1);
     expect(scene.intervals).toHaveLength(2);
     expect(scene.intervals.every((mark) => mark.y0 === 0)).toBe(true);
     const first = scene.intervals.find((mark) => mark.id === 'event-1');
     const second = scene.intervals.find((mark) => mark.id === 'event-2');
     expect(first?.y1 ?? 0).toBeGreaterThan(second?.y1 ?? 0);
-    expect(scene.marks.filter((mark) => mark.kind === 'point')).toHaveLength(2);
+    expect(scene.valueMax).toBeGreaterThanOrEqual(8);
     expect(
       scene.marks.filter((mark) => mark.kind === 'interval' && mark.id),
     ).toHaveLength(0);
@@ -134,14 +136,7 @@ describe('wheel scene builder', () => {
     expect(focus?.y0).toBe(0);
     expect(meeting?.y0).toBe(0);
     expect((focus?.y1 ?? 0) / (meeting?.y1 ?? 1)).toBeCloseTo(1.25, 2);
-
-    const pointA = scene.marks.find(
-      (mark): mark is PointMark => mark.kind === 'point' && mark.id === 'focus-a',
-    );
-    const pointB = scene.marks.find(
-      (mark): mark is PointMark => mark.kind === 'point' && mark.id === 'focus-b',
-    );
-    expect(pointA?.y).toBeCloseTo(pointB?.y ?? -1, 5);
+    expect(scene.marks.filter((mark) => mark.kind === 'line')).toHaveLength(2);
   });
 
   it('places the week calendar under the shared baseline', () => {

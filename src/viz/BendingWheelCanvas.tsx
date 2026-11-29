@@ -8,6 +8,7 @@ import {
   clampPixelsPerDay,
   computeProjection,
   invertPoint,
+  maxFlatPixelsPerDay,
   projectPoint,
   smoothstep,
   TAU,
@@ -40,18 +41,6 @@ interface PinchStart {
   origin: Coordinate;
 }
 
-function truncateText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-): string {
-  if (maxWidth <= 0) return '';
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let end = text.length;
-  while (end > 1 && ctx.measureText(`${text.slice(0, end)}…`).width > maxWidth) end -= 1;
-  return `${text.slice(0, end)}…`;
-}
-
 function drawBackground(
   ctx: CanvasRenderingContext2D,
   frame: ProjectionFrame,
@@ -72,7 +61,11 @@ function drawBackground(
   ctx.fillRect(0, 0, frame.width, frame.height);
 }
 
-function drawGuides(ctx: CanvasRenderingContext2D, frame: ProjectionFrame): void {
+function drawGuides(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectionFrame,
+  valueMax: number,
+): void {
   ctx.save();
   if (frame.k < 1e-4) {
     ctx.strokeStyle = 'rgba(51, 65, 85, 0.9)';
@@ -91,8 +84,9 @@ function drawGuides(ctx: CanvasRenderingContext2D, frame: ProjectionFrame): void
     ctx.lineTo(frame.width, frame.Yc + frame.calendarHeight + 0.5);
     ctx.stroke();
     ctx.strokeStyle = 'rgba(30, 41, 59, 0.5)';
-    for (const share of [0.25, 0.5, 0.75]) {
-      const y = frame.plotHeight * METRIC_HEIGHT_SHARE * share;
+    for (const value of valueTicks(valueMax)) {
+      if (value <= 0) continue;
+      const y = frame.plotHeight * METRIC_HEIGHT_SHARE * (value / valueMax);
       ctx.beginPath();
       ctx.moveTo(0, frame.Yc - y + 0.5);
       ctx.lineTo(frame.width, frame.Yc - y + 0.5);
@@ -120,17 +114,52 @@ function drawGuides(ctx: CanvasRenderingContext2D, frame: ProjectionFrame): void
       ctx.stroke();
     }
     ctx.strokeStyle = 'rgba(30, 41, 59, 0.5)';
-    for (const share of [0.25, 0.5, 0.75]) {
+    for (const value of valueTicks(valueMax)) {
+      if (value <= 0) continue;
       ctx.beginPath();
       ctx.arc(
         frame.Xc,
         frame.cy,
-        frame.R + frame.plotHeight * METRIC_HEIGHT_SHARE * share,
+        frame.R + frame.plotHeight * METRIC_HEIGHT_SHARE * (value / valueMax),
         0,
         TAU,
       );
       ctx.stroke();
     }
+  }
+  ctx.restore();
+}
+
+function valueTicks(valueMax: number): number[] {
+  const max = Math.max(1, valueMax);
+  const rough = max / 5;
+  const power = 10 ** Math.floor(Math.log10(Math.max(rough, 1e-6)));
+  const normalized = rough / power;
+  const step = Math.max(
+    1,
+    Math.round((normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10) * power),
+  );
+  const ticks: number[] = [];
+  for (let value = 0; value <= max; value += step) ticks.push(value);
+  if (ticks[ticks.length - 1] !== max) ticks.push(max);
+  return ticks;
+}
+
+function drawValueLabels(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectionFrame,
+  valueMax: number,
+): void {
+  if (frame.k > 0.08) return;
+  ctx.save();
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.font = `500 10px ${FONT}`;
+  ctx.fillStyle = '#64748b';
+  for (const value of valueTicks(valueMax)) {
+    const y = frame.Yc - frame.plotHeight * METRIC_HEIGHT_SHARE * (value / valueMax);
+    if (y < 0 || y > frame.height) continue;
+    ctx.fillText(String(Math.round(value)), frame.contentLeft - 6, y);
   }
   ctx.restore();
 }
@@ -146,23 +175,26 @@ function drawLabels(
   ctx.save();
   if (frame.k < 0.28) {
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.font = `600 11px ${FONT}`;
-    ctx.fillStyle = '#94a3b8';
-    const monthY = Math.max(16, frame.Yc - frame.plotHeight - 8);
-    for (const label of months) {
-      const x = frame.Xc + label.x;
-      if (x < -60 || x > frame.width + 60) continue;
-      ctx.fillText(label.text, x, monthY);
-    }
     ctx.textBaseline = 'middle';
-    ctx.font = `500 10px ${FONT}`;
+    ctx.font = `500 11px ${FONT}`;
     ctx.fillStyle = '#64748b';
     const weekY = frame.Yc + Math.max(8, frame.calendarHeader * 0.55);
     for (const label of weeks) {
       const x = frame.Xc + label.x;
-      if (x < -40 || x > frame.width + 40) continue;
+      if (x < frame.contentLeft || x > frame.width + 40) continue;
       ctx.fillText(label.text, x, weekY);
+    }
+    const calendarBottomY = frame.Yc + frame.calendarHeight;
+    const monthY = Math.min(
+      frame.height - 6,
+      calendarBottomY + (frame.height - calendarBottomY) / 2,
+    );
+    ctx.font = `600 11px ${FONT}`;
+    ctx.fillStyle = '#94a3b8';
+    for (const label of months) {
+      const x = frame.Xc + label.x;
+      if (x < frame.contentLeft || x > frame.width + 60) continue;
+      ctx.fillText(label.text, x, monthY);
     }
   } else {
     ctx.textAlign = 'center';
@@ -211,29 +243,6 @@ function drawCenter(ctx: CanvasRenderingContext2D, frame: ProjectionFrame): void
   ctx.restore();
 }
 
-function drawEventTitles(
-  ctx: CanvasRenderingContext2D,
-  frame: ProjectionFrame,
-  scene: GogScene,
-): void {
-  if (frame.k > 0.24) return;
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'bottom';
-  ctx.font = `500 10px ${FONT}`;
-  ctx.fillStyle = '#cbd5e1';
-  for (const mark of scene.intervals) {
-    const width = Math.abs(mark.x1 - mark.x0);
-    if (!mark.title || (width < 44 && !mark.selected)) continue;
-    const point = projectPoint(frame, (mark.x0 + mark.x1) / 2, mark.y1);
-    if (point.sx < -60 || point.sx > frame.width + 60) continue;
-    const maxWidth = Math.max(28, Math.min(width - 4, 220));
-    ctx.fillStyle = mark.selected ? '#f8fafc' : '#cbd5e1';
-    ctx.fillText(truncateText(ctx, mark.title, maxWidth), point.sx, point.sy - 4);
-  }
-  ctx.restore();
-}
-
 function drawCalendarDetails(
   ctx: CanvasRenderingContext2D,
   frame: ProjectionFrame,
@@ -247,8 +256,8 @@ function drawCalendarDetails(
   if (frame.contentLeft > 10) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `600 10px ${FONT}`;
-    ctx.fillStyle = '#64748b';
+    ctx.font = `600 11px ${FONT}`;
+    ctx.fillStyle = '#94a3b8';
     for (let row = 0; row < 7; row += 1) {
       const y = frame.Yc + header + (row + 0.5) * cell;
       if (y < 0 || y > frame.height) continue;
@@ -257,7 +266,7 @@ function drawCalendarDetails(
     ctx.strokeStyle = 'rgba(51, 65, 85, 0.55)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(frame.contentLeft + 0.5, frame.Yc);
+    ctx.moveTo(frame.contentLeft + 0.5, frame.Yc - frame.plotHeight);
     ctx.lineTo(frame.contentLeft + 0.5, frame.Yc + frame.calendarHeight);
     ctx.stroke();
   }
@@ -265,13 +274,15 @@ function drawCalendarDetails(
   if (cell >= 14) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `500 10px ${FONT}`;
+    ctx.font = `500 ${cell >= 30 ? 12 : 10}px ${FONT}`;
     for (const day of scene.days) {
       const number = Number(day.dayKey.slice(8));
       if (!Number.isFinite(number)) continue;
-      const point = projectPoint(frame, (day.x0 + day.x1) / 2, (day.y0 + day.y1) / 2);
+      const middleY = (day.y0 + day.y1) / 2;
+      const left = projectPoint(frame, day.x0, middleY);
+      const point = projectPoint(frame, (day.x0 + day.x1) / 2, middleY);
       if (
-        point.sx < 0 ||
+        left.sx < frame.contentLeft - 0.5 ||
         point.sx > frame.width ||
         point.sy < 0 ||
         point.sy > frame.height
@@ -292,10 +303,19 @@ function drawWheel(
   scene: GogScene,
 ): void {
   drawBackground(ctx, frame);
-  drawGuides(ctx, frame);
+  ctx.save();
+  if (frame.contentLeft > 1) {
+    // The weekday/y-axis gutter stays clean: partial weeks and grid lines fade
+    // out behind it instead of colliding with the labels.
+    ctx.beginPath();
+    ctx.rect(frame.contentLeft, 0, frame.width - frame.contentLeft, frame.height);
+    ctx.clip();
+  }
+  drawGuides(ctx, frame, scene.valueMax);
   drawMarks(ctx, scene, frame);
+  ctx.restore();
+  drawValueLabels(ctx, frame, scene.valueMax);
   drawCalendarDetails(ctx, frame, scene);
-  drawEventTitles(ctx, frame, scene);
   drawLabels(ctx, frame, scene);
   drawCenter(ctx, frame);
 }
@@ -320,10 +340,10 @@ export function BendingWheelCanvas() {
   const wheelFrameRef = useRef<number | null>(null);
 
   const windowEventCount = useStore((state) => state.windowEvents.length);
-  const timelineEvents = useStore((state) => state.timelineEvents);
+  const timelineEventCount = useStore((state) => state.timelineEvents.length);
+  const sceneEvents = useStore((state) => state.sceneEvents);
   const categories = useStore((state) => state.categories);
   const windowRange = useStore((state) => state.window);
-  const metricKey = useStore((state) => state.metricKey);
   const maxMetricValue = useStore((state) => state.maxMetricValue);
   const selectedEventId = useStore((state) => state.selectedEventId);
   const centerMs = useStore((state) => state.centerMs);
@@ -377,13 +397,13 @@ export function BendingWheelCanvas() {
     () =>
       buildWheelScene({
         frame,
-        events: timelineEvents,
+        events: sceneEvents,
         window: windowRange,
         maxMetricValue,
         selectedEventId,
         nowMs,
       }),
-    [frame, timelineEvents, windowRange, maxMetricValue, selectedEventId, nowMs],
+    [frame, sceneEvents, windowRange, maxMetricValue, selectedEventId, nowMs],
   );
 
   useLayoutEffect(() => {
@@ -436,6 +456,7 @@ export function BendingWheelCanvas() {
       const nextPixelsPerDay = clampPixelsPerDay(
         state.pixelsPerDay * factor,
         frame.wheelPixelsPerDay,
+        maxFlatPixelsPerDay(frame.height),
       );
       if (Math.abs(nextPixelsPerDay - state.pixelsPerDay) < 1e-9) return;
       // Zoom about the pointer's horizontal position. Using the linear time
@@ -583,6 +604,7 @@ export function BendingWheelCanvas() {
         const nextPixelsPerDay = clampPixelsPerDay(
           start.pixelsPerDay * scale,
           start.frame.wheelPixelsPerDay,
+          maxFlatPixelsPerDay(start.frame.height),
         );
         if (Math.abs(nextPixelsPerDay - start.pixelsPerDay) < 1e-9) return;
         const offset = start.origin.x - start.frame.Xc;
@@ -650,43 +672,36 @@ export function BendingWheelCanvas() {
         data-bend={bend.toFixed(3)}
         data-days={Math.round(visibleDays)}
         data-center={new Date(centerMs).toISOString()}
-        data-event-count={timelineEvents.length}
+        data-event-count={timelineEventCount}
         data-calendar-days={scene.days.length}
+        data-content-left={frame.contentLeft.toFixed(1)}
+        data-baseline={frame.Yc.toFixed(1)}
+        data-cell={frame.calendarCell.toFixed(2)}
+        data-week-width={frame.weekWidth.toFixed(2)}
+        data-plot-height={frame.plotHeight.toFixed(1)}
         aria-label="Böjbart årshjul med veckokalender. Dra för att panorera, skrolla eller nyp för att zooma, klicka för att välja en dag eller händelse."
         onKeyDown={handleKeyDown}
         {...bind()}
       />
-      <div className="pointer-events-none absolute left-4 top-4 z-10 hidden max-w-[min(23rem,calc(100%-2rem))] select-none sm:block">
-        <div className="rounded-2xl border border-white/[0.06] bg-[#0a1120]/70 px-3.5 py-2.5 shadow-xl backdrop-blur-md">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[10px] font-medium uppercase tracking-[0.22em] text-slate-500">
-              Kategorier
+      <div className="pointer-events-none absolute left-4 top-2 z-10 hidden max-w-[calc(100%-2rem)] select-none sm:block">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+          <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">
+            Veckoserier
+          </span>
+          {categories.length === 0 && <span className="text-slate-500">Inga kategorier än</span>}
+          {categories.map((category) => (
+            <span
+              key={category.name}
+              className="inline-flex items-center gap-1.5 text-slate-400"
+            >
+              <span
+                className="h-2 w-2 rounded-sm"
+                style={{ backgroundColor: category.color }}
+              />
+              <span className="max-w-[8rem] truncate">{category.name}</span>
             </span>
-            <span className="text-[10px] tabular-nums text-slate-500">
-              {Math.round(bend * 100)} % hjul
-            </span>
-          </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
-            {categories.length === 0 && <span>Inga kategorier än</span>}
-            {categories.map((category) => (
-              <span key={category.name} className="inline-flex items-center gap-1.5">
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: category.color }}
-                />
-                <span className="max-w-[9rem] truncate">{category.name}</span>
-                <span className="tabular-nums text-slate-500">{category.count}</span>
-              </span>
-            ))}
-          </div>
-          <div className="mt-1 text-[10px] tabular-nums text-slate-600">
-            {Math.round(visibleDays)} dagar i fönstret · {metricKey === 'count' ? 'antal' : metricKey}
-          </div>
+          ))}
         </div>
-      </div>
-      <div className="pointer-events-none absolute bottom-4 left-4 z-10 hidden items-center gap-2 text-[10px] text-slate-600 lg:flex">
-        <span className="h-1.5 w-1.5 rounded-full bg-cyan-400/70" />
-        <span>Dra för att panorera · skrolla/nyp för att zooma · klicka på en dag eller händelse</span>
       </div>
       <span className="sr-only" aria-live="polite">
         {windowEventCount} händelser i vyn. Veckokalender med {scene.days.length} dagar. Böjning{' '}
