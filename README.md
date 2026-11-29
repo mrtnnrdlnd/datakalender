@@ -174,7 +174,7 @@ src/
 
 - OPFS kräver säker kontext (HTTPS eller localhost) och en modern webbläsare.
 - GitHub Contents API är avsett för filer under ~1 MB per request; månadsfiler håller sig normalt väl under det. Större filer läses via Git Blob API.
-- Vyn renderar max 5 000 händelser per laddat tidsintervall. Intervallet cachar ungefär ±400 dagar och laddas om när du panorera utanför det. Händelserna läses i sidor om 750 rader så att stora resultat inte knäcker DuckDB-Wasm.
+- Vyn renderar max 12 000 händelser per laddat tidsintervall. Intervallet cachar ungefär **±3 år** kring vyns centrum, medan det som visas är högst ett år – panorering inom bufferten laddar alltså inte om data. Vid kanten laddas en ny range först när gesten har landat. Händelserna läses i sidor om 750 rader så att stora resultat inte knäcker DuckDB-Wasm.
 - Årshjulet visar ett rullande år kring vyens centrumdatum. Årsgränsen ligger vid hjulets nederkant.
 - DuckDB-Wasm laddar ~34 MB Wasm första gången; därefter cacheas det av service workern.
 - Inga DuckDB-extensioner laddas alls – JSONL tolkas av Zod och infogas i typade tabeller, vilket håller appen offline-säker.

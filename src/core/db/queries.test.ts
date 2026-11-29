@@ -6,6 +6,7 @@ import {
   buildInsertEventRowsSql,
   buildInsertEventTagsSql,
   buildMetricRollupQuery,
+  MAX_EVENT_LIMIT,
   parseEventWindowRow,
   parseGapRow,
   parseMetricRollupRow,
@@ -46,7 +47,9 @@ describe('query builders', () => {
   });
 
   it('clamps the scene limit and paginates with a stable order', () => {
-    expect(buildEventWindowQuery({ ...range, limit: 999_999 })).toContain('LIMIT 5000');
+    expect(buildEventWindowQuery({ ...range, limit: 999_999 })).toContain(
+      `LIMIT ${MAX_EVENT_LIMIT}`,
+    );
     expect(buildEventWindowQuery({ ...range, limit: 0 })).toContain('LIMIT 1');
     const page = buildEventWindowQuery({ ...range, limit: 50, offset: 100 });
     expect(page).toContain('ORDER BY "start" ASC, id ASC');

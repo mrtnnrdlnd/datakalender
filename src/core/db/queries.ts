@@ -82,6 +82,9 @@ export interface EventWindowQueryOptions extends TimeRange {
   offset?: number;
 }
 
+/** Upper bound for one calendar cache load. */
+export const MAX_EVENT_LIMIT = 12_000;
+
 export interface EventWindowRow {
   id: string;
   title: string;
@@ -99,7 +102,7 @@ export interface EventWindowRow {
 }
 
 export function buildEventWindowQuery(options: EventWindowQueryOptions): string {
-  const limit = Math.max(1, Math.min(Math.trunc(options.limit ?? 2000), 5000));
+  const limit = Math.max(1, Math.min(Math.trunc(options.limit ?? 2000), MAX_EVENT_LIMIT));
   const offset = Math.max(0, Math.trunc(options.offset ?? 0));
   return `SELECT ${EVENT_SELECT}
 FROM events

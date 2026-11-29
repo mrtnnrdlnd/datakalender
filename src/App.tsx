@@ -24,7 +24,7 @@ import { BendingWheelCanvas } from './viz/BendingWheelCanvas';
 import { ChatDrawer } from './ui/ChatDrawer';
 import { EventInspector } from './ui/EventInspector';
 import { SettingsModal } from './ui/SettingsModal';
-import { useStore } from './state/store';
+import { EVENT_CACHE_LIMIT, useStore } from './state/store';
 import { dateInputValue, formatRangeLabel } from './core/time';
 import { MAX_PIXELS_PER_DAY, wheelGeometry } from './viz/gog/projection';
 
@@ -395,7 +395,8 @@ function WheelStats() {
         </div>
         {truncated && (
           <div className="mt-1.5 text-[10px] text-amber-300/90">
-            Visar de första 5 000 händelserna i fönstret.
+            Visar de första {EVENT_CACHE_LIMIT.toLocaleString('sv-SE')} händelserna i det laddade
+            intervallet.
           </div>
         )}
       </div>

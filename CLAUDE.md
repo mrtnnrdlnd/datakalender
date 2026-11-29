@@ -23,7 +23,7 @@ Detta är en helt backend-fri Progressive Web App (PWA) för en datakalender med
   - Läs OPFS-partitionerna i workern, validera raderna med Zod och bygg ett typat snapshot: `event_rows`, `event_metrics`, `event_tags`. Exponera sedan en samlad SQL-vy `events` där `metrics` är `MAP(VARCHAR, DOUBLE)` och `tags` är `VARCHAR[]`.
   - **Inga DuckDB-extensions i runtime.** `read_json_auto`/ICU laddas ned från nätet och kraschar i en trådad COI-worker, vilket bryter offline-läget. Använd enbart core-funktioner (`map_from_entries`, `map_extract_value`, `list_contains`, `strftime`, `date_trunc`) och `TIMESTAMP` i UTC utan `TIMESTAMPTZ`/`AT TIME ZONE`.
   - Registrera inte OPFS-filhandtag med `BROWSER_FSACCESS`: ett persistent sync access-handtag låser filerna mot skrivningar. OPFS är fortfarande enda sanningskällan; workern läser om och bygger om snapshotet vid varje refresh.
-- **Datacache:** Store laddar ett intervall på ungefär ±400 dagar kring vyns centrum (max 5 000 händelser). När vyn rör sig utanför intervallet laddas en ny range. Visa inte mer än ett år i taget i årshjulet.
+- **Datacache:** Store laddar ett intervall på ungefär **±1095 dagar (tre år)** kring vyns centrum (max 12 000 händelser). Bufferten är alltså flera år större än det som visas (högst ett år), så normal panorering laddar inte om data. När vyn ändå rör sig utanför intervallet laddas en ny range; en pågående laddning får slutföras och nästa range laddas först för den slutliga vyn, inte en gång per frame. Visa inte mer än ett år i taget i årshjulet.
 
 ## 4. GitHub REST API-synk (`src/core/sync/github.sync.ts`)
 - Använd `@octokit/rest` mot `/repos/{owner}/{repo}/contents/{path}`.

@@ -7,6 +7,7 @@ import {
 import { getDuckDbClient } from '../core/db/duckdb.client';
 import {
   buildEventWindowQuery,
+  MAX_EVENT_LIMIT,
   metricValue,
   parseEventWindowRow,
   rowToCalendarEvent,
@@ -46,10 +47,13 @@ import { createLanguageModel } from '../agent/providers';
 import { createAgentTools } from '../agent/tools';
 import { friendlyAgentError, runAgent } from '../agent/agent';
 
-const DATA_LIMIT = 5000;
+const DATA_LIMIT = MAX_EVENT_LIMIT;
 const CHAT_HISTORY_LIMIT = 12;
 const DEFAULT_VIEWPORT: Viewport = { width: 1280, height: 800 };
-const DATA_RANGE_DAYS = 400;
+/** Cache three years on each side; the visible window is at most one year. */
+const DATA_RANGE_DAYS = 1095;
+
+export const EVENT_CACHE_LIMIT = DATA_LIMIT;
 
 export type ZoomPreset = 'year' | 'quarter' | 'month' | 'week';
 
@@ -451,7 +455,7 @@ export const useStore = create<CalendarStore>((set, get) => {
       toMs <= Date.parse(state.calendarRange.to);
     if (covered) {
       get().deriveTimeline();
-    } else {
+    } else if (!state.refreshing && !state.calendarLoading) {
       void get().loadCalendarData(dataRangeAround(view.centerMs));
     }
   };
@@ -543,6 +547,7 @@ export const useStore = create<CalendarStore>((set, get) => {
       if (!db.getState().ready) return;
       const generation = ++calendarGeneration;
       set({ refreshing: true, calendarLoading: true });
+      let succeeded = false;
       try {
         const events = await fetchEventsForRange(range, DATA_LIMIT);
         if (generation !== calendarGeneration) return;
@@ -552,6 +557,7 @@ export const useStore = create<CalendarStore>((set, get) => {
           calendarTruncated: events.length >= DATA_LIMIT,
         });
         get().deriveTimeline();
+        succeeded = true;
       } catch (error) {
         if (generation === calendarGeneration) {
           get().addToast(
@@ -562,6 +568,19 @@ export const useStore = create<CalendarStore>((set, get) => {
       } finally {
         if (generation === calendarGeneration) {
           set({ refreshing: false, calendarLoading: false });
+          // If the user panned past the cache while we were fetching, load one
+          // more range around the final view instead of one request per frame.
+          if (succeeded) {
+            const current = get();
+            const from = Date.parse(current.window.from);
+            const to = Date.parse(current.window.to);
+            const covered =
+              from >= Date.parse(current.calendarRange.from) &&
+              to <= Date.parse(current.calendarRange.to);
+            if (!covered) {
+              void current.loadCalendarData(dataRangeAround(current.centerMs));
+            }
+          }
         }
       }
     },
