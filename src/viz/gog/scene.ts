@@ -56,15 +56,28 @@ interface DayStats {
   categories: Map<string, number>;
 }
 
-function monthStarts(fromMs: number, toMs: number): number[] {
+interface MonthSegment {
+  start: number;
+  /** Midpoint of the part of the month that is inside the scene. */
+  labelAt: number;
+}
+
+/** Every month that intersects the scene, including partial months at the edges. */
+function monthSegments(fromMs: number, toMs: number): MonthSegment[] {
   const first = new Date(fromMs);
   const cursor = new Date(first.getFullYear(), first.getMonth(), 1);
-  const starts: number[] = [];
+  const segments: MonthSegment[] = [];
   for (let guard = 0; guard < 96 && cursor.getTime() <= toMs; guard += 1) {
-    if (cursor.getTime() >= fromMs) starts.push(cursor.getTime());
+    const start = cursor.getTime();
+    const next = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1).getTime();
+    const visibleStart = Math.max(start, fromMs);
+    const visibleEnd = Math.min(next, toMs);
+    if (visibleEnd > visibleStart) {
+      segments.push({ start, labelAt: (visibleStart + visibleEnd) / 2 });
+    }
     cursor.setMonth(cursor.getMonth() + 1);
   }
-  return starts;
+  return segments;
 }
 
 /** Fixed Monday anchor so periods stay in place while panning and 7 keeps ISO weeks. */
@@ -402,51 +415,53 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     }
   }
 
-  const months = monthStarts(sceneFromMs, sceneToMs);
+  const months = monthSegments(sceneFromMs, sceneToMs);
   // Month ticks reach a little toward the hub; January reaches deeper so the
   // start/end of each year is visible in the middle of the wheel. The inward
   // length grows smoothly with the bend instead of jumping at the flat edge.
   const bendProgress = Math.min(1, Math.max(0, frame.k / 0.25));
   const monthTick = 8 + 12 * bendProgress;
   const yearTick = 12 + 42 * bendProgress;
-  for (let index = 0; index < months.length; index += 1) {
-    const start = months[index];
-    if (start === undefined) continue;
-    const next = months[index + 1] ?? sceneToMs;
+  for (const month of months) {
+    const { start, labelAt } = month;
     const date = new Date(start);
     const x = timeToX(frame, start);
-    ruleMarks.push({
-      kind: 'rule',
-      x,
-      y0: calendarBottom - monthTick,
-      y1: frame.plotHeight,
-      stroke: '#475569',
-      width: 1.1,
-      dash: [],
-      opacity: 0.8,
-    });
-    if (date.getMonth() === 0) {
+    if (start >= sceneFromMs && start <= sceneToMs) {
       ruleMarks.push({
         kind: 'rule',
         x,
-        y0: calendarBottom - yearTick,
+        y0: calendarBottom - monthTick,
         y1: frame.plotHeight,
-        stroke: '#94a3b8',
-        width: 1.5,
+        stroke: '#475569',
+        width: 1.1,
         dash: [],
-        opacity: 0.9,
+        opacity: 0.8,
       });
+      if (date.getMonth() === 0) {
+        ruleMarks.push({
+          kind: 'rule',
+          x,
+          y0: calendarBottom - yearTick,
+          y1: frame.plotHeight,
+          stroke: '#94a3b8',
+          width: 1.5,
+          dash: [],
+          opacity: 0.9,
+        });
+      }
     }
     labels.push({
       kind: 'month',
       text: monthShort(date),
-      x: timeToX(frame, (start + next) / 2),
+      x: timeToX(frame, labelAt),
     });
   }
 
   // One year label per calendar year in the visible window. They are drawn
   // inside the month labels and follow the bend, so a rolling year shows both
-  // of its years around the hub instead of a single horizontal year.
+  // of its years around the hub instead of a single horizontal year. Partial
+  // years at the seam keep their label: the seam clips it to its own side, so
+  // the year slides in behind the seam instead of being culled.
   const firstYear = new Date(fromMs).getFullYear();
   const lastYear = new Date(toMs).getFullYear();
   for (let year = firstYear; year <= lastYear; year += 1) {

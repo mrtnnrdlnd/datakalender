@@ -307,6 +307,20 @@ function drawRotatedLabel(
     return;
   }
   ctx.save();
+  // Near the closed wheel's seam, keep a label on its own side: the old
+  // month/year is cut off at the seam (and covered by it) instead of bleeding
+  // onto the newer side, and the new label cannot cross back over.
+  if (frame.k > 0.985) {
+    const angle = tangentAngleAtPoint(frame, point.sx, point.sy);
+    const seamDistance = Math.PI - Math.abs(angle);
+    if (seamDistance < 0.35) {
+      const seamX = frame.Xc + 4;
+      ctx.beginPath();
+      if (angle < 0) ctx.rect(0, 0, seamX, frame.height);
+      else ctx.rect(seamX, 0, frame.width - seamX, frame.height);
+      ctx.clip();
+    }
+  }
   ctx.translate(point.sx, point.sy);
   // Always follow the tangent. No upside-down flipping while the wheel turns.
   ctx.rotate(tangentAngle(frame, x));
@@ -498,7 +512,10 @@ function drawYearSeam(
   if (frame.k < 0.985) return;
   const alpha = smoothstep((frame.k - 0.985) / 0.015);
   if (alpha <= 0.01) return;
-  const inner = Math.max(frame.R - frame.calendarHeight, 0);
+  const inner = Math.max(
+    frame.R - frame.calendarHeight - 48,
+    0,
+  );
   const outer = frame.R + frame.plotHeight;
   const x = frame.Xc;
   const top = frame.cy + inner;
@@ -551,9 +568,11 @@ function drawWheel(
   ctx.restore();
   drawValueLabels(ctx, frame, scene.valueMax);
   drawCalendarDetails(ctx, frame, scene, dpr);
-  drawYearSeam(ctx, frame);
   drawLabels(ctx, frame, scene);
   drawYearLabels(ctx, frame, scene);
+  // The seam sits on top of every label: the old month/year slides in behind
+  // its edge and a different label appears on the newer side.
+  drawYearSeam(ctx, frame);
 }
 
 export function BendingWheelCanvas() {

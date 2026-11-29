@@ -33,10 +33,10 @@ const CALENDAR_GUTTER = 26;
 const MIN_CELL = 6;
 const MIN_PLOT_RATIO = 0.12;
 const MIN_PLOT_PIXELS = 90;
-const WHEEL_OUTER_RATIO = 0.4;
+const WHEEL_OUTER_RATIO = 0.48;
 const WHEEL_GRAPH_RING_RATIO = 0.27;
 const WHEEL_CALENDAR_RING_RATIO = 0.31;
-const WHEEL_CENTER_RATIO = 0.52;
+const WHEEL_CENTER_RATIO = 0.5;
 
 export function smoothstep(value: number): number {
   const t = Math.min(1, Math.max(0, value));

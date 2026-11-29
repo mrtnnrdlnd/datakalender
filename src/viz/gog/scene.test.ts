@@ -64,6 +64,44 @@ describe('wheel scene builder', () => {
     expect(() => GogSceneSchema.parse(scene)).not.toThrow();
   });
 
+  it('labels the partial months on both sides of the window seam', () => {
+    const center = Date.UTC(2026, 6, 2, 12);
+    const frame = computeProjection({
+      ...SIZE,
+      centerMs: center,
+      pixelsPerDay: wheelGeometry(SIZE.width, SIZE.height).wheelPixelsPerDay,
+    });
+    const days = windowDaysFor(frame);
+    const from = center - (days * DAY_MS) / 2;
+    const to = center + (days * DAY_MS) / 2;
+    const scene = buildWheelScene({
+      frame,
+      events: [],
+      window: {
+        from: new Date(from).toISOString(),
+        to: new Date(to).toISOString(),
+      },
+      maxMetricValue: 1,
+      selectedEventId: null,
+      nowMs: center,
+    });
+    const months = scene.labels.filter((label) => label.kind === 'month');
+    const left = months
+      .filter((label) => label.x < 0)
+      .sort((a, b) => a.x - b.x);
+    const right = months
+      .filter((label) => label.x >= 0)
+      .sort((a, b) => a.x - b.x);
+    expect(left[0]?.text).toBe('DEC');
+    expect(right[right.length - 1]?.text).toBe('JAN');
+    expect(left[0]?.x ?? 0).toBeLessThan(
+      -frame.W_year / 2 + 4 * frame.pixelsPerDay,
+    );
+    expect(right[right.length - 1]?.x ?? 0).toBeGreaterThan(
+      frame.W_year / 2 - 4 * frame.pixelsPerDay,
+    );
+  });
+
   it('keeps one shared plot area with overlaid category series', () => {
     const { frame, window } = flatFrame();
     const scene = buildWheelScene({
