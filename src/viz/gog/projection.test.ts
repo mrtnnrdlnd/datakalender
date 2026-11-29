@@ -11,6 +11,7 @@ import {
   maxFlatPixelsPerDay,
   pixelsPerDayForDays,
   projectPoint,
+  shortestAngleDelta,
   tangentAngle,
   tangentAngleAtPoint,
   panScaleAtPoint,
@@ -277,6 +278,14 @@ describe('bending projection', () => {
     expect(panScaleAtPoint(wheel, graph.sx, graph.sy)).toBeLessThan(1);
     expect(panScaleAtPoint(wheel, calendar.sx, calendar.sy)).toBeGreaterThan(1);
     expect(panScaleAtPoint(wheel, wheel.Xc, wheel.cy)).toBe(2);
+  });
+
+  it('takes the shortest rotation across the ±π seam', () => {
+    expect(shortestAngleDelta(0.1, 0.2)).toBeCloseTo(0.1, 6);
+    expect(shortestAngleDelta(3, -3)).toBeCloseTo(TAU - 6, 6);
+    expect(shortestAngleDelta(-3, 3)).toBeCloseTo(6 - TAU, 6);
+    expect(shortestAngleDelta(0, TAU + 0.4)).toBeCloseTo(0.4, 6);
+    expect(Math.abs(shortestAngleDelta(0, Math.PI))).toBeCloseTo(Math.PI, 6);
   });
 
   it('grows the window towards one year but never beyond it', () => {

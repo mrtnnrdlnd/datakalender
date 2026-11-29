@@ -385,6 +385,18 @@ export function tangentAngleAtPoint(
 }
 
 /**
+ * Shortest signed rotation from `from` to `to`, in radians in (-π, π]. Used
+ * when a drag follows the angle around the closed wheel so it can spin past
+ * the top without a jump.
+ */
+export function shortestAngleDelta(from: number, to: number): number {
+  let delta = (to - from) % TAU;
+  if (delta > Math.PI) delta -= TAU;
+  if (delta <= -Math.PI) delta += TAU;
+  return delta;
+}
+
+/**
  * Converts one screen pixel along the arc into baseline pixels: `1` at the
  * baseline, below `1` out on the graph ring, above `1` on the calendar ring.
  * Clamped so a drag that starts in the empty hub cannot fly away.

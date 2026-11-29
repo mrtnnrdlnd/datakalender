@@ -11,6 +11,7 @@ import {
   maxFlatPixelsPerDay,
   panScaleAtPoint,
   projectPoint,
+  shortestAngleDelta,
   smoothstep,
   TAU,
   tangentAngle,
@@ -41,13 +42,20 @@ interface Coordinate {
 interface DragStart {
   frame: ProjectionFrame;
   start: Coordinate;
-  /** Screen rotation of the time axis where the drag began. */
+  /** Screen rotation of the time axis where the drag began (linear mode). */
   angle: number;
   /** Converts one screen pixel along the arc to baseline pixels there. */
   panScale: number;
+  /** Follow the angle around the wheel centre, so circular drags spin it. */
+  angular: boolean;
+  /** Radius from the wheel centre where the drag began. */
+  radius: number;
+  /** Below this radius the angle is unstable (the wheel's empty hub). */
+  minRadius: number;
+  lastAngle: number;
   last: Coordinate;
   lastTime: number;
-  /** Smoothed tangential velocity in px/ms. */
+  /** Smoothed tangential velocity in px/ms at `radius`. */
   velocity: number;
   moved: boolean;
 }
@@ -700,11 +708,24 @@ export function BendingWheelCanvas() {
             return;
           }
           periodDragRef.current = null;
+          const radius = Math.hypot(point.x - frame.Xc, point.y - frame.cy);
+          const bent = frame.k > 1e-4;
+          // In the bent view the finger should spin the ring by following its
+          // angle around the wheel centre; a fixed start tangent would turn the
+          // motion backwards once the finger has travelled a quarter turn.
+          // The empty hub has no stable angle, so keep linear panning there.
+          const minRadius = bent
+            ? Math.max(16, frame.R - frame.calendarHeight - 2)
+            : 0;
           dragRef.current = {
             frame,
             start: point,
             angle: tangentAngleAtPoint(frame, point.x, point.y),
             panScale: panScaleAtPoint(frame, point.x, point.y),
+            angular: bent && radius >= minRadius,
+            radius: Math.max(radius, 1),
+            minRadius,
+            lastAngle: tangentAngleAtPoint(frame, point.x, point.y),
             last: point,
             lastTime: state.timeStamp || performance.now(),
             velocity: 0,
@@ -728,17 +749,42 @@ export function BendingWheelCanvas() {
         if (!start) return;
         const dx = point.x - start.start.x;
         const dy = point.y - start.start.y;
-        // Follow the bent time axis: project the finger movement onto its
-        // tangent instead of always panning horizontally.
-        const along = dx * Math.cos(start.angle) + dy * Math.sin(start.angle);
         if (Math.hypot(dx, dy) > 4) {
           movedRef.current = true;
           start.moved = true;
         }
         const stepMs = (state.timeStamp || performance.now()) - start.lastTime;
-        const stepAlong =
-          (point.x - start.last.x) * Math.cos(start.angle) +
-          (point.y - start.last.y) * Math.sin(start.angle);
+        let stepDays = 0;
+        let stepAlong = 0;
+        if (start.angular) {
+          const radiusNow = Math.hypot(
+            point.x - start.frame.Xc,
+            point.y - start.frame.cy,
+          );
+          const nextAngle = Math.atan2(
+            point.x - start.frame.Xc,
+            start.frame.cy - point.y,
+          );
+          if (radiusNow >= start.minRadius) {
+            const deltaAngle = shortestAngleDelta(start.lastAngle, nextAngle);
+            // dθ/dx = kappa, so Δθ maps to Δx = Δθ / kappa = Δθ · R pixels.
+            stepDays =
+              (deltaAngle * start.frame.R) /
+              Math.max(start.frame.pixelsPerDay, 1e-6);
+            stepAlong = deltaAngle * start.radius;
+          }
+          // Track the angle even while crossing the hub, so leaving it does
+          // not produce a jump.
+          start.lastAngle = nextAngle;
+        } else {
+          // Flat timeline or empty hub: project onto the tangent at the grab.
+          stepAlong =
+            (point.x - start.last.x) * Math.cos(start.angle) +
+            (point.y - start.last.y) * Math.sin(start.angle);
+          stepDays =
+            (stepAlong / Math.max(start.frame.pixelsPerDay, 1e-6)) *
+            start.panScale;
+        }
         if (
           stepMs > 0 &&
           Math.hypot(point.x - start.last.x, point.y - start.last.y) > 0.5
@@ -748,10 +794,14 @@ export function BendingWheelCanvas() {
         }
         start.last = point;
         start.lastTime = state.timeStamp || performance.now();
-        const nextCenterMs =
-          start.frame.centerMs -
-          (along / start.frame.pixelsPerDay) * start.panScale * DAY_MS;
-        scheduleView({ centerMs: nextCenterMs });
+        if (stepDays !== 0) {
+          // Incremental from the pending frame, so fast events never lose motion
+          // and a full turn accumulates instead of turning back.
+          const pending = pendingViewRef.current;
+          const stateNow = useStore.getState();
+          const baseCenterMs = pending?.centerMs ?? stateNow.centerMs;
+          scheduleView({ centerMs: baseCenterMs - stepDays * DAY_MS });
+        }
         if (state.last) {
           if (start.moved) startMomentum(start.velocity, start.panScale);
           dragRef.current = null;
