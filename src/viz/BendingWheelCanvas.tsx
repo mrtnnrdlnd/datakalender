@@ -216,7 +216,7 @@ function drawLabels(
 
   // Months sit just inside the calendar band (below it in flat mode) and are
   // rotated along the ring so they follow the curvature in every bend.
-  ctx.font = `600 11px ${FONT}`;
+  ctx.font = `600 9px ${FONT}`;
   ctx.fillStyle = '#94a3b8';
   const monthY = -(frame.calendarHeight + 14);
   for (const label of months) {
@@ -235,13 +235,7 @@ function drawCenter(ctx: CanvasRenderingContext2D, frame: ProjectionFrame): void
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#e2e8f0';
   ctx.font = `700 34px ${FONT}`;
-  ctx.fillText(String(new Date(frame.centerMs).getFullYear()), frame.Xc, frame.cy - 12);
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = `500 12px ${FONT}`;
-  const date = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'short' }).format(
-    new Date(frame.centerMs),
-  );
-  ctx.fillText(date, frame.Xc, frame.cy + 18);
+  ctx.fillText(String(new Date(frame.centerMs).getFullYear()), frame.Xc, frame.cy);
   ctx.restore();
 }
 
@@ -250,12 +244,11 @@ function drawCalendarDetails(
   frame: ProjectionFrame,
   scene: GogScene,
 ): void {
-  if (frame.k > 0.12) return;
   const header = Math.max(frame.calendarHeader, 0);
   const cell = Math.max(frame.calendarCell, 1);
 
   ctx.save();
-  if (frame.contentLeft > 10) {
+  if (frame.contentLeft >= 18) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `600 11px ${FONT}`;
@@ -273,27 +266,39 @@ function drawCalendarDetails(
     ctx.stroke();
   }
 
-  if (cell >= 14) {
+  // Keep day numbers readable as long as the cells have room, also while the
+  // calendar is bending. They rotate with the local tangent so the numbers stay
+  // inside their rounded cubes.
+  if (cell >= 15 && frame.k < 0.9) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `500 ${cell >= 30 ? 12 : 10}px ${FONT}`;
+    const fontSize = cell >= 34 ? 12 : cell >= 26 ? 11 : cell >= 19 ? 10 : 9;
+    ctx.font = `500 ${fontSize}px ${FONT}`;
     for (const day of scene.days) {
       const number = Number(day.dayKey.slice(8));
       if (!Number.isFinite(number)) continue;
       const middleY = (day.y0 + day.y1) / 2;
+      const xMid = (day.x0 + day.x1) / 2;
       const left = projectPoint(frame, day.x0, middleY);
-      const point = projectPoint(frame, (day.x0 + day.x1) / 2, middleY);
+      const point = projectPoint(frame, xMid, middleY);
       if (
         left.sx < frame.contentLeft - 0.5 ||
+        point.sx < 0 ||
         point.sx > frame.width ||
         point.sy < 0 ||
         point.sy > frame.height
       ) {
         continue;
       }
+      const theta = tangentAngle(frame, xMid);
+      const upsideDown = Math.cos(theta) < 0;
+      ctx.save();
+      ctx.translate(point.sx, point.sy);
+      ctx.rotate(theta + (upsideDown ? Math.PI : 0));
       ctx.fillStyle =
         day.isToday || day.selected ? '#0f172a' : day.count > 0 ? '#dbe5f1' : '#526078';
-      ctx.fillText(String(number), point.sx, point.sy);
+      ctx.fillText(String(number), 0, 0);
+      ctx.restore();
     }
   }
   ctx.restore();
