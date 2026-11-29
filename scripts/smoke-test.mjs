@@ -107,6 +107,9 @@ try {
   await page.waitForTimeout(350);
   const statsAfterSeed = await page.locator('main').innerText();
   const canvasCount = await page.locator('canvas').count();
+  const desktopWeeks = await page.evaluate(() =>
+    Number(document.querySelector('main')?.getAttribute('data-visible-weeks') ?? 0),
+  );
   await page.screenshot({ path: resolve(outDir, 'smoke-after.png') });
 
   let viewPresetWorked = true;
@@ -298,6 +301,7 @@ try {
         canvasRect.width >= mainRect.width - 2 &&
         canvasRect.height >= mainRect.height - 2,
       mainHeight: Math.round(mainRect.height),
+      weeks: Number(main.getAttribute('data-visible-weeks') ?? 0),
     };
   });
   await mobilePage.getByRole('button', { name: 'Nästa vecka' }).waitFor({ timeout: 10_000 });
@@ -317,6 +321,7 @@ try {
         swControlled,
         selected,
         canvasFillsMain,
+        desktopWeeks,
         viewPresetWorked,
         weekButtonWorked,
         calendarDragWorked,
@@ -341,6 +346,9 @@ try {
   if (!isolated) throw new Error('Sidan är inte cross-origin isolerad (COOP/COEP saknas).');
   if (canvasCount !== 1) throw new Error(`Förväntade 1 canvas, hittade ${canvasCount}.`);
   if (!canvasFillsMain) throw new Error('3D-canvasen fyller inte hela main-ytan.');
+  if (desktopWeeks < 12) {
+    throw new Error(`Förväntade minst 12 veckor på desktop, fick ${desktopWeeks}.`);
+  }
   if (!viewPresetWorked) throw new Error('Kameravyerna kunde inte väljas.');
   if (!weekButtonWorked) throw new Error('Veckopilarna flyttade inte kalenderfönstret.');
   if (!calendarDragWorked) throw new Error('Drag i 3D-kalendern flyttade inte veckofönstret.');
@@ -348,6 +356,9 @@ try {
   if (!mobileLayout) throw new Error('Mobil layout saknar canvas.');
   if (!mobileLayout.canvasFillsMain) {
     throw new Error('3D-canvasen fyller inte mobilens main-yta.');
+  }
+  if (mobileLayout.weeks < 4 || mobileLayout.weeks > 8) {
+    throw new Error(`Mobilen visar ${mobileLayout.weeks} veckor; förväntade 4–8.`);
   }
   if (!/focus:\s*[1-9]/.test(statsAfterMetric)) {
     throw new Error('Mätvärdet focus renderades inte i 3D-vyn.');

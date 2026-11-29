@@ -24,6 +24,8 @@ import {
 import type { CalendarEvent } from '../core/schema/event.schema';
 import { createDemoEvents } from '../core/demo';
 import {
+  MAX_VISIBLE_WEEKS,
+  MIN_VISIBLE_WEEKS,
   VISIBLE_WEEKS,
   addWeeks,
   calendarRangeAroundWeek,
@@ -140,6 +142,7 @@ interface CalendarStore {
   metricKey: string;
   categoryFilter: string | null;
   viewPreset: ViewPreset;
+  visibleWeeks: number;
 
   windowEvents: CalendarEvent[];
   sceneEvents: SceneEvent[];
@@ -171,8 +174,9 @@ interface CalendarStore {
   retryInitialize: () => Promise<void>;
   loadCalendarData: (range?: TimeWindow) => Promise<void>;
   deriveScene: () => void;
-  setWindowFrom: (fromIso: string) => void;
+  setWindowFrom: (fromIso: string, force?: boolean) => void;
   setWeekWindow: (weekStartIso: string) => void;
+  setVisibleWeeks: (weeks: number) => void;
   goToToday: () => void;
   jumpToDate: (value: string) => void;
   refreshCatalogAndScene: () => Promise<void>;
@@ -360,6 +364,7 @@ export const useStore = create<CalendarStore>((set, get) => {
     metricKey: 'count',
     categoryFilter: null,
     viewPreset: 'iso',
+    visibleWeeks: VISIBLE_WEEKS,
 
     windowEvents: [],
     sceneEvents: [],
@@ -465,12 +470,12 @@ export const useStore = create<CalendarStore>((set, get) => {
       });
     },
 
-    setWindowFrom(fromIso) {
+    setWindowFrom(fromIso, force = false) {
       const from = new Date(fromIso);
       if (Number.isNaN(from.getTime())) return;
-      const to = addWeeks(from, VISIBLE_WEEKS);
       const state = get();
-      if (from.toISOString() === state.window.from) return;
+      if (!force && from.toISOString() === state.window.from) return;
+      const to = addWeeks(from, get().visibleWeeks);
       set({
         window: { from: from.toISOString(), to: to.toISOString() },
         selectedEventId: null,
@@ -481,7 +486,9 @@ export const useStore = create<CalendarStore>((set, get) => {
       if (covered) {
         get().deriveScene();
       } else {
-        void get().loadCalendarData(calendarRangeAroundWeek(startOfWeek(from)));
+        void get().loadCalendarData(
+          calendarRangeAroundWeek(startOfWeek(from), get().visibleWeeks),
+        );
       }
     },
 
@@ -491,10 +498,25 @@ export const useStore = create<CalendarStore>((set, get) => {
       get().setWindowFrom(start.toISOString());
     },
 
+    setVisibleWeeks(weeks) {
+      const nextWeeks = Math.min(
+        MAX_VISIBLE_WEEKS,
+        Math.max(MIN_VISIBLE_WEEKS, Math.round(weeks)),
+      );
+      const state = get();
+      if (nextWeeks === state.visibleWeeks) return;
+      set({ visibleWeeks: nextWeeks });
+      const center = new Date(
+        (Date.parse(state.window.from) + Date.parse(state.window.to)) / 2,
+      );
+      const nextFrom = addWeeks(startOfWeek(center), -Math.floor(nextWeeks / 2));
+      get().setWindowFrom(nextFrom.toISOString(), true);
+    },
+
     goToToday() {
       const start = addWeeks(
         startOfWeek(new Date()),
-        -Math.floor((VISIBLE_WEEKS - 1) / 2),
+        -Math.floor((get().visibleWeeks - 1) / 2),
       );
       get().setWeekWindow(start.toISOString());
     },
@@ -572,7 +594,7 @@ export const useStore = create<CalendarStore>((set, get) => {
           return { error: 'Ogiltigt datum för kalenderfönstret.' };
         }
         get().setWeekWindow(
-          addWeeks(startOfWeek(date), -Math.floor((VISIBLE_WEEKS - 1) / 2)).toISOString(),
+          addWeeks(startOfWeek(date), -Math.floor((get().visibleWeeks - 1) / 2)).toISOString(),
         );
       }
 

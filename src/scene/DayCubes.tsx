@@ -15,17 +15,13 @@ import { DAY_MS, addDays } from '../core/time';
 import { colorForCategory } from '../core/palette';
 import type { CalendarEvent } from '../core/schema/event.schema';
 import {
-  DAY_CUBE_PITCH,
-  DAY_CUBE_SIZE,
   DAY_GRID_DAYS,
-  DAY_GRID_TOP_Y,
   WORLD_SPAN_X,
   calendarZFor,
+  dayGridMetrics,
 } from './layout';
 
 const DAY_COUNT = DAY_GRID_DAYS;
-const CUBE_SIZE = DAY_CUBE_SIZE;
-const PITCH = DAY_CUBE_PITCH;
 const MAX_COLUMNS = VISIBLE_WEEKS + 4;
 const MAX_CUBES = MAX_COLUMNS * DAY_COUNT;
 const EMPTY_COLOR = '#172033';
@@ -131,9 +127,6 @@ function TextSprite({
   );
 }
 
-function rowY(day: number): number {
-  return DAY_GRID_TOP_Y - day * PITCH;
-}
 
 function buildDayIndex(events: readonly CalendarEvent[]): Map<string, DayAggregate> {
   const index = new Map<string, DayAggregate>();
@@ -220,8 +213,11 @@ export function DayCubes() {
   });
 
   const laneCount = Math.max(catalogCategories.length, 1);
+  const visibleWeeks = useStore((state) => state.visibleWeeks);
+  const metrics = useMemo(() => dayGridMetrics(visibleWeeks), [visibleWeeks]);
   const calendarZ = calendarZFor(laneCount);
-  const labelZ = calendarZ + CUBE_SIZE / 2 + 0.03;
+  const labelZ = calendarZ + metrics.cube / 2 + 0.03;
+  const rowY = (day: number): number => metrics.topRowCenter - day * metrics.pitch;
 
   const dayIndex = useMemo(() => buildDayIndex(windowEvents), [windowEvents]);
 
@@ -256,7 +252,7 @@ export function DayCubes() {
   const currentColumn = columns.find((column) => sameLocalDay(column.start, currentWeekStart));
   const currentX = currentColumn?.x ?? null;
   const months = monthRuns(columns);
-  const monthY = rowY(DAY_COUNT - 1) - CUBE_SIZE / 2 - 0.55;
+  const monthY = metrics.monthY;
   const weekdayX = -WORLD_SPAN_X / 2 - 1.0;
 
   useLayoutEffect(() => {
@@ -292,11 +288,15 @@ export function DayCubes() {
           color.multiplyScalar(0.92 + Math.min(aggregate?.count ?? 1, 4) * 0.04);
         }
 
-        dummy.position.set(column.x, rowY(day), calendarZ + (isSelected ? 0.09 : 0));
+        dummy.position.set(
+          column.x,
+          rowY(day),
+          calendarZ + (isSelected ? metrics.cube * 0.06 : 0),
+        );
         dummy.scale.set(
-          CUBE_SIZE * (isSelected ? 1.06 : 1),
-          CUBE_SIZE * (isSelected ? 1.06 : 1),
-          CUBE_SIZE + (isSelected ? 0.18 : 0),
+          metrics.cube * (isSelected ? 1.06 : 1),
+          metrics.cube * (isSelected ? 1.06 : 1),
+          metrics.cube + (isSelected ? metrics.cube * 0.13 : 0),
         );
         dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
@@ -309,7 +309,7 @@ export function DayCubes() {
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
-  }, [columns, dayIndex, selectedEventId, calendarZ, dummy, color]);
+  }, [columns, dayIndex, selectedEventId, calendarZ, metrics, dummy, color]);
 
   useEffect(() => {
     return () => {
@@ -328,10 +328,14 @@ export function DayCubes() {
 
   const frameGeometry = useMemo(() => {
     if (currentX === null) return null;
-    const halfWidth = CUBE_SIZE / 2 + 0.08;
-    const top = rowY(0) + CUBE_SIZE / 2 + 0.08;
-    const bottom = rowY(DAY_COUNT - 1) - CUBE_SIZE / 2 - 0.08;
-    const z = calendarZ + CUBE_SIZE / 2 + 0.05;
+    const halfWidth = metrics.cube / 2 + metrics.labelHeight * 0.2;
+    const top = metrics.topRowCenter + metrics.cube / 2 + metrics.labelHeight * 0.2;
+    const bottom =
+      metrics.topRowCenter -
+      (DAY_COUNT - 1) * metrics.pitch -
+      metrics.cube / 2 -
+      metrics.labelHeight * 0.2;
+    const z = calendarZ + metrics.cube / 2 + metrics.labelHeight * 0.1;
     const left = currentX - halfWidth;
     const right = currentX + halfWidth;
     const points = [
@@ -359,7 +363,7 @@ export function DayCubes() {
       new THREE.Float32BufferAttribute(lineDistances, 1),
     );
     return geometry;
-  }, [currentX, calendarZ]);
+  }, [currentX, calendarZ, metrics]);
 
   useEffect(() => {
     return () => {
@@ -499,9 +503,9 @@ export function DayCubes() {
     document.body.style.cursor = '';
   };
 
-  const panelTop = -0.5;
-  const panelBottom = monthY - 0.35;
-  const panelWidth = WORLD_SPAN_X + 1.6;
+  const panelTop = metrics.panelTop;
+  const panelBottom = metrics.panelBottom;
+  const panelWidth = metrics.panelWidth;
   const panelHeight = panelTop - panelBottom;
   const panelCenterY = (panelTop + panelBottom) / 2;
 
@@ -555,7 +559,7 @@ export function DayCubes() {
           text={letter}
           color="#64748b"
           position={[weekdayX, rowY(day), labelZ]}
-          height={0.34}
+          height={metrics.labelHeight * 0.85}
           clipped={false}
         />
       ))}
@@ -584,9 +588,9 @@ export function DayCubes() {
               position={[
                 column.x,
                 rowY(day),
-                labelZ + (isSelected ? 0.18 : 0),
+                labelZ + (isSelected ? metrics.cube * 0.13 : 0),
               ]}
-              height={0.42}
+              height={metrics.labelHeight}
             />
           );
         }),
@@ -603,7 +607,7 @@ export function DayCubes() {
             text={run.label}
             color="#94a3b8"
             position={[(from.x + to.x) / 2, monthY, labelZ]}
-            height={0.4}
+            height={metrics.labelHeight}
           />
         );
       })}

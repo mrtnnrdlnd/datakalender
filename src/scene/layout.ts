@@ -1,6 +1,6 @@
-/** Shared world geometry for the 3D calendar. */
-import { VISIBLE_WEEKS } from '../core/calendar';
+import { MAX_VISIBLE_WEEKS, MIN_VISIBLE_WEEKS } from '../core/calendar';
 
+/** Shared world geometry for the 3D calendar. */
 export const WORLD_SPAN_X = 26;
 export const LANE_WIDTH = 2.6;
 export const BAR_DEPTH = 1.15;
@@ -8,25 +8,69 @@ export const MAX_BAR_HEIGHT = 9;
 export const MIN_BAR_HEIGHT = 0.18;
 export const MAX_INSTANCES = 5000;
 
-/** Geometry of the 3D day-cube wall below the X axis. */
-export const DAY_GRID_WEEKS = VISIBLE_WEEKS;
 export const DAY_GRID_DAYS = 7;
-export const DAY_CUBE_SIZE = 1.4;
-export const DAY_CUBE_PITCH = WORLD_SPAN_X / VISIBLE_WEEKS;
-export const DAY_GRID_TOP_Y = -1.3;
 
-export function dayGridBounds(): {
-  width: number;
+export interface DayGridMetrics {
+  weeks: number;
+  pitch: number;
+  cube: number;
+  topRowCenter: number;
+  lastRowCenter: number;
   top: number;
   bottom: number;
   bottomWithLabels: number;
-} {
-  const lastDayCenter = DAY_GRID_TOP_Y - (DAY_GRID_DAYS - 1) * DAY_CUBE_PITCH;
+  labelHeight: number;
+  monthY: number;
+  panelTop: number;
+  panelBottom: number;
+  panelWidth: number;
+}
+
+/**
+ * Picks the number of weeks that makes the combined graph + calendar fill the
+ * viewport height. The plot width is fixed in world units, so fewer weeks also
+ * mean wider (and therefore taller) square day cubes.
+ */
+export function visibleWeeksForViewport(width: number, height: number): number {
+  const aspect = Math.max(width, 1) / Math.max(height, 1);
+  const contentWidth = 32;
+  const graphHeight = 10;
+  const idealContentHeight = contentWidth / Math.max(aspect, 0.25);
+  const calendarHeight = Math.max(idealContentHeight - graphHeight, 1);
+  const weeks = Math.round((DAY_GRID_DAYS * WORLD_SPAN_X) / calendarHeight);
+  return Math.min(MAX_VISIBLE_WEEKS, Math.max(MIN_VISIBLE_WEEKS, weeks));
+}
+
+/** Layout for `weeks` adjacent week columns of square day cubes. */
+export function dayGridMetrics(visibleWeeks: number): DayGridMetrics {
+  const weeks = Math.min(MAX_VISIBLE_WEEKS, Math.max(1, Math.round(visibleWeeks)));
+  const pitch = WORLD_SPAN_X / weeks;
+  const cube = pitch * 0.86;
+  const top = -cube * 0.43;
+  const topRowCenter = top - cube / 2;
+  const lastRowCenter = topRowCenter - (DAY_GRID_DAYS - 1) * pitch;
+  const bottom = lastRowCenter - cube / 2;
+  const labelHeight = cube * 0.3;
+  const monthY = bottom - labelHeight * 1.35;
+  const bottomWithLabels = monthY - labelHeight * 1.1;
+  const panelTop = top - labelHeight * 0.45;
+  const panelBottom = monthY - labelHeight * 0.85;
+  const panelWidth = WORLD_SPAN_X + 1.6;
+
   return {
-    width: DAY_GRID_WEEKS * DAY_CUBE_PITCH,
-    top: DAY_GRID_TOP_Y + DAY_CUBE_SIZE / 2,
-    bottom: lastDayCenter - DAY_CUBE_SIZE / 2,
-    bottomWithLabels: lastDayCenter - DAY_CUBE_SIZE / 2 - 0.85,
+    weeks,
+    pitch,
+    cube,
+    topRowCenter,
+    lastRowCenter,
+    top,
+    bottom,
+    bottomWithLabels,
+    labelHeight,
+    monthY,
+    panelTop,
+    panelBottom,
+    panelWidth,
   };
 }
 

@@ -338,6 +338,7 @@ function SceneStats() {
   const categories = useStore((state) => state.categories);
   const sceneEvents = useStore((state) => state.sceneEvents);
   const metricKey = useStore((state) => state.metricKey);
+  const visibleWeeks = useStore((state) => state.visibleWeeks);
   const truncated = useStore((state) => state.calendarTruncated);
   const refreshing = useStore((state) => state.refreshing);
 
@@ -361,6 +362,7 @@ function SceneStats() {
             )}
             {windowEvents.length} händelser
           </span>
+          <span>{visibleWeeks} veckor</span>
           <span>{categories.length} kategorier</span>
           <span className="text-slate-300">
             {metricKey === 'count' ? 'Antal' : metricKey}:{' '}
@@ -516,6 +518,7 @@ export default function App() {
   const initializing = useStore((state) => state.initializing);
   const initError = useStore((state) => state.initError);
   const initialize = useStore((state) => state.initialize);
+  const visibleWeeks = useStore((state) => state.visibleWeeks);
 
   useEffect(() => {
     if (!initialized && !initializing && !initError) {
@@ -528,7 +531,10 @@ export default function App() {
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#070b16] text-slate-100">
       <TopBar />
-      <main className="relative min-h-0 flex-1 overflow-hidden">
+      <main
+        className="relative min-h-0 flex-1 overflow-hidden"
+        data-visible-weeks={visibleWeeks}
+      >
         <CalendarCanvas />
         <div className="scene-vignette pointer-events-none absolute inset-0" />
         <SceneStats />

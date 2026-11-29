@@ -1,7 +1,9 @@
 import { addDays, DAY_MS, startOfLocalDay } from './time';
 
-/** Number of week columns the graph and calendar show at once. */
+/** Number of week columns the graph and calendar show at once (desktop maximum). */
 export const VISIBLE_WEEKS = 16;
+export const MIN_VISIBLE_WEEKS = 4;
+export const MAX_VISIBLE_WEEKS = VISIBLE_WEEKS;
 /** How far back/forward the scrollable calendar extends around the current window. */
 export const CALENDAR_WEEKS_BACK = 52;
 export const CALENDAR_WEEKS_FORWARD = 13;
@@ -69,20 +71,26 @@ export interface WeekWindow {
   weekStart: Date;
 }
 
-/** Window of VISIBLE_WEEKS whole weeks: Monday 00:00 → Monday 00:00, both local. */
-export function weekWindow(weekStart: Date): WeekWindow {
+/** Window of `weeks` whole weeks: Monday 00:00 → Monday 00:00, both local. */
+export function weekWindow(
+  weekStart: Date,
+  weeks: number = VISIBLE_WEEKS,
+): WeekWindow {
   const start = startOfWeek(weekStart);
   return {
     from: start.toISOString(),
-    to: addWeeks(start, VISIBLE_WEEKS).toISOString(),
+    to: addWeeks(start, Math.max(1, weeks)).toISOString(),
     weekStart: start,
   };
 }
 
-export function defaultWeekWindow(now: Date = new Date()): WeekWindow {
+export function defaultWeekWindow(
+  now: Date = new Date(),
+  weeks: number = VISIBLE_WEEKS,
+): WeekWindow {
   const currentWeek = startOfWeek(now);
   // Keep today near the middle of the visible span.
-  return weekWindow(addWeeks(currentWeek, -Math.floor((VISIBLE_WEEKS - 1) / 2)));
+  return weekWindow(addWeeks(currentWeek, -Math.floor((weeks - 1) / 2)), weeks);
 }
 
 /** Initial long scroll range: one year back and a quarter forward. */
@@ -95,11 +103,14 @@ export function initialCalendarRange(now: Date = new Date()): { from: string; to
 }
 
 /** Recenter the scrollable calendar around a requested window. */
-export function calendarRangeAroundWeek(weekStart: Date): { from: string; to: string } {
+export function calendarRangeAroundWeek(
+  weekStart: Date,
+  weeks: number = VISIBLE_WEEKS,
+): { from: string; to: string } {
   const start = startOfWeek(weekStart);
   return {
     from: addWeeks(start, -CALENDAR_WEEKS_BACK).toISOString(),
-    to: addWeeks(start, VISIBLE_WEEKS + CALENDAR_WEEKS_FORWARD).toISOString(),
+    to: addWeeks(start, Math.max(1, weeks) + CALENDAR_WEEKS_FORWARD).toISOString(),
   };
 }
 

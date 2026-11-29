@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore, type ViewPreset } from '../state/store';
@@ -6,11 +6,11 @@ import { DayCubes } from './DayCubes';
 import { EventInstances } from './EventInstances';
 import { TimeGrid } from './TimeGrid';
 import {
-  DAY_CUBE_SIZE,
   WORLD_SPAN_X,
   calendarZFor,
-  dayGridBounds,
+  dayGridMetrics,
   laneBounds,
+  visibleWeeksForViewport,
 } from './layout';
 
 const CAMERA_FOV = 46;
@@ -32,9 +32,11 @@ const VIEW_DIRECTIONS: Record<ViewPreset, THREE.Vector3> = {
 function FixedCamera({
   laneCount,
   viewPreset,
+  visibleWeeks,
 }: {
   laneCount: number;
   viewPreset: ViewPreset;
+  visibleWeeks: number;
 }) {
   const camera = useThree((state) => state.camera);
   const size = useThree((state) => state.size);
@@ -47,8 +49,8 @@ function FixedCamera({
     const bounds = laneBounds(laneCount);
     const graphBackZ = -(bounds.max + 1.2);
     const graphFrontZ = bounds.max + 1.2;
-    const calendarFrontZ = calendarZFor(laneCount) + DAY_CUBE_SIZE / 2 + 0.5;
-    const grid = dayGridBounds();
+    const grid = dayGridMetrics(visibleWeeks);
+    const calendarFrontZ = calendarZFor(laneCount) + grid.cube / 2 + 0.5;
 
     const target = new THREE.Vector3(
       0,
@@ -101,7 +103,22 @@ function FixedCamera({
     camera.lookAt(target);
     camera.updateMatrixWorld(true);
     camera.updateProjectionMatrix();
-  }, [camera, size.width, size.height, laneCount, viewPreset]);
+  }, [camera, size.width, size.height, laneCount, viewPreset, visibleWeeks]);
+
+  return null;
+}
+
+/**
+ * Keeps the number of visible weeks in sync with the canvas size, so the graph
+ * and calendar always fill the available height on the current device.
+ */
+function ResponsiveWeeks() {
+  const size = useThree((state) => state.size);
+  const setVisibleWeeks = useStore((state) => state.setVisibleWeeks);
+
+  useEffect(() => {
+    setVisibleWeeks(visibleWeeksForViewport(size.width, size.height));
+  }, [size.width, size.height, setVisibleWeeks]);
 
   return null;
 }
@@ -110,6 +127,7 @@ export function CalendarCanvas() {
   const selectEvent = useStore((state) => state.selectEvent);
   const laneCount = useStore((state) => Math.max(state.dbState.categories.length, 1));
   const viewPreset = useStore((state) => state.viewPreset);
+  const visibleWeeks = useStore((state) => state.visibleWeeks);
 
   return (
     <Canvas
@@ -145,7 +163,12 @@ export function CalendarCanvas() {
       <directionalLight position={[-18, 12, -14]} intensity={0.85} color="#818cf8" />
       <pointLight position={[0, 8, 18]} intensity={22} distance={55} color="#22d3ee" />
 
-      <FixedCamera laneCount={laneCount} viewPreset={viewPreset} />
+      <FixedCamera
+        laneCount={laneCount}
+        viewPreset={viewPreset}
+        visibleWeeks={visibleWeeks}
+      />
+      <ResponsiveWeeks />
 
       <TimeGrid />
       <EventInstances />
