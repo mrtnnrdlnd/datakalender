@@ -12,6 +12,8 @@ import {
   pixelsPerDayForDays,
   projectPoint,
   tangentAngle,
+  tangentAngleAtPoint,
+  panScaleAtPoint,
   TAU,
   windowDaysFor,
   wheelGeometry,
@@ -245,6 +247,36 @@ describe('bending projection', () => {
     const wheel = frameAt(GEOMETRY.wheelPixelsPerDay);
     expect(tangentAngle(wheel, 240)).toBeCloseTo(wheel.kappa * 240, 6);
     expect(tangentAngle(wheel, 0)).toBe(0);
+  });
+
+  it('finds the tangent and local arc scale from a screen point', () => {
+    expect(tangentAngleAtPoint(frameAt(20), 300, 200)).toBe(0);
+    expect(panScaleAtPoint(frameAt(20), 300, 200)).toBe(1);
+
+    const wheel = frameAt(GEOMETRY.wheelPixelsPerDay);
+    expect(
+      tangentAngleAtPoint(wheel, wheel.Xc + 50, wheel.cy),
+    ).toBeCloseTo(Math.PI / 2, 6);
+    expect(tangentAngleAtPoint(wheel, wheel.Xc, wheel.cy - 50)).toBeCloseTo(0, 6);
+
+    // The screen tangent equals the data tangent at the same point.
+    for (const x of [-240, -60, 0, 90, 300]) {
+      const point = projectPoint(wheel, x, 0);
+      const fromPoint = tangentAngleAtPoint(wheel, point.sx, point.sy);
+      const fromData = wheel.kappa * x;
+      expect(Math.sin(fromPoint)).toBeCloseTo(Math.sin(fromData), 6);
+      expect(Math.cos(fromPoint)).toBeCloseTo(Math.cos(fromData), 6);
+    }
+
+    // One screen pixel along the arc is worth fewer baseline pixels out on the
+    // graph ring and more down on the calendar ring.
+    const baseline = projectPoint(wheel, 0, 0);
+    const graph = projectPoint(wheel, 0, wheel.plotHeight);
+    const calendar = projectPoint(wheel, 0, -wheel.calendarHeight / 2);
+    expect(panScaleAtPoint(wheel, baseline.sx, baseline.sy)).toBeCloseTo(1, 6);
+    expect(panScaleAtPoint(wheel, graph.sx, graph.sy)).toBeLessThan(1);
+    expect(panScaleAtPoint(wheel, calendar.sx, calendar.sy)).toBeGreaterThan(1);
+    expect(panScaleAtPoint(wheel, wheel.Xc, wheel.cy)).toBe(2);
   });
 
   it('grows the window towards one year but never beyond it', () => {

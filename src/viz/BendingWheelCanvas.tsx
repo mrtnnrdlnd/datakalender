@@ -9,10 +9,12 @@ import {
   computeProjection,
   invertPoint,
   maxFlatPixelsPerDay,
+  panScaleAtPoint,
   projectPoint,
   smoothstep,
   TAU,
   tangentAngle,
+  tangentAngleAtPoint,
   type ProjectionFrame,
 } from './gog/projection';
 import type { GogScene } from './gog/schema';
@@ -20,6 +22,11 @@ import { METRIC_HEIGHT_SHARE } from './gog/scales';
 import { buildWheelScene } from './gog/scene';
 
 const FONT = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+
+/** Inertia after a flick: px/ms cap, decay time constant and cut-off. */
+const MOMENTUM_MAX_VELOCITY = 3;
+const MOMENTUM_TAU_MS = 260;
+const MOMENTUM_MIN_VELOCITY = 0.03;
 
 interface Size {
   width: number;
@@ -34,12 +41,26 @@ interface Coordinate {
 interface DragStart {
   frame: ProjectionFrame;
   start: Coordinate;
+  /** Screen rotation of the time axis where the drag began. */
+  angle: number;
+  /** Converts one screen pixel along the arc to baseline pixels there. */
+  panScale: number;
+  last: Coordinate;
+  lastTime: number;
+  /** Smoothed tangential velocity in px/ms. */
+  velocity: number;
+  moved: boolean;
 }
 
 interface PinchStart {
   frame: ProjectionFrame;
-  pixelsPerDay: number;
-  origin: Coordinate;
+  /** Pinch offset carried over from the previous gesture; divides it out. */
+  baseScale: number;
+  /** Zoom at the start of the gesture, the cumulative scale applies to it. */
+  basePixelsPerDay: number;
+  lastOrigin: Coordinate;
+  /** Last raw scales; a median removes one-event touch spikes. */
+  samples: number[];
 }
 
 function drawBackground(
@@ -368,8 +389,12 @@ export function BendingWheelCanvas() {
     deltaX: number;
     deltaY: number;
     shiftKey: boolean;
+    zoomIntensity: number;
   } | null>(null);
   const wheelFrameRef = useRef<number | null>(null);
+  const momentumRef = useRef<number | null>(null);
+  const momentumVelocityRef = useRef(0);
+  const momentumLastRef = useRef(0);
   const periodDragRef = useRef<{ startY: number; startPeriod: number } | null>(null);
 
   const windowEventCount = useStore((state) => state.windowEvents.length);
@@ -521,10 +546,55 @@ export function BendingWheelCanvas() {
     [setView],
   );
 
+  const stopMomentum = useCallback(() => {
+    momentumVelocityRef.current = 0;
+    if (momentumRef.current !== null) {
+      window.cancelAnimationFrame(momentumRef.current);
+      momentumRef.current = null;
+    }
+  }, []);
+
+  /**
+   * Let a flick coast along the same arc: the tangential velocity decays with an
+   * exponential time constant, so the glide is identical at 60 and 120 Hz.
+   */
+  const startMomentum = useCallback(
+    (velocity: number, panScale: number) => {
+      stopMomentum();
+      const initial = Math.max(
+        -MOMENTUM_MAX_VELOCITY,
+        Math.min(MOMENTUM_MAX_VELOCITY, velocity),
+      );
+      if (Math.abs(initial) < MOMENTUM_MIN_VELOCITY) return;
+      momentumVelocityRef.current = initial;
+      momentumLastRef.current = performance.now();
+      const step = (now: number) => {
+        momentumRef.current = null;
+        const dt = Math.min(Math.max(now - momentumLastRef.current, 1), 64);
+        momentumLastRef.current = now;
+        const state = useStore.getState();
+        const speed = momentumVelocityRef.current;
+        const nextCenterMs =
+          state.centerMs -
+          ((speed * dt) / Math.max(state.pixelsPerDay, 1e-6)) *
+            panScale *
+            DAY_MS;
+        setView({ centerMs: nextCenterMs });
+        const decayed = speed * Math.exp(-dt / MOMENTUM_TAU_MS);
+        momentumVelocityRef.current = decayed;
+        if (Math.abs(decayed) < MOMENTUM_MIN_VELOCITY) return;
+        momentumRef.current = window.requestAnimationFrame(step);
+      };
+      momentumRef.current = window.requestAnimationFrame(step);
+    },
+    [setView, stopMomentum],
+  );
+
   useEffect(
     () => () => {
       if (viewFrameRef.current !== null) window.cancelAnimationFrame(viewFrameRef.current);
       if (wheelFrameRef.current !== null) window.cancelAnimationFrame(wheelFrameRef.current);
+      if (momentumRef.current !== null) window.cancelAnimationFrame(momentumRef.current);
     },
     [],
   );
@@ -533,6 +603,8 @@ export function BendingWheelCanvas() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const onPointerDown = () => {
+      if (pinchRef.current) return;
+      stopMomentum();
       movedRef.current = false;
     };
     const onClick = (event: MouseEvent) => {
@@ -552,7 +624,7 @@ export function BendingWheelCanvas() {
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('click', onClick);
     };
-  }, [frame, localPoint, selectAt]);
+  }, [frame, localPoint, selectAt, stopMomentum]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -560,17 +632,22 @@ export function BendingWheelCanvas() {
     const onWheel = (event: WheelEvent) => {
       if (Math.abs(event.deltaY) < 0.5 && Math.abs(event.deltaX) < 0.5) return;
       event.preventDefault();
+      stopMomentum();
       const point = localPoint(event.clientX, event.clientY);
       const pending = wheelRef.current ?? {
         point,
         deltaX: 0,
         deltaY: 0,
         shiftKey: false,
+        zoomIntensity: 0.0015,
       };
       pending.point = point;
       pending.deltaX += event.deltaX;
       pending.deltaY += event.deltaY;
       pending.shiftKey = event.shiftKey;
+      // Trackpad pinch arrives as ctrl+wheel with much smaller deltas; use a
+      // stronger curve so it responds like a touch pinch instead of crawling.
+      pending.zoomIntensity = event.ctrlKey ? 0.01 : 0.0015;
       wheelRef.current = pending;
       if (wheelFrameRef.current !== null) return;
       wheelFrameRef.current = window.requestAnimationFrame(() => {
@@ -590,20 +667,26 @@ export function BendingWheelCanvas() {
           });
           return;
         }
-        zoomAbout(next.point, Math.exp(-next.deltaY * 0.0015));
+        zoomAbout(next.point, Math.exp(-next.deltaY * next.zoomIntensity));
       });
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [localPoint, setView, zoomAbout]);
+  }, [localPoint, setView, stopMomentum, zoomAbout]);
 
   const bind = useGesture(
     {
       onDrag: (state) => {
         const canvas = canvasRef.current;
         if (!canvas) return;
+        if (pinchRef.current) {
+          // Two fingers own the gesture; never pan with the first one.
+          movedRef.current = true;
+          return;
+        }
         const point = localPoint(state.xy[0], state.xy[1]);
         if (state.first) {
+          stopMomentum();
           const data = invertPoint(frame, point.x, point.y);
           const strip = Math.max(frame.calendarHeader, 10);
           if (data.y <= 0 && data.y >= -strip) {
@@ -611,12 +694,22 @@ export function BendingWheelCanvas() {
               startY: point.y,
               startPeriod: periodDays,
             };
+            dragRef.current = null;
             movedRef.current = true;
             canvas.style.cursor = 'ns-resize';
             return;
           }
           periodDragRef.current = null;
-          dragRef.current = { frame, start: point };
+          dragRef.current = {
+            frame,
+            start: point,
+            angle: tangentAngleAtPoint(frame, point.x, point.y),
+            panScale: panScaleAtPoint(frame, point.x, point.y),
+            last: point,
+            lastTime: state.timeStamp || performance.now(),
+            velocity: 0,
+            moved: false,
+          };
           canvas.style.cursor = 'grabbing';
           return;
         }
@@ -631,26 +724,39 @@ export function BendingWheelCanvas() {
           }
           return;
         }
-        if (state.last) {
-          const start = dragRef.current;
-          if (start) {
-            const dx = point.x - start.start.x;
-            scheduleView({
-              centerMs:
-                start.frame.centerMs - (dx / start.frame.pixelsPerDay) * DAY_MS,
-            });
-          }
-          dragRef.current = null;
-          canvas.style.cursor = 'grab';
-          return;
-        }
         const start = dragRef.current;
         if (!start) return;
         const dx = point.x - start.start.x;
-        if (Math.abs(dx) > 4) movedRef.current = true;
+        const dy = point.y - start.start.y;
+        // Follow the bent time axis: project the finger movement onto its
+        // tangent instead of always panning horizontally.
+        const along = dx * Math.cos(start.angle) + dy * Math.sin(start.angle);
+        if (Math.hypot(dx, dy) > 4) {
+          movedRef.current = true;
+          start.moved = true;
+        }
+        const stepMs = (state.timeStamp || performance.now()) - start.lastTime;
+        const stepAlong =
+          (point.x - start.last.x) * Math.cos(start.angle) +
+          (point.y - start.last.y) * Math.sin(start.angle);
+        if (
+          stepMs > 0 &&
+          Math.hypot(point.x - start.last.x, point.y - start.last.y) > 0.5
+        ) {
+          // Low-pass so one jittery event cannot fling the view.
+          start.velocity = start.velocity * 0.7 + (stepAlong / stepMs) * 0.3;
+        }
+        start.last = point;
+        start.lastTime = state.timeStamp || performance.now();
         const nextCenterMs =
-          start.frame.centerMs - (dx / start.frame.pixelsPerDay) * DAY_MS;
+          start.frame.centerMs -
+          (along / start.frame.pixelsPerDay) * start.panScale * DAY_MS;
         scheduleView({ centerMs: nextCenterMs });
+        if (state.last) {
+          if (start.moved) startMomentum(start.velocity, start.panScale);
+          dragRef.current = null;
+          canvas.style.cursor = 'grab';
+        }
       },
       onPinch: (state) => {
         const canvas = canvasRef.current;
@@ -658,24 +764,73 @@ export function BendingWheelCanvas() {
         movedRef.current = true;
         const point = localPoint(state.origin[0], state.origin[1]);
         if (state.first) {
-          pinchRef.current = { frame, pixelsPerDay, origin: point };
+          stopMomentum();
+          dragRef.current = null;
+          periodDragRef.current = null;
+          const current = useStore.getState();
+          const pending = pendingViewRef.current;
+          // use-gesture keeps `offset` between pinches, so normalize against the
+          // offset this gesture started from (otherwise the first move zooms).
+          pinchRef.current = {
+            frame,
+            baseScale: state.lastOffset[0] > 1e-6 ? state.lastOffset[0] : 1,
+            basePixelsPerDay: pending?.pixelsPerDay ?? current.pixelsPerDay,
+            lastOrigin: point,
+            samples: [],
+          };
+          canvas.style.cursor = 'grabbing';
           return;
         }
         const start = pinchRef.current;
         if (!start) return;
-        const scale = state.offset[0];
+        const rawScale =
+          state.offset[0] / Math.max(start.baseScale, 1e-6);
+        const samples = [...start.samples, rawScale].slice(-3);
+        start.samples = samples;
+        const sorted = [...samples].sort((a, b) => a - b);
+        // Median of the last three: browsers may report the two fingers one at
+        // a time, giving a one-event distance spike. The median is the true
+        // scale, and because the target is cumulative it never accumulates.
+        const pinchScale =
+          samples.length >= 3 ? sorted[Math.floor(samples.length / 2)] : rawScale;
+        const pending = pendingViewRef.current;
+        const current = useStore.getState();
+        const baseCenterMs = pending?.centerMs ?? current.centerMs;
+        const basePixelsPerDay = pending?.pixelsPerDay ?? current.pixelsPerDay;
         const nextPixelsPerDay = clampPixelsPerDay(
-          start.pixelsPerDay * scale,
+          start.basePixelsPerDay * pinchScale,
           start.frame.wheelPixelsPerDay,
           maxFlatPixelsPerDay(start.frame.height, start.frame.periodDays),
         );
-        if (Math.abs(nextPixelsPerDay - start.pixelsPerDay) < 1e-9) return;
-        const offset = start.origin.x - start.frame.Xc;
+        // Zoom about the previous midpoint's horizontal position (stable near
+        // the wheel's centre), then carry the midpoint along the arc.
+        const offset = start.lastOrigin.x - start.frame.Xc;
         const anchorTimeMs =
-          start.frame.centerMs + (offset / start.frame.pixelsPerDay) * DAY_MS;
-        const nextCenterMs =
+          baseCenterMs +
+          (offset / Math.max(basePixelsPerDay, 1e-6)) * DAY_MS;
+        let nextCenterMs =
           anchorTimeMs - (offset / nextPixelsPerDay) * DAY_MS;
-        scheduleView({ centerMs: nextCenterMs, pixelsPerDay: nextPixelsPerDay });
+        const angle = tangentAngleAtPoint(
+          start.frame,
+          start.lastOrigin.x,
+          start.lastOrigin.y,
+        );
+        const dx = point.x - start.lastOrigin.x;
+        const dy = point.y - start.lastOrigin.y;
+        const along = dx * Math.cos(angle) + dy * Math.sin(angle);
+        nextCenterMs -=
+          (along / nextPixelsPerDay) *
+          panScaleAtPoint(start.frame, start.lastOrigin.x, start.lastOrigin.y) *
+          DAY_MS;
+        start.lastOrigin = point;
+        scheduleView({
+          centerMs: nextCenterMs,
+          pixelsPerDay: nextPixelsPerDay,
+        });
+        if (state.last) {
+          pinchRef.current = null;
+          canvas.style.cursor = 'grab';
+        }
       },
       onMove: (state) => {
         const canvas = canvasRef.current;

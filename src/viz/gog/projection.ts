@@ -362,12 +362,42 @@ export function angleToCanvas(theta: number): number {
 }
 
 /**
- * Screen rotation of the time axis at data `x`. Zero on the flat timeline and
+ * Screen rotation of the time axis at a data `x`. Zero on the flat timeline and
  * the tangent angle of the ring once bent, so labels and rounded cells follow
  * the curvature.
  */
 export function tangentAngle(frame: ProjectionFrame, x: number): number {
   return frame.k < FLAT_EPSILON ? 0 : frame.kappa * x;
+}
+
+/**
+ * Screen rotation of the time axis at a screen point. Unlike `tangentAngle` this
+ * needs no data coordinate, so gestures can use the point under the finger –
+ * including the calendar's inner ring and the graph's outer ring.
+ */
+export function tangentAngleAtPoint(
+  frame: ProjectionFrame,
+  sx: number,
+  sy: number,
+): number {
+  if (frame.k < FLAT_EPSILON) return 0;
+  return Math.atan2(sx - frame.Xc, frame.cy - sy);
+}
+
+/**
+ * Converts one screen pixel along the arc into baseline pixels: `1` at the
+ * baseline, below `1` out on the graph ring, above `1` on the calendar ring.
+ * Clamped so a drag that starts in the empty hub cannot fly away.
+ */
+export function panScaleAtPoint(
+  frame: ProjectionFrame,
+  sx: number,
+  sy: number,
+): number {
+  if (frame.k < FLAT_EPSILON) return 1;
+  const radius = Math.hypot(sx - frame.Xc, sy - frame.cy);
+  if (radius < 1) return 2;
+  return Math.min(2, Math.max(0.5, frame.R / radius));
 }
 
 export function timeToX(frame: ProjectionFrame, timeMs: number): number {
