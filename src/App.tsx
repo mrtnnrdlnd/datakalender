@@ -398,7 +398,7 @@ function SceneStats() {
   const total = sceneEvents.reduce((sum, event) => sum + event.value, 0);
 
   return (
-    <div className="pointer-events-none absolute left-4 top-4 z-10 hidden max-w-[calc(100%-2rem)] select-none sm:block">
+    <div className="pointer-events-none absolute right-4 top-4 z-10 hidden max-w-[calc(100%-2rem)] select-none sm:block">
       <div className="rounded-2xl border border-white/[0.06] bg-[#0a1120]/70 px-4 py-3 shadow-xl backdrop-blur-md">
         <div className="text-[10px] font-medium uppercase tracking-[0.24em] text-slate-500">
           Veckofönster
@@ -516,7 +516,7 @@ function SceneHint() {
   const chatOpen = useStore((state) => state.chatOpen);
   if (chatOpen) return null;
   return (
-    <div className="pointer-events-none absolute bottom-5 right-5 z-10 hidden items-center gap-4 rounded-xl border border-white/[0.05] bg-[#0a1120]/55 px-3 py-2 text-[10px] text-slate-500 backdrop-blur-md lg:flex">
+    <div className="pointer-events-none absolute right-5 top-28 z-10 hidden items-center gap-4 rounded-xl border border-white/[0.05] bg-[#0a1120]/55 px-3 py-2 text-[10px] text-slate-500 backdrop-blur-md lg:flex">
       <span className="inline-flex items-center gap-1.5">
         <MousePointerClick className="h-3 w-3" /> Klicka på en stapel
       </span>

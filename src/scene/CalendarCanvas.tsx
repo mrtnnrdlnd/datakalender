@@ -6,6 +6,7 @@ import { DayCubes } from './DayCubes';
 import { EventInstances } from './EventInstances';
 import { TimeGrid } from './TimeGrid';
 import {
+  MAX_BAR_HEIGHT,
   WORLD_SPAN_X,
   calendarZFor,
   dayGridMetrics,
@@ -23,11 +24,16 @@ const VIEW_DIRECTIONS: Record<ViewPreset, THREE.Vector3> = {
   high: new THREE.Vector3(8, 22, 28).normalize(),
 };
 
+/** Share of the viewport the projected scene should cover. */
+const FIT_MARGIN = 0.97;
+
 /**
  * The camera is fixed: the user never orbits or zooms the 3D view. It fits the
- * combined content – bars and category grid above, the day-cube calendar below
- * the X axis – by projecting the content's extreme points and backing off until
- * all of them sit inside the frame with a small margin.
+ * combined content – bars, axes and labels above, the day-cube calendar below
+ * the X axis – by projecting the content's visible extremes, centring that
+ * projection and backing off until it covers the frame. Only real content is
+ * used (no empty bounding-box corners), so the scene fills both width and
+ * height for the viewport's aspect ratio.
  */
 function FixedCamera({
   laneCount,
@@ -45,72 +51,120 @@ function FixedCamera({
     if (!(camera instanceof THREE.PerspectiveCamera)) return;
     const width = Math.max(size.width, 1);
     const height = Math.max(size.height, 1);
+    const aspect = width / height;
     const direction = VIEW_DIRECTIONS[viewPreset];
     const bounds = laneBounds(laneCount);
-    const graphBackZ = -(bounds.max + 1.2);
-    const graphFrontZ = bounds.max + 1.2;
     const grid = dayGridMetrics(visibleWeeks);
-    const calendarFrontZ = calendarZFor(laneCount) + grid.cube / 2 + 0.5;
-
-    const target = new THREE.Vector3(
-      0,
-      (10.2 + grid.bottomWithLabels - 0.3) / 2,
-      (graphBackZ + calendarFrontZ) / 2,
-    );
+    const calendarZ = calendarZFor(laneCount);
+    const xAxisZ = bounds.max + 1.15;
+    const yAxisX = -WORLD_SPAN_X / 2 - 1.1;
+    const zAxisX = WORLD_SPAN_X / 2 + 1.0;
 
     const points: THREE.Vector3[] = [];
-    for (const x of [-16, 16]) {
-      points.push(
-        new THREE.Vector3(x, 0.2, graphBackZ),
-        new THREE.Vector3(x, 10.2, graphBackZ),
-        new THREE.Vector3(x, 10.2, graphFrontZ),
-        new THREE.Vector3(x, 0.2, graphFrontZ),
-      );
-    }
-    for (const x of [-(WORLD_SPAN_X / 2 + 1.5), WORLD_SPAN_X / 2 + 1.5]) {
-      points.push(
-        new THREE.Vector3(x, grid.top, calendarFrontZ),
-        new THREE.Vector3(x, grid.bottomWithLabels, calendarFrontZ),
-      );
+    const add = (x: number, y: number, z: number) => {
+      points.push(new THREE.Vector3(x, y, z));
+    };
+
+    // Floor: the widest and deepest decorative element.
+    const floorX = WORLD_SPAN_X / 2 + 3.5;
+    const floorZBack = -(bounds.span + 3.7) / 2 - 0.65;
+    const floorZFront = (bounds.span + 3.7) / 2 - 0.65;
+    for (const x of [-floorX, floorX]) {
+      for (const z of [floorZBack, floorZFront]) add(x, -0.03, z);
     }
 
+    // Bars: the envelope they can occupy at the maximum height.
+    const barX = WORLD_SPAN_X / 2 + 0.2;
+    for (const x of [-barX, barX]) {
+      for (const z of [bounds.min - 0.6, bounds.max + 0.6]) {
+        add(x, 0, z);
+        add(x, MAX_BAR_HEIGHT + 0.2, z);
+      }
+    }
+
+    // Axes, week labels and category labels (including sprite extents).
+    add(yAxisX - 1.0, 0, bounds.max + 0.9);
+    add(yAxisX - 1.0, MAX_BAR_HEIGHT, bounds.max + 0.9);
+    add(yAxisX - 0.7, MAX_BAR_HEIGHT + 0.95, bounds.max + 0.9);
+    add(-WORLD_SPAN_X / 2 - 0.8, 0.6, xAxisZ + 0.38);
+    add(WORLD_SPAN_X / 2 + 0.8, 0.6, xAxisZ + 0.38);
+    const labelRight = zAxisX + 0.9 + 2.0;
+    if (viewPreset !== 'front') {
+      add(labelRight, 0.6, bounds.min);
+      add(labelRight, 0.6, bounds.max);
+      add(labelRight, 0.6, xAxisZ);
+    }
+
+    // Calendar wall, its weekday letters and month labels.
+    const calendarX = WORLD_SPAN_X / 2 + 1.4;
+    for (const x of [-calendarX, calendarX]) {
+      add(x, grid.panelTop, calendarZ);
+      add(x, grid.bottomWithLabels, calendarZ + grid.labelHeight);
+    }
+    add(-calendarX, grid.monthY, calendarZ + grid.cube / 2 + 0.4);
+    add(calendarX, grid.monthY, calendarZ + grid.cube / 2 + 0.4);
+
     camera.fov = CAMERA_FOV;
-    camera.aspect = width / height;
+    camera.aspect = aspect;
     camera.clearViewOffset();
     camera.updateProjectionMatrix();
 
-    let distance = 44;
-    for (let iteration = 0; iteration < 16; iteration += 1) {
+    const box = new THREE.Box3().setFromPoints(points);
+    const target = box.getCenter(new THREE.Vector3());
+    let distance = Math.max(box.getSize(new THREE.Vector3()).length(), 10) * 1.5;
+    const right = new THREE.Vector3();
+    const up = new THREE.Vector3();
+
+    const projectBounds = () => {
       camera.position.copy(target).addScaledVector(direction, distance);
       camera.lookAt(target);
       camera.updateMatrixWorld(true);
-      camera.updateProjectionMatrix();
-
-      let ratio = 0;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
       for (const point of points) {
         const projected = point.clone().project(camera);
-        ratio = Math.max(
-          ratio,
-          Math.abs(projected.x) / 0.92,
-          Math.abs(projected.y) / 0.92,
-        );
+        minX = Math.min(minX, projected.x);
+        maxX = Math.max(maxX, projected.x);
+        minY = Math.min(minY, projected.y);
+        maxY = Math.max(maxY, projected.y);
       }
-      if (Math.abs(ratio - 1) < 0.004) break;
-      distance *= ratio;
-    }
+      return { minX, maxX, minY, maxY };
+    };
 
-    camera.position.copy(target).addScaledVector(direction, distance);
-    camera.lookAt(target);
-    camera.updateMatrixWorld(true);
-    camera.updateProjectionMatrix();
+    let projected = projectBounds();
+    for (let iteration = 0; iteration < 24; iteration += 1) {
+      const centerX = (projected.minX + projected.maxX) / 2;
+      const centerY = (projected.minY + projected.maxY) / 2;
+      const halfWidth = Math.max((projected.maxX - projected.minX) / 2, 1e-4);
+      const halfHeight = Math.max((projected.maxY - projected.minY) / 2, 1e-4);
+      const ratio = Math.max(halfWidth / FIT_MARGIN, halfHeight / FIT_MARGIN);
+      if (
+        Math.abs(ratio - 1) < 0.0005 &&
+        Math.abs(centerX) < 0.0015 &&
+        Math.abs(centerY) < 0.0015
+      ) {
+        break;
+      }
+
+      distance = Math.max(distance * ratio, 4);
+      const visibleHeight = 2 * distance * Math.tan((CAMERA_FOV * Math.PI) / 360);
+      const visibleWidth = visibleHeight * aspect;
+      right.setFromMatrixColumn(camera.matrixWorld, 0);
+      up.setFromMatrixColumn(camera.matrixWorld, 1);
+      target.addScaledVector(right, (centerX * visibleWidth) / 2);
+      target.addScaledVector(up, (centerY * visibleHeight) / 2);
+      projected = projectBounds();
+    }
   }, [camera, size.width, size.height, laneCount, viewPreset, visibleWeeks]);
 
   return null;
 }
 
 /**
- * Keeps the number of visible weeks in sync with the canvas size, so the graph
- * and calendar always fill the available height on the current device.
+ * Keeps the number of visible weeks in sync with the canvas proportions, so the
+ * graph and calendar fill the viewport on the current device.
  */
 function ResponsiveWeeks() {
   const size = useThree((state) => state.size);

@@ -31,16 +31,18 @@ export interface DayGridMetrics {
 }
 
 /**
- * Picks the number of weeks that makes the combined graph + calendar fill the
- * viewport height. The plot width is fixed in world units, so fewer weeks also
- * mean wider (and therefore taller) square day cubes.
+ * Picks the number of weeks that lets the combined graph + calendar match the
+ * viewport's proportions. More weeks make the calendar shorter, which widens
+ * the whole composition; fewer weeks make it taller. The plot width is fixed
+ * in world units, so the tight camera fit can then fill both width and height.
  */
 export function visibleWeeksForViewport(width: number, height: number): number {
   const aspect = Math.max(width, 1) / Math.max(height, 1);
-  const contentWidth = 32;
-  const graphHeight = 10;
-  const idealContentHeight = contentWidth / Math.max(aspect, 0.25);
-  const calendarHeight = Math.max(idealContentHeight - graphHeight, 1);
+  // Projected scene width (plot, axes and labels) and the fixed height of the
+  // graph, calibrated for the default iso view.
+  const projectedWidth = 33.5;
+  const graphHeight = 13;
+  const calendarHeight = Math.max(projectedWidth / Math.max(aspect, 0.25) - graphHeight, 1);
   const weeks = Math.round((DAY_GRID_DAYS * WORLD_SPAN_X) / calendarHeight);
   return Math.min(MAX_VISIBLE_WEEKS, Math.max(MIN_VISIBLE_WEEKS, weeks));
 }

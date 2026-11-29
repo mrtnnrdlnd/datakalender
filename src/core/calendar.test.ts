@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_CALENDAR_WEEKS,
-  MAX_VISIBLE_WEEKS,
   MIN_CALENDAR_WEEKS,
   VISIBLE_WEEKS,
   buildCalendarWeeks,
@@ -71,7 +70,7 @@ describe('calendar weeks', () => {
 describe('day cube zoom', () => {
   it('turns the zoom factor into a week count around the auto-fit', () => {
     expect(effectiveWeeks(16, 0.5)).toBe(MAX_CALENDAR_WEEKS);
-    expect(effectiveWeeks(16, 1)).toBe(MAX_VISIBLE_WEEKS);
+    expect(effectiveWeeks(16, 1)).toBe(16);
     expect(effectiveWeeks(16, 2)).toBe(8);
     expect(effectiveWeeks(16, 2.5)).toBe(6);
   });

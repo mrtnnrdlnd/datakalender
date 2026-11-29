@@ -28,7 +28,7 @@ npm run smoke        # bygger + röktestar OPFS/workern/3D i Chrome
 ## Funktioner
 
 - **3D-vy:** En `InstancedMesh` per händelsestapel. X = vecka, Z = kategori, Y = aktivt mätvärde. Kameran är fast; klick öppnar en detaljpanel.
-- **3D-kalender:** Dagarna är kvadratiska kuber i en kubvägg under grafens x-axel. Antalet veckokolumner auto-anpassas efter skärmens bredd/höjd (4–16) och kuberna skalar med veckobredden, så att grafen och kalendern alltid fyller höjden. Skrolla eller nyp i kuberna — eller använd **−**, **+** och **1:1** i topbaren — för att zooma mellan 2 och 32 veckor. Kuberna färgas av dominant kategori, dagens datum är ljusgrått och aktuell vecka har en streckad ram. Dra kontinuerligt i kuberna eller använd veckopilarna.
+- **3D-kalender:** Dagarna är kvadratiska kuber i en kubvägg under grafens x-axel. Antalet veckokolumner auto-anpassas efter skärmens proportioner (4–32) så att grafen och kalendern tillsammans fyller både bredd och höjd; kuberna skalar med veckobredden. Skrolla eller nyp i kuberna — eller använd **−**, **+** och **1:1** i topbaren — för att zooma mellan 2 och 32 veckor. Kuberna färgas av dominant kategori, dagens datum är ljusgrått och aktuell vecka har en streckad ram. Dra kontinuerligt i kuberna eller använd veckopilarna.
 - **Fasta kameravyer:** Välj mellan **Iso**, **Fram**, **Vänster**, **Höger** och **Fågel** i topbaren. Kameran fit:ar automatiskt in grafen och kubkalendern för vald vy; ingen fri orbit eller zoom.
 - **Lokal-först:** All data skrivs först till OPFS (`data/year=YYYY/month=MM/events.jsonl`). Inget backend-konto krävs.
 - **Frågemotor:** DuckDB-Wasm i en dedikerad worker (nästlad DuckDB-worker) med COI-bundle när webbläsaren är cross-origin isolerad. SQL ligger samlad i `src/core/db/queries.ts`. Workern bygger ett typat relationssnapshot (`event_rows`, `event_metrics`, `event_tags`) av OPFS-JSONL och exponerar vyn `events` – helt utan runtime-extensioner så att appen fungerar offline.
@@ -39,15 +39,16 @@ npm run smoke        # bygger + röktestar OPFS/workern/3D i Chrome
 
 ## 3D-kalender och 3D-synk
 
-Grafen och kubkalendern delar samma veckofönster. Antalet veckor auto-anpassas (4–16) från canvasens bredd och höjd så att båda fyller höjden; zoom i kuberna ändrar fönstret till 2–32 veckor:
+Grafen och kubkalendern delar samma veckofönster. Antalet veckor auto-anpassas (4–32) från canvasens proportioner så att båda fyller både bredd och höjd; zoom i kuberna ändrar fönstret inom 2–32 veckor:
 
 - Kalendern är en kubvägg i scenen, strax under x-axeln och i samma z-plan som veckoetiketterna. Veckokolumnerna ligger på grafens veckopositioner; de glider kontinuerligt med tidsaxeln och klipps vid plotkanten.
 - Antalet veckor kommer från `visibleWeeksForViewport()`. Kubstorleken följer veckobredden via `dayGridMetrics()`, så dagarna förblir kvadratiska och fyller kolumnerna även när fönstret visar få veckor på en smal skärm eller många veckor vid utzoomning.
-- Veckofönstret i `store.window` är normalt 4–16 hela veckor beroende på viewporten och kan zoomas till 2–32 (`store.calendarZoom`, 50–250 %). Dagens vecka ligger nära mitten som standard; zoomning behåller fönstrets mitt.
+- Veckofönstret i `store.window` är normalt 4–32 hela veckor beroende på skärmens proportioner och kan zoomas inom 2–32 (`store.calendarZoom`, 50–250 %). Dagens vecka ligger nära mitten som standard; zoomning behåller fönstrets mitt.
+- Kameran är **fast** men fit:ar mot scenens synliga innehåll (stapelkuvert, axlar, etiketter och kubvägg) i stället för tomma hörn. Den projicerade ytan centreras och skalas så att den täcker ~97 % av ramen i den begränsande riktningen – därför fyller grafen och kalendern både bredd och höjd på alla skärmproportioner.
 - Dagarna aggregeras på lokal dag och färgas av dominant kategori. Dagens datum är ljusgrått, aktuell vecka har en streckad ram och den valda händelsens dag blir vit och skjuter ut.
 - Dra i den nedre halvan av 3D-vyn för att flytta veckofönstret **kontinuerligt** — `window.from` flyttas i millisekunder, så grafen och kubkolumnerna glider i samma takt. **Skrolla eller nyp** i samma område för att zooma dagskuberna (antalet veckor i fönstret); kameran är fortfarande fast. Veckopilarna i topbaren, **Idag** och datumväljaren flyttar fönstret. Zoomkontrollen visar `N v · P %`; **−** / **+** ändrar zoomfaktorn och mittenknappen återställer till 1:1 (auto-fit). Klick på en dagskub markerar dagens första händelse.
 - Kubkalendern läser `store.windowEvents`, så kategorifiltret slår igenom direkt. Hela det långa intervallet cachas i `store.calendarEvents`, så ett veckobyte kräver ingen ny DuckDB-fråga. Endast hopp utanför intervallet laddar om via `calendarRangeAroundWeek()`.
-- Kameran är **fast**: ingen fri orbit och ingen zoom. Välj en av de fasta vyerna **Iso**, **Fram**, **Vänster**, **Höger** eller **Fågel** i topbaren; `CalendarCanvas` fit:ar in både grafen och kubkalendern genom att projicera scenens extrempunkter för vald riktning.
+- Kameran är **fast**: ingen fri orbit och ingen zoom. Välj en av de fasta vyerna **Iso**, **Fram**, **Vänster**, **Höger** eller **Fågel** i topbaren; kameran räknar om fit:en för vald riktning.
 - 3D-axeln visar ISO-veckor (`v.46`…`v.51`) och veckogränser på golvet.
 
 ## Varför COOP/COEP?

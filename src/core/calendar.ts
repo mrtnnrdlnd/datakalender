@@ -1,14 +1,15 @@
 import { addDays, DAY_MS, startOfLocalDay } from './time';
 
-/** Number of week columns the graph and calendar show at once (desktop maximum). */
+/** Number of week columns in the initial window before the viewport auto-fit runs. */
 export const VISIBLE_WEEKS = 16;
 export const MIN_VISIBLE_WEEKS = 4;
-export const MAX_VISIBLE_WEEKS = VISIBLE_WEEKS;
 /** Manual cube zoom: effective week count and zoom limits. */
 export const MIN_CALENDAR_WEEKS = 2;
 export const MAX_CALENDAR_WEEKS = 32;
 export const MIN_CALENDAR_ZOOM = 0.5;
 export const MAX_CALENDAR_ZOOM = 2.5;
+/** The auto-fit may use the whole week range so the scene fills wide screens too. */
+export const MAX_VISIBLE_WEEKS = MAX_CALENDAR_WEEKS;
 
 export function effectiveWeeks(autoWeeks: number, zoom: number): number {
   const weeks = Math.round(autoWeeks / Math.max(zoom, 0.01));

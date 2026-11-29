@@ -431,8 +431,8 @@ try {
   if (!isolated) throw new Error('Sidan är inte cross-origin isolerad (COOP/COEP saknas).');
   if (canvasCount !== 1) throw new Error(`Förväntade 1 canvas, hittade ${canvasCount}.`);
   if (!canvasFillsMain) throw new Error('3D-canvasen fyller inte hela main-ytan.');
-  if (desktopWeeks < 12) {
-    throw new Error(`Förväntade minst 12 veckor på desktop, fick ${desktopWeeks}.`);
+  if (desktopWeeks < 20) {
+    throw new Error(`Förväntade minst 20 veckor på desktop, fick ${desktopWeeks}.`);
   }
   if (!viewPresetWorked) throw new Error('Kameravyerna kunde inte väljas.');
   if (!weekButtonWorked) throw new Error('Veckopilarna flyttade inte kalenderfönstret.');
