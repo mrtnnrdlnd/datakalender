@@ -25,6 +25,27 @@ npm run smoke        # bygger + röktestar OPFS, workern, canvasen och årshjule
 
 `verify:sql` kräver `web-worker` (devDependency). `smoke` använder Chrome via `playwright-core`; sätt `CHROME_PATH` om Chrome ligger någon annanstans.
 
+## Publicera på GitHub Pages
+
+Appen är helt statisk och kan köras direkt från GitHub Pages.
+
+1. Pusha repot till GitHub och se till att standardgrenen är `main`.
+2. Öppna **Settings → Pages** och välj **Source: GitHub Actions**. (Workflowen försöker även aktivera Pages åt dig.)
+3. Pusha till `main`, eller kör **Actions → Deploy to GitHub Pages → Run workflow**.
+
+Adressen blir `https://<användare>.github.io/<repo>/`.
+
+`.github/workflows/deploy-pages.yml` bygger med `npm ci && npm run build` och publicerar `dist`. `actions/configure-pages` ger rätt bas-path automatiskt – `/<repo>/` för en project site och `/` för en custom domain – och workflowen skickar den till Vite via `APP_BASE`. Därmed hamnar worker-, wasm-, manifest- och service worker-sökvägarna rätt även under ett underbibliotek, och manifestets `start_url`/`scope` är relativa (`./`).
+
+Bra att veta:
+
+- **Ingen COOP/COEP krävs.** GitHub Pages kan inte sätta custom headers, men appen använder den enkeltrådade EH-bundlen, så OPFS, worker och DuckDB-Wasm fungerar utan `crossOriginIsolated`. `public/_headers` ignoreras av GitHub Pages.
+- **OPFS är per origin.** Data som skapats på `localhost` följer inte med. På den publicerade adressen börjar du med **Ladda exempeldata** eller skapar egna händelser.
+- **Uppdateringar:** Service workern (`autoUpdate`) tar nya versioner vid nästa besök; ladda om fliken om en gammal version ligger kvar.
+- **Första inläsningen:** Den valda DuckDB-Wasm-bundlen är cirka 34 MB och laddas första gången, därefter cachar service workern den. Både EH- och MVP-varianten ligger i bygget men bara en hämtas.
+
+Spara gärna den här sidan som app: öppna adressen i Chrome/Edge och välj **Installera** (eller Safari → *Lägg till på hemskärmen*).
+
 ## Funktioner
 
 - **Böjbart årshjul:** En hårdvaruaccelererad HTML5 2D-canvas renderar kalendern enligt Grammar of Graphics. När du zoomar in är tidslinjen helt platt; när du zoomar ut böjs den kontinuerligt ihop till ett slutet årshjul (`k` 0 → 1). Ett år är exakt ett varv: `365,25 × pixelsPerDay = 2πR`.
@@ -98,6 +119,8 @@ Cross-Origin-Embedder-Policy: credentialless
 ```
 
 `public/_headers` innehåller motsvarande för Netlify/Cloudflare Pages. **Safari** stödjer inte `credentialless`; byt till `require-corp` på båda ställena om Safari måste fungera.
+
+GitHub Pages – och andra statiska värdar som inte kan sätta custom headers – kan inte skicka COOP/COEP, och `public/_headers` ignoreras där. Det är inget problem: appen använder den enkeltrådade EH-bundlen och kräver därför varken `crossOriginIsolated` eller `SharedArrayBuffer` (verifierat med worker, OPFS och DuckDB-Wasm via en statisk server utan headers).
 
 Appen använder ändå medvetet den **enkeltrådade EH-bundlen**, inte den trådade COI-bundlen. COI-bygget gav intermittenta korrupta Arrow-resultat efter omladdning (`Reader is not file` / `offset is out of bounds`), vilket gjorde att kalendern ibland visades tom. Snapshotet är litet nog att en tråd räcker. COOP/COEP ligger kvar eftersom de krävs för `SharedArrayBuffer` i utvecklingsservern och gör det enkelt att återinföra trådar om DuckDB-Wasm fixar buggen.
 

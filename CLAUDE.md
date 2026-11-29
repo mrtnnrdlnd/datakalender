@@ -94,3 +94,11 @@ Detta är en helt backend-fri Progressive Web App (PWA) för en datakalender med
 - **Mänsklig bekräftelse:** Mutationsverktygen skapar alltid en pending mutation. `src/state/store.ts` kör `commitMutation()` + eventuell auto-synk när användaren bekräftar. Agenten kan alltså aldrig skriva data själv.
 - **Synk av metadata:** Senast kända GitHub-`sha` och lokala fingeravtryck sparas i IndexedDB. Oförändrade partitioner hoppas över för att spara API-anrop.
 - **Tester:** Core-modulerna (`schema`, `time`, `queries`, `github.sync`-hjälpare) och GoG-modulerna (`projection`, `scales`, `schema`, `scene`) är rena och testas i Vitest utan webbläsare. OPFS-, worker-, canvas- och gestkod verifieras med `npm run typecheck`, `npm run build`, `npm run verify:sql` och `npm run smoke`.
+
+## 10. Publicering (GitHub Pages)
+- **Statisk deploy:** `.github/workflows/deploy-pages.yml` bygger med `npm ci && npm run build` och publicerar `dist` via `actions/upload-pages-artifact` + `actions/deploy-pages`. Ingen backend behövs.
+- **Bas-path:** `vite.config.ts` läser `APP_BASE` via `loadEnv` och normaliserar till `/…/`. Workflowen sätter `APP_BASE` från `actions/configure-pages.outputs.base_path` (blir `/<repo>/` för project sites och `/` för custom domain). Använd inte namnet `BASE_PATH`: Git Bash på Windows skriver om `*PATH`-variabler till Windows-sökvägar.
+- **Relativa PWA-sökvägar:** Manifestets `start_url` och `scope` är `./`, så installation och service worker fungerar under ett underbibliotek. Service workern registreras på `${base}sw.js` och får scope `/<repo>/`.
+- **Ingen COOP/COEP på Pages:** GitHub Pages kan inte sätta custom headers och `public/_headers` ignoreras. Appen får därför aldrig kräva `crossOriginIsolated`/`SharedArrayBuffer`; behåll den enkeltrådade EH-bundlen. Verifierat: worker, OPFS, DuckDB-Wasm (wasm serverad som `application/wasm`) och årshjulet fungerar utan COI.
+- **`.nojekyll`:** `public/.nojekyll` följer med i bygget så att GitHub Pages inte kör Jekyll.
+- **OPFS är per origin:** Data som skapats på `localhost` syns inte på `https://<user>.github.io/<repo>/`. Ladda exempeldata eller skapa händelser på den publicerade adressen.
