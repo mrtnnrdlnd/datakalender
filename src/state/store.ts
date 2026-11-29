@@ -28,6 +28,7 @@ import { DAY_MS, formatRangeLabel, resolvedTimeZone } from '../core/time';
 import {
   SCENE_OVERSCAN_DAYS,
   YEAR_DAYS,
+  clampPeriodDays,
   clampPixelsPerDay,
   computeProjection,
   defaultPixelsPerDay,
@@ -153,6 +154,8 @@ interface CalendarStore {
   categoryFilter: string | null;
   centerMs: number;
   pixelsPerDay: number;
+  /** Calendar period length in days (1–10). */
+  periodDays: number;
   bend: number;
   visibleDays: number;
   viewport: Viewport;
@@ -191,6 +194,7 @@ interface CalendarStore {
   deriveTimeline: () => void;
   setViewport: (width: number, height: number) => void;
   setView: (next: { centerMs?: number; pixelsPerDay?: number }) => void;
+  setPeriodDays: (days: number) => void;
   panDays: (days: number) => void;
   zoomBy: (factor: number) => void;
   zoomToDays: (days: number) => void;
@@ -285,6 +289,7 @@ function dataRangeAround(centerMs: number): TimeWindow {
 interface ViewState {
   centerMs: number;
   pixelsPerDay: number;
+  periodDays: number;
   bend: number;
   visibleDays: number;
   window: TimeWindow;
@@ -294,25 +299,29 @@ function computeViewState(
   centerMs: number,
   pixelsPerDay: number,
   viewport: Viewport,
+  periodDays: number,
 ): ViewState {
   const width = Math.max(viewport.width, 1);
   const height = Math.max(viewport.height, 1);
+  const period = clampPeriodDays(periodDays);
   const geometry = wheelGeometry(width, height);
   const scale = clampPixelsPerDay(
     pixelsPerDay,
     geometry.wheelPixelsPerDay,
-    maxFlatPixelsPerDay(height),
+    maxFlatPixelsPerDay(height, period),
   );
   const frame = computeProjection({
     width,
     height,
     centerMs,
     pixelsPerDay: scale,
+    periodDays: period,
   });
   const days = Math.max(1, windowDaysFor(frame));
   return {
     centerMs,
     pixelsPerDay: scale,
+    periodDays: period,
     bend: frame.k,
     visibleDays: days,
     window: {
@@ -443,8 +452,9 @@ export const useStore = create<CalendarStore>((set, get) => {
   const initialCenter = Date.now();
   const initialView = computeViewState(
     initialCenter,
-    defaultPixelsPerDay(DEFAULT_VIEWPORT.width, DEFAULT_VIEWPORT.height),
+    defaultPixelsPerDay(DEFAULT_VIEWPORT.width, DEFAULT_VIEWPORT.height, 7),
     DEFAULT_VIEWPORT,
+    7,
   );
   const initialRange = dataRangeAround(initialCenter);
   let viewportInitialized = false;
@@ -455,6 +465,7 @@ export const useStore = create<CalendarStore>((set, get) => {
       centerMs,
       pixelsPerDay,
       state.viewport,
+      state.periodDays,
     );
     set(view);
     const fromMs = Date.parse(view.window.from);
@@ -484,6 +495,7 @@ export const useStore = create<CalendarStore>((set, get) => {
     categoryFilter: null,
     centerMs: initialView.centerMs,
     pixelsPerDay: initialView.pixelsPerDay,
+    periodDays: initialView.periodDays,
     bend: initialView.bend,
     visibleDays: initialView.visibleDays,
     viewport: { ...DEFAULT_VIEWPORT },
@@ -520,7 +532,12 @@ export const useStore = create<CalendarStore>((set, get) => {
       try {
         const [settings, presence] = await Promise.all([loadSettings(), secretPresence()]);
         const center = get().centerMs;
-        const view = computeViewState(center, get().pixelsPerDay, get().viewport);
+        const view = computeViewState(
+          center,
+          get().pixelsPerDay,
+          get().viewport,
+          get().periodDays,
+        );
         const range = dataRangeAround(center);
         set({
           settings,
@@ -537,6 +554,7 @@ export const useStore = create<CalendarStore>((set, get) => {
             get().centerMs,
             get().pixelsPerDay,
             get().viewport,
+            get().periodDays,
           ),
         );
         await get().loadCalendarData(range);
@@ -679,7 +697,7 @@ export const useStore = create<CalendarStore>((set, get) => {
       if (!viewportInitialized) {
         viewportInitialized = true;
         get().setView({
-          pixelsPerDay: defaultPixelsPerDay(next.width, next.height),
+          pixelsPerDay: defaultPixelsPerDay(next.width, next.height, get().periodDays),
         });
         return;
       }
@@ -692,6 +710,20 @@ export const useStore = create<CalendarStore>((set, get) => {
         next.centerMs ?? state.centerMs,
         next.pixelsPerDay ?? state.pixelsPerDay,
       );
+    },
+
+    setPeriodDays(days) {
+      const state = get();
+      const next = clampPeriodDays(days);
+      if (next === state.periodDays) return;
+      set({ periodDays: next });
+      get().setView({
+        pixelsPerDay: defaultPixelsPerDay(
+          state.viewport.width,
+          state.viewport.height,
+          next,
+        ),
+      });
     },
 
     panDays(days) {
@@ -723,7 +755,11 @@ export const useStore = create<CalendarStore>((set, get) => {
     resetZoom() {
       const state = get();
       get().setView({
-        pixelsPerDay: defaultPixelsPerDay(state.viewport.width, state.viewport.height),
+        pixelsPerDay: defaultPixelsPerDay(
+          state.viewport.width,
+          state.viewport.height,
+          state.periodDays,
+        ),
       });
     },
 
@@ -748,6 +784,7 @@ export const useStore = create<CalendarStore>((set, get) => {
           get().centerMs,
           get().pixelsPerDay,
           get().viewport,
+          get().periodDays,
         ),
       );
       await get().loadCalendarData(get().calendarRange);

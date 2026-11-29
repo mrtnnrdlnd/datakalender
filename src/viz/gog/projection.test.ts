@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   angleToCanvas,
   bendFromPixelsPerDay,
+  clampPeriodDays,
   clampPixelsPerDay,
   computeProjection,
   defaultPixelsPerDay,
@@ -83,6 +84,33 @@ describe('bending projection', () => {
     expect(frameAt(maxZoom).calendarCell).toBeGreaterThan(
       frameAt(FLAT_PPD).calendarCell * 1.2,
     );
+  });
+
+  it('makes the calendar rows follow the period from 1 to 10 days', () => {
+    expect(clampPeriodDays(0)).toBe(1);
+    expect(clampPeriodDays(11)).toBe(10);
+    for (const periodDays of [1, 3, 7, 10]) {
+      const pixelsPerDay = defaultPixelsPerDay(
+        SIZE.width,
+        SIZE.height,
+        periodDays,
+      );
+      const frame = computeProjection({
+        ...SIZE,
+        centerMs: CENTER,
+        pixelsPerDay,
+        periodDays,
+      });
+      expect(frame.periodDays).toBe(periodDays);
+      expect(frame.calendarCell).toBeCloseTo(frame.weekWidth, 5);
+      expect(frame.calendarCell).toBeCloseTo(periodDays * pixelsPerDay, 5);
+      expect(frame.calendarHeight).toBeCloseTo(
+        frame.calendarHeader + periodDays * frame.calendarCell,
+        5,
+      );
+      expect(frame.plotHeight).toBeGreaterThan(0);
+      expect(frame.Yc - frame.plotHeight).toBeGreaterThanOrEqual(0);
+    }
   });
 
   it('bends monotonically from flat to a closed wheel', () => {

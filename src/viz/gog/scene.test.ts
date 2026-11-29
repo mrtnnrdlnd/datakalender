@@ -3,6 +3,7 @@ import { DAY_MS } from '../../core/time';
 import { hitTestDays, hitTestIntervals } from './marks.canvas';
 import {
   computeProjection,
+  defaultPixelsPerDay,
   windowDaysFor,
   wheelGeometry,
   YEAR_DAYS,
@@ -96,6 +97,37 @@ describe('wheel scene builder', () => {
         .every((label) => !/\d/.test(label.text)),
     ).toBe(true);
     expect(scene.intervals.find((mark) => mark.id === 'event-1')?.selected).toBe(true);
+  });
+
+  it('uses the same period for calendar rows, labels and series buckets', () => {
+    const periodDays = 3;
+    const frame = computeProjection({
+      ...SIZE,
+      centerMs: CENTER,
+      pixelsPerDay: defaultPixelsPerDay(SIZE.width, SIZE.height, periodDays),
+      periodDays,
+    });
+    const days = windowDaysFor(frame);
+    const scene = buildWheelScene({
+      frame,
+      events: EVENTS,
+      window: {
+        from: new Date(CENTER - (days * DAY_MS) / 2).toISOString(),
+        to: new Date(CENTER + (days * DAY_MS) / 2).toISOString(),
+      },
+      maxMetricValue: 8,
+      selectedEventId: null,
+      nowMs: CENTER,
+    });
+    const rows = new Set(
+      scene.days.map((day) => Math.round((day.y0 + day.y1) / 2)),
+    );
+    expect(rows.size).toBe(periodDays);
+    const periodLabels = scene.labels.filter((label) => label.kind === 'week');
+    expect(periodLabels.length).toBeGreaterThan(0);
+    expect(periodLabels.every((label) => /^\d+\/\d+$/.test(label.text))).toBe(true);
+    const line = scene.marks.find((mark) => mark.kind === 'line');
+    expect(line && line.kind === 'line' ? line.points.length : 0).toBeGreaterThan(1);
   });
 
   it('sums each category per week on one shared y scale', () => {

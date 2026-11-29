@@ -202,14 +202,19 @@ function drawLabels(
   ctx.textBaseline = 'middle';
 
   // Week numbers live in the strip between the baseline and the first day row,
-  // so they bend with the same arc as the calendar below them.
-  if (frame.calendarHeader >= 7) {
-    ctx.font = `500 11px ${FONT}`;
+  // so they bend with the same arc as the calendar below them. They stay a
+  // little longer into the zoom-out and fade out as the strip gets too thin.
+  if (frame.calendarHeader >= 3) {
+    const alpha = Math.min(1, Math.max(0, (frame.calendarHeader - 2) / 4));
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = `500 ${frame.calendarHeader >= 8 ? 11 : 9}px ${FONT}`;
     ctx.fillStyle = '#64748b';
-    const weekY = -Math.max(6, frame.calendarHeader * 0.55);
+    const weekY = -Math.max(2, frame.calendarHeader * 0.5);
     for (const label of weeks) {
       drawRotatedLabel(ctx, frame, label.text, label.x, weekY);
     }
+    ctx.restore();
   }
 
   // Months sit just inside the calendar band (below it in flat mode) and are
@@ -255,14 +260,19 @@ function drawCalendarDetails(
 
   ctx.save();
   if (frame.contentLeft >= 18) {
+    // Keep the gutter anchored to the left edge of the calendar band, so the
+    // weekday letters move down with the rows as the curvature grows.
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `600 11px ${FONT}`;
     ctx.fillStyle = '#94a3b8';
-    for (let row = 0; row < 7; row += 1) {
-      const y = frame.Yc + header + (row + 0.5) * cell;
-      if (y < 0 || y > frame.height) continue;
-      ctx.fillText(WEEKDAY_SHORT[row] ?? '', frame.contentLeft / 2, y);
+    const leftX = -frame.viewWidth / 2;
+    if (frame.periodDays === 7) {
+      for (let row = 0; row < 7; row += 1) {
+        const point = projectPoint(frame, leftX, -(header + (row + 0.5) * cell));
+        if (point.sy < 0 || point.sy > frame.height) continue;
+        ctx.fillText(WEEKDAY_SHORT[row] ?? '', frame.contentLeft / 2, point.sy);
+      }
     }
     ctx.strokeStyle = 'rgba(51, 65, 85, 0.55)';
     ctx.lineWidth = 1;
@@ -299,8 +309,19 @@ function drawCalendarDetails(
       ctx.save();
       ctx.translate(point.sx, point.sy);
       ctx.rotate(tangentAngle(frame, xMid));
-      ctx.fillStyle =
-        day.isToday || day.selected ? '#0f172a' : day.count > 0 ? '#dbe5f1' : '#526078';
+      const light = day.isToday || day.selected;
+      ctx.fillStyle = day.isSunday
+        ? '#fb7185'
+        : light
+          ? '#0f172a'
+          : day.count > 0
+            ? '#dbe5f1'
+            : '#526078';
+      if (day.isSunday) {
+        ctx.strokeStyle = 'rgba(2, 6, 23, 0.85)';
+        ctx.lineWidth = Math.max(1, fontSize * 0.16);
+        ctx.strokeText(String(number), 0, 0);
+      }
       ctx.fillText(String(number), 0, 0);
       ctx.restore();
     }
@@ -349,6 +370,7 @@ export function BendingWheelCanvas() {
     shiftKey: boolean;
   } | null>(null);
   const wheelFrameRef = useRef<number | null>(null);
+  const periodDragRef = useRef<{ startY: number; startPeriod: number } | null>(null);
 
   const windowEventCount = useStore((state) => state.windowEvents.length);
   const timelineEventCount = useStore((state) => state.timelineEvents.length);
@@ -359,10 +381,12 @@ export function BendingWheelCanvas() {
   const selectedEventId = useStore((state) => state.selectedEventId);
   const centerMs = useStore((state) => state.centerMs);
   const pixelsPerDay = useStore((state) => state.pixelsPerDay);
+  const periodDays = useStore((state) => state.periodDays);
   const bend = useStore((state) => state.bend);
   const visibleDays = useStore((state) => state.visibleDays);
   const setViewport = useStore((state) => state.setViewport);
   const setView = useStore((state) => state.setView);
+  const setPeriodDays = useStore((state) => state.setPeriodDays);
   const selectEvent = useStore((state) => state.selectEvent);
 
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
@@ -400,8 +424,9 @@ export function BendingWheelCanvas() {
         height: size.height,
         centerMs,
         pixelsPerDay,
+        periodDays,
       }),
-    [size.width, size.height, centerMs, pixelsPerDay],
+    [size.width, size.height, centerMs, pixelsPerDay, periodDays],
   );
 
   const scene = useMemo(
@@ -467,7 +492,7 @@ export function BendingWheelCanvas() {
       const nextPixelsPerDay = clampPixelsPerDay(
         state.pixelsPerDay * factor,
         frame.wheelPixelsPerDay,
-        maxFlatPixelsPerDay(frame.height),
+        maxFlatPixelsPerDay(frame.height, frame.periodDays),
       );
       if (Math.abs(nextPixelsPerDay - state.pixelsPerDay) < 1e-9) return;
       // Zoom about the pointer's horizontal position. Using the linear time
@@ -515,7 +540,11 @@ export function BendingWheelCanvas() {
         movedRef.current = false;
         return;
       }
-      selectAt(localPoint(event.clientX, event.clientY));
+      const point = localPoint(event.clientX, event.clientY);
+      const data = invertPoint(frame, point.x, point.y);
+      const strip = Math.max(frame.calendarHeader, 10);
+      if (data.y <= 0 && data.y >= -strip) return;
+      selectAt(point);
     };
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('click', onClick);
@@ -523,7 +552,7 @@ export function BendingWheelCanvas() {
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('click', onClick);
     };
-  }, [localPoint, selectAt]);
+  }, [frame, localPoint, selectAt]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -575,8 +604,31 @@ export function BendingWheelCanvas() {
         if (!canvas) return;
         const point = localPoint(state.xy[0], state.xy[1]);
         if (state.first) {
+          const data = invertPoint(frame, point.x, point.y);
+          const strip = Math.max(frame.calendarHeader, 10);
+          if (data.y <= 0 && data.y >= -strip) {
+            periodDragRef.current = {
+              startY: point.y,
+              startPeriod: periodDays,
+            };
+            movedRef.current = true;
+            canvas.style.cursor = 'ns-resize';
+            return;
+          }
+          periodDragRef.current = null;
           dragRef.current = { frame, start: point };
           canvas.style.cursor = 'grabbing';
+          return;
+        }
+        if (periodDragRef.current) {
+          const drag = periodDragRef.current;
+          const next = drag.startPeriod + Math.round((drag.startY - point.y) / 20);
+          if (next !== useStore.getState().periodDays) setPeriodDays(next);
+          movedRef.current = true;
+          if (state.last) {
+            periodDragRef.current = null;
+            canvas.style.cursor = 'grab';
+          }
           return;
         }
         if (state.last) {
@@ -615,7 +667,7 @@ export function BendingWheelCanvas() {
         const nextPixelsPerDay = clampPixelsPerDay(
           start.pixelsPerDay * scale,
           start.frame.wheelPixelsPerDay,
-          maxFlatPixelsPerDay(start.frame.height),
+          maxFlatPixelsPerDay(start.frame.height, start.frame.periodDays),
         );
         if (Math.abs(nextPixelsPerDay - start.pixelsPerDay) < 1e-9) return;
         const offset = start.origin.x - start.frame.Xc;
@@ -627,9 +679,14 @@ export function BendingWheelCanvas() {
       },
       onMove: (state) => {
         const canvas = canvasRef.current;
-        if (!canvas || dragRef.current) return;
+        if (!canvas || dragRef.current || periodDragRef.current) return;
         const point = localPoint(state.xy[0], state.xy[1]);
         const data = invertPoint(frame, point.x, point.y);
+        const strip = Math.max(frame.calendarHeader, 10);
+        if (data.y <= 0 && data.y >= -strip) {
+          canvas.style.cursor = 'ns-resize';
+          return;
+        }
         const day = data.y < 0 ? hitTestDays(scene.days, data.x, data.y) : null;
         const eventPoint =
           data.y >= 0 ? hitTestPoints(scene.marks, data.x, data.y) : null;
@@ -690,14 +747,15 @@ export function BendingWheelCanvas() {
         data-cell={frame.calendarCell.toFixed(2)}
         data-week-width={frame.weekWidth.toFixed(2)}
         data-plot-height={frame.plotHeight.toFixed(1)}
-        aria-label="Böjbart årshjul med veckokalender. Dra för att panorera, skrolla eller nyp för att zooma, klicka för att välja en dag eller händelse."
+        data-period={periodDays}
+        aria-label="Böjbart årshjul med periodkalender. Dra för att panorera, skrolla eller nyp för att zooma, dra i veckoraden upp/ner för att ändra perioden (1–10 dagar), klicka för att välja en dag eller händelse."
         onKeyDown={handleKeyDown}
         {...bind()}
       />
       <div className="pointer-events-none absolute left-4 top-2 z-10 hidden max-w-[calc(100%-2rem)] select-none sm:block">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
           <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">
-            Veckoserier
+            Periodserier
           </span>
           {categories.length === 0 && <span className="text-slate-500">Inga kategorier än</span>}
           {categories.map((category) => (

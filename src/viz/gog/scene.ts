@@ -2,12 +2,12 @@ import {
   isoWeekNumber,
   localDayKey,
   monthShort,
-  startOfWeek,
 } from '../../core/calendar';
 import { DAY_MS, addDays, startOfLocalDay } from '../../core/time';
 import {
   SCENE_OVERSCAN_DAYS,
   YEAR_DAYS,
+  clampPeriodDays,
   timeToX,
   type ProjectionFrame,
 } from './projection';
@@ -67,14 +67,43 @@ function monthStarts(fromMs: number, toMs: number): number[] {
   return starts;
 }
 
-function weekStartsBetween(fromMs: number, toMs: number): number[] {
+/** Fixed Monday anchor so periods stay in place while panning and 7 keeps ISO weeks. */
+const PERIOD_EPOCH = new Date(2020, 0, 6);
+const PERIOD_EPOCH_MS = startOfLocalDay(PERIOD_EPOCH).getTime();
+
+function dayIndex(dayMs: number): number {
+  return Math.round(
+    (startOfLocalDay(new Date(dayMs)).getTime() - PERIOD_EPOCH_MS) / DAY_MS,
+  );
+}
+
+function periodIndexFor(dayMs: number, periodDays: number): number {
+  return Math.floor(dayIndex(dayMs) / periodDays);
+}
+
+function periodStartDate(index: number, periodDays: number): Date {
+  return addDays(PERIOD_EPOCH, index * periodDays);
+}
+
+function periodStartsBetween(
+  fromMs: number,
+  toMs: number,
+  periodDays: number,
+): number[] {
   const starts: number[] = [];
-  let cursor = startOfWeek(new Date(fromMs));
-  for (let guard = 0; guard < 200 && cursor.getTime() <= toMs; guard += 1) {
+  let index = periodIndexFor(fromMs, periodDays);
+  let cursor = periodStartDate(index, periodDays);
+  for (let guard = 0; guard < 500 && cursor.getTime() <= toMs; guard += 1) {
     starts.push(cursor.getTime());
-    cursor = addDays(cursor, 7);
+    index += 1;
+    cursor = periodStartDate(index, periodDays);
   }
   return starts;
+}
+
+function periodLabel(date: Date, periodDays: number): string {
+  if (periodDays === 7) return String(isoWeekNumber(date));
+  return `${date.getDate()}/${date.getMonth() + 1}`;
 }
 
 function collectDayStats(events: readonly VizEvent[]): Map<string, DayStats> {
@@ -118,7 +147,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   const { frame, events, window, maxMetricValue, selectedEventId } = input;
   const fromMs = Date.parse(window.from);
   const toMs = Date.parse(window.to);
-  // Render extra weeks outside the viewport so cells and series slide in from
+  // Render extra periods outside the viewport so cells and series slide in from
   // off-screen instead of popping in at the edge. Near the closed wheel there
   // is no room for overscan: the whole year is already visible.
   const visibleSpanDays = (toMs - fromMs) / DAY_MS;
@@ -147,39 +176,51 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     ? localDayKey(new Date(selectedEvent.startMs))
     : null;
 
-  // One shared weekly series per category. Missing weeks are zero, so the line
-  // and its filled area are continuous instead of popping between buckets.
-  const weekly = new Map<string, Map<number, number>>();
+  const periodDays = clampPeriodDays(frame.periodDays);
+  const periodMs = periodDays * DAY_MS;
+
+  // One shared series per category and calendar period. Missing periods are
+  // zero, so the lines and filled areas stay continuous while panning.
+  const byPeriod = new Map<string, Map<number, number>>();
   const categoryTotals = new Map<string, number>();
   for (const event of events) {
-    const weekStartMs = startOfWeek(new Date(event.startMs)).getTime();
-    let byWeek = weekly.get(event.category);
-    if (!byWeek) {
-      byWeek = new Map();
-      weekly.set(event.category, byWeek);
+    const periodStartMs = periodStartDate(
+      periodIndexFor(event.startMs, periodDays),
+      periodDays,
+    ).getTime();
+    let series = byPeriod.get(event.category);
+    if (!series) {
+      series = new Map();
+      byPeriod.set(event.category, series);
     }
-    byWeek.set(weekStartMs, (byWeek.get(weekStartMs) ?? 0) + event.value);
+    series.set(periodStartMs, (series.get(periodStartMs) ?? 0) + event.value);
     categoryTotals.set(
       event.category,
       (categoryTotals.get(event.category) ?? 0) + event.value,
     );
   }
 
-  const weeks = weekStartsBetween(sceneFromMs, sceneToMs + 7 * DAY_MS);
-  let maxWeekly = 1;
-  for (const byWeek of weekly.values()) {
-    for (const weekStartMs of weeks) {
-      const sum = byWeek.get(weekStartMs) ?? 0;
-      if (sum > maxWeekly) maxWeekly = sum;
+  const periods = periodStartsBetween(sceneFromMs, sceneToMs + periodMs, periodDays);
+  let maxPeriod = 1;
+  for (const series of byPeriod.values()) {
+    for (const periodStartMs of periods) {
+      const sum = series.get(periodStartMs) ?? 0;
+      if (sum > maxPeriod) maxPeriod = sum;
     }
   }
-  const scaleMax = Math.max(1, maxMetricValue, maxWeekly);
+  const scaleMax = Math.max(1, maxMetricValue, maxPeriod);
   const metricScale = createMetricScale(scaleMax, frame.plotHeight);
 
-  const eventWeekSum = new Map<string, number>();
+  const eventPeriodSum = new Map<string, number>();
   for (const event of events) {
-    const weekStartMs = startOfWeek(new Date(event.startMs)).getTime();
-    eventWeekSum.set(event.id, weekly.get(event.category)?.get(weekStartMs) ?? 0);
+    const periodStartMs = periodStartDate(
+      periodIndexFor(event.startMs, periodDays),
+      periodDays,
+    ).getTime();
+    eventPeriodSum.set(
+      event.id,
+      byPeriod.get(event.category)?.get(periodStartMs) ?? 0,
+    );
   }
 
   const areaMarks: AreaMark[] = [];
@@ -209,18 +250,17 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     opacity: 0.32,
   });
 
-  const orderedCategories = [...weekly.keys()].sort(
+  const orderedCategories = [...byPeriod.keys()].sort(
     (a, b) => (categoryTotals.get(b) ?? 0) - (categoryTotals.get(a) ?? 0),
   );
   orderedCategories.forEach((category, index) => {
-    const byWeek = weekly.get(category);
-    if (!byWeek) return;
-    const points = weeks.map((weekStartMs) => {
-      const weekEndMs = addDays(new Date(weekStartMs), 7).getTime();
-      const middle = (weekStartMs + weekEndMs) / 2;
+    const series = byPeriod.get(category);
+    if (!series) return;
+    const points = periods.map((periodStartMs) => {
+      const middle = periodStartMs + periodMs / 2;
       return {
         x: timeToX(frame, middle),
-        y: metricScale(byWeek.get(weekStartMs) ?? 0),
+        y: metricScale(series.get(periodStartMs) ?? 0),
       };
     });
     if (points.length < 2) return;
@@ -244,26 +284,31 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   const header = Math.max(frame.calendarHeader, 0);
   const gapY = Math.min(5, cell * 0.1);
 
-  let cursor = startOfWeek(new Date(sceneFromMs));
-  const lastWeekStart = startOfWeek(new Date(sceneToMs));
-  const lastDay = addDays(lastWeekStart, 6).getTime();
-  for (let guard = 0; guard < DAY_RANGE_GUARD; guard += 1) {
-    if (cursor.getTime() > lastDay) break;
+  const firstPeriodIndex = periodIndexFor(sceneFromMs, periodDays);
+  const lastPeriodIndex = periodIndexFor(sceneToMs, periodDays);
+  for (
+    let index = firstPeriodIndex, guard = 0;
+    index <= lastPeriodIndex && guard < DAY_RANGE_GUARD;
+    index += 1, guard += 1
+  ) {
     if (days.length >= MAX_DAY_CELLS) break;
-    const weekStart = startOfWeek(cursor);
-    const weekEnd = addDays(weekStart, 7);
-    const weekX0 = timeToX(frame, weekStart.getTime());
-    const weekX1 = timeToX(frame, weekEnd.getTime());
-    const key = localDayKey(cursor);
-    const stats = dayStats.get(key);
-    const count = stats?.count ?? 0;
-    const row = (cursor.getDay() + 6) % 7;
-    const top = -(header + row * cell);
-    const bottom = -(header + (row + 1) * cell);
-    const gapX = Math.min(5, Math.abs(weekX1 - weekX0) * 0.1);
-    const x0 = Math.min(weekX0, weekX1) + gapX / 2;
-    const x1 = Math.max(weekX0, weekX1) - gapX / 2;
-    if (x1 > x0) {
+    const periodStart = periodStartDate(index, periodDays);
+    const periodEnd = addDays(periodStart, periodDays);
+    const periodX0 = timeToX(frame, periodStart.getTime());
+    const periodX1 = timeToX(frame, periodEnd.getTime());
+    const gapX = Math.min(5, Math.abs(periodX1 - periodX0) * 0.1);
+    const x0 = Math.min(periodX0, periodX1) + gapX / 2;
+    const x1 = Math.max(periodX0, periodX1) - gapX / 2;
+    if (x1 <= x0) continue;
+
+    for (let row = 0; row < periodDays; row += 1) {
+      if (days.length >= MAX_DAY_CELLS) break;
+      const dayDate = addDays(periodStart, row);
+      const key = localDayKey(dayDate);
+      const stats = dayStats.get(key);
+      const count = stats?.count ?? 0;
+      const top = -(header + row * cell);
+      const bottom = -(header + (row + 1) * cell);
       const y0 = bottom + gapY / 2;
       const y1 = top - gapY / 2;
 
@@ -306,15 +351,16 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
         count,
         isToday: key === todayKey,
         selected: key === selectedDayKey,
+        isSunday: dayDate.getDay() === 0,
         firstEventId: stats?.firstEventId,
       });
     }
-    cursor = addDays(cursor, 1);
   }
 
   const showDays = frame.pixelsPerDay >= 26;
-  const showWeeks = frame.pixelsPerDay >= 5;
-  const showWeekLabels = showWeeks && 7 * frame.pixelsPerDay >= 34;
+  const periodWidth = periodDays * frame.pixelsPerDay;
+  const showWeeks = periodWidth >= 8;
+  const showWeekLabels = periodWidth >= (periodDays === 7 ? 12 : 20);
 
   if (showDays) {
     let dayCursor = startOfLocalDay(new Date(sceneFromMs));
@@ -334,9 +380,8 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   }
 
   if (showWeeks) {
-    let weekCursor = startOfWeek(new Date(sceneFromMs));
-    for (let guard = 0; guard < 200 && weekCursor.getTime() <= sceneToMs; guard += 1) {
-      const start = weekCursor.getTime();
+    for (const start of periods) {
+      if (start > sceneToMs) continue;
       ruleMarks.push({
         kind: 'rule',
         x: timeToX(frame, start),
@@ -350,11 +395,10 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
       if (showWeekLabels) {
         labels.push({
           kind: 'week',
-          text: String(isoWeekNumber(weekCursor)),
-          x: timeToX(frame, start + (7 * DAY_MS) / 2),
+          text: periodLabel(new Date(start), periodDays),
+          x: timeToX(frame, start + periodMs / 2),
         });
       }
-      weekCursor = addDays(weekCursor, 7);
     }
   }
 
@@ -441,7 +485,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
       Math.max(event.endMs ?? event.startMs + MIN_EVENT_MS, event.startMs + MIN_EVENT_MS),
     );
     const end = Math.max(rawEnd, start + Math.max(4, frame.pixelsPerDay * 0.5));
-    const seriesY = Math.max(metricScale(eventWeekSum.get(event.id) ?? 0), 0);
+    const seriesY = Math.max(metricScale(eventPeriodSum.get(event.id) ?? 0), 0);
     const selected = event.id === selectedEventId;
     intervals.push({
       kind: 'interval',

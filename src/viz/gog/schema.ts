@@ -91,6 +91,7 @@ export const CalendarDayMarkSchema = z.object({
   count: z.number().int().min(0),
   isToday: z.boolean().default(false),
   selected: z.boolean().default(false),
+  isSunday: z.boolean().default(false),
   firstEventId: z.string().min(1).optional(),
 });
 export type CalendarDayMark = z.infer<typeof CalendarDayMarkSchema>;

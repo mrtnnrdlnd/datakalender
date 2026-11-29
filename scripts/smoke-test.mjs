@@ -129,6 +129,37 @@ try {
     seededView.cell > 0 && Math.abs(seededView.cell - seededView.weekWidth) < 0.6;
   await page.screenshot({ path: resolve(outDir, 'smoke-flat.png') });
 
+  // Dragging the period strip up/down changes the calendar and series period.
+  const periodBefore = Number(
+    await page.locator('canvas').getAttribute('data-period'),
+  );
+  const dragPeriod = async (deltaY) => {
+    const baseline = Number(
+      await page.locator('canvas').getAttribute('data-baseline'),
+    );
+    const box = await page.locator('canvas').boundingBox();
+    if (!box) return;
+    const x = box.x + box.width / 2;
+    const y = box.y + baseline + 8;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + deltaY, { steps: 30 });
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+  };
+  await dragPeriod(-40);
+  const periodAfterUp = Number(
+    await page.locator('canvas').getAttribute('data-period'),
+  );
+  await dragPeriod(40);
+  const periodAfterDown = Number(
+    await page.locator('canvas').getAttribute('data-period'),
+  );
+  const periodWorked =
+    periodBefore === 7 &&
+    periodAfterUp > periodBefore &&
+    periodAfterDown === periodBefore;
+
   // The topbar date field shows the centre date and the arrows shift it.
   const dateBeforeArrows = await page
     .locator('input[aria-label="Gå till datum"]')
@@ -425,6 +456,10 @@ try {
         initialView,
         seededView,
         cellsAreSquare,
+        periodBefore,
+        periodAfterUp,
+        periodAfterDown,
+        periodWorked,
         partialView,
         partialBendWorked,
         wheelView,
@@ -480,6 +515,11 @@ try {
   }
   if (!partialBendWorked) {
     throw new Error(`Delvis böjning gav bend=${partialView.bend}.`);
+  }
+  if (!periodWorked) {
+    throw new Error(
+      `Perioddragningen gav ${periodBefore} -> ${periodAfterUp} -> ${periodAfterDown}.`,
+    );
   }
   if (seededView.events < 20) {
     throw new Error(`Exempeldata gav bara ${seededView.events} händelser.`);

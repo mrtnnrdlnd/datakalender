@@ -18,8 +18,10 @@ import { DAY_MS } from '../../core/time';
 export const YEAR_DAYS = 365.25;
 export const TAU = Math.PI * 2;
 export const FLAT_EPSILON = 1e-4;
-export const MAX_PIXELS_PER_DAY = 160;
+export const MAX_PIXELS_PER_DAY = 2000;
 export const CALENDAR_ROWS = 7;
+export const MIN_PERIOD_DAYS = 1;
+export const MAX_PERIOD_DAYS = 10;
 /** Extra days rendered outside the viewport so cells and series do not pop in. */
 export const SCENE_OVERSCAN_DAYS = 35;
 
@@ -39,6 +41,11 @@ const WHEEL_CENTER_RATIO = 0.52;
 export function smoothstep(value: number): number {
   const t = Math.min(1, Math.max(0, value));
   return t * t * (3 - 2 * t);
+}
+
+/** The calendar period is a whole number of days from 1 (daily) to 10. */
+export function clampPeriodDays(days: number): number {
+  return Math.min(MAX_PERIOD_DAYS, Math.max(MIN_PERIOD_DAYS, Math.round(days)));
 }
 
 export interface WheelGeometry {
@@ -87,18 +94,23 @@ export interface FlatGeometry {
   plotHeight: number;
 }
 
-function flatGeometry(height: number, pixelsPerDay: number): FlatGeometry {
+function flatGeometry(
+  height: number,
+  pixelsPerDay: number,
+  periodDays: number,
+): FlatGeometry {
   const h = Math.max(height, 1);
+  const rows = clampPeriodDays(periodDays);
   const topMargin = Math.max(h * FLAT_TOP_RATIO, 64);
   const bottomMargin = Math.max(h * FLAT_BOTTOM_RATIO, 24);
   const availableHeight = Math.max(h - topMargin - bottomMargin, 160);
   const header = Math.min(CALENDAR_HEADER, availableHeight * 0.2);
-  // Day cells are cubes: their side equals the week's width on the shared time
-  // axis. Zooming therefore grows the calendar band, and the dynamic maximum
-  // zoom (see maxFlatPixelsPerDay) keeps a minimum plot height.
-  const weekWidth = CALENDAR_ROWS * Math.max(pixelsPerDay, 1e-6);
+  // Day cells are cubes: their side equals the period's width on the shared time
+  // axis, i.e. `periodDays × pixelsPerDay`. Zooming grows the calendar band, and
+  // the dynamic maximum zoom (see maxFlatPixelsPerDay) keeps a minimum plot.
+  const weekWidth = rows * Math.max(pixelsPerDay, 1e-6);
   const cell = weekWidth;
-  const calendarHeight = header + CALENDAR_ROWS * cell;
+  const calendarHeight = header + rows * cell;
   const baselineY = h - bottomMargin - calendarHeight;
   const plotHeight = Math.max(baselineY - topMargin, 60);
   return {
@@ -133,33 +145,37 @@ function flatMargins(height: number): {
  * Largest flat zoom that still leaves the graph a minimum height. Beyond this
  * the calendar would push the baseline off-screen, so the gestures stop there.
  */
-export function maxFlatPixelsPerDay(height: number): number {
+export function maxFlatPixelsPerDay(height: number, periodDays = CALENDAR_ROWS): number {
   const h = Math.max(height, 1);
+  const rows = clampPeriodDays(periodDays);
   const { availableHeight } = flatMargins(h);
   const header = Math.min(CALENDAR_HEADER, availableHeight * 0.2);
   const minPlot = Math.max(h * MIN_PLOT_RATIO, MIN_PLOT_PIXELS);
-  const maxCell = Math.max(
-    (availableHeight - header - minPlot) / CALENDAR_ROWS,
-    MIN_CELL,
-  );
-  return Math.max(maxCell / CALENDAR_ROWS, 1e-6);
+  const maxCell = Math.max((availableHeight - header - minPlot) / rows, MIN_CELL);
+  return Math.max(maxCell / rows, 1e-6);
 }
 
 /**
- * Default zoom: the week calendar fills roughly 44 % of the available height
+ * Default zoom: the period calendar fills roughly 44 % of the available height
  * with square day cells and the graph gets the rest. The timeline is flat at
- * this scale.
+ * this scale. `periodDays` rows of `periodDays × pixelsPerDay` squares give the
+ * default cell size.
  */
-export function defaultPixelsPerDay(width: number, height: number): number {
+export function defaultPixelsPerDay(
+  width: number,
+  height: number,
+  periodDays = CALENDAR_ROWS,
+): number {
   const h = Math.max(height, 1);
+  const rows = clampPeriodDays(periodDays);
   const { availableHeight } = flatMargins(h);
   const calendarTarget = availableHeight * CALENDAR_SHARE;
   const header = Math.min(CALENDAR_HEADER, calendarTarget * 0.2);
-  const square = Math.max((calendarTarget - header) / (CALENDAR_ROWS * CALENDAR_ROWS), 0.5);
+  const square = Math.max((calendarTarget - header) / (rows * rows), 0.5);
   const wheel = wheelGeometry(width, height).wheelPixelsPerDay;
   // Stay clearly on the flat side of the bend, even on very short viewports.
   const preferred = Math.max(4, square, wheel * 1.25);
-  return Math.max(Math.min(preferred, maxFlatPixelsPerDay(h)), wheel * 1.25);
+  return Math.max(Math.min(preferred, maxFlatPixelsPerDay(h, rows)), wheel * 1.25);
 }
 
 /**
@@ -199,6 +215,8 @@ export interface ProjectionFrame {
   height: number;
   centerMs: number;
   pixelsPerDay: number;
+  /** Calendar period length in days (1–10). */
+  periodDays: number;
   /** Bend factor, 0 = flat, 1 = closed year wheel. */
   k: number;
   W_year: number;
@@ -219,7 +237,7 @@ export interface ProjectionFrame {
   calendarHeader: number;
   /** Width of one day cell in pixels. */
   calendarCell: number;
-  /** Time width of one week in pixels. */
+  /** Time width of one calendar column (one period) in pixels. */
   weekWidth: number;
   flatPlotHeight: number;
   flatCalendarHeight: number;
@@ -233,15 +251,18 @@ export interface ProjectionInput {
   height: number;
   centerMs: number;
   pixelsPerDay: number;
+  /** Calendar period length in days; defaults to a week. */
+  periodDays?: number;
 }
 
 export function computeProjection(input: ProjectionInput): ProjectionFrame {
   const width = Math.max(input.width, 1);
   const height = Math.max(input.height, 1);
   const pixelsPerDay = Math.max(input.pixelsPerDay, 1e-6);
+  const periodDays = clampPeriodDays(input.periodDays ?? CALENDAR_ROWS);
   const wheel = wheelGeometry(width, height);
-  const flat = flatGeometry(height, pixelsPerDay);
-  const flatPixelsPerDay = defaultPixelsPerDay(width, height);
+  const flat = flatGeometry(height, pixelsPerDay, periodDays);
+  const flatPixelsPerDay = defaultPixelsPerDay(width, height, periodDays);
   const k = bendFromPixelsPerDay(
     pixelsPerDay,
     wheel.wheelPixelsPerDay,
@@ -259,7 +280,7 @@ export function computeProjection(input: ProjectionInput): ProjectionFrame {
   const calendarHeight =
     flat.calendarHeight + (wheel.wheelCalendarHeight - flat.calendarHeight) * eased;
   const calendarCell =
-    flat.cell + (wheel.wheelCalendarHeight / CALENDAR_ROWS - flat.cell) * eased;
+    flat.cell + (wheel.wheelCalendarHeight / periodDays - flat.cell) * eased;
   const calendarHeader = flat.header * (1 - eased);
   const contentLeft = CALENDAR_GUTTER * (1 - eased);
   const viewWidth = width - contentLeft;
@@ -269,6 +290,7 @@ export function computeProjection(input: ProjectionInput): ProjectionFrame {
     height,
     centerMs: input.centerMs,
     pixelsPerDay,
+    periodDays,
     k,
     W_year,
     Xc: contentLeft + viewWidth / 2,

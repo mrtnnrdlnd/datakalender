@@ -130,12 +130,16 @@ function WheelZoomControl() {
   const visibleDays = useStore((state) => state.visibleDays);
   const bend = useStore((state) => state.bend);
   const viewport = useStore((state) => state.viewport);
+  const periodDays = useStore((state) => state.periodDays);
   const zoomBy = useStore((state) => state.zoomBy);
   const zoomToWheel = useStore((state) => state.zoomToWheel);
   const resetZoom = useStore((state) => state.resetZoom);
   const geometry = wheelGeometry(viewport.width, viewport.height);
   const wheel = bend > 0.98;
-  const maxZoom = Math.min(MAX_PIXELS_PER_DAY, maxFlatPixelsPerDay(viewport.height));
+  const maxZoom = Math.min(
+    MAX_PIXELS_PER_DAY,
+    maxFlatPixelsPerDay(viewport.height, periodDays),
+  );
 
   return (
     <div
