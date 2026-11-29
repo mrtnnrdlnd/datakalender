@@ -490,6 +490,47 @@ function drawCalendarDetails(
   ctx.restore();
 }
 
+function drawYearSeam(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectionFrame,
+): void {
+  // Only the closed wheel has a seam: fades in over the last bit of the bend.
+  if (frame.k < 0.985) return;
+  const alpha = smoothstep((frame.k - 0.985) / 0.015);
+  if (alpha <= 0.01) return;
+  const inner = Math.max(frame.R - frame.calendarHeight, 0);
+  const outer = frame.R + frame.plotHeight;
+  const x = frame.Xc;
+  const top = frame.cy + inner;
+  const height = outer - inner;
+  const shadowWidth = Math.min(96, Math.max(36, frame.R * 0.3));
+  // The newer sheet slightly overhangs the older one.
+  const edge = x + 4;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(frame.Xc, frame.cy, outer, 0, TAU);
+  ctx.arc(frame.Xc, frame.cy, inner, 0, TAU, true);
+  ctx.clip();
+  ctx.globalAlpha = alpha;
+
+  // The newer year (right of the seam) lies on top and casts a shadow back
+  // over the older year, so the two ends read as one sheet sliding under.
+  const shadow = ctx.createLinearGradient(edge, 0, edge - shadowWidth, 0);
+  shadow.addColorStop(0, 'rgba(2, 6, 23, 0.86)');
+  shadow.addColorStop(0.3, 'rgba(2, 6, 23, 0.48)');
+  shadow.addColorStop(1, 'rgba(2, 6, 23, 0)');
+  ctx.fillStyle = shadow;
+  ctx.fillRect(edge - shadowWidth, top, shadowWidth, height);
+
+  // The thickness of the newer sheet and its lit edge.
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.62)';
+  ctx.fillRect(edge - 3, top, 3, height);
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.38)';
+  ctx.fillRect(edge, top, 1.5, height);
+  ctx.restore();
+}
+
 function drawWheel(
   ctx: CanvasRenderingContext2D,
   frame: ProjectionFrame,
@@ -510,6 +551,7 @@ function drawWheel(
   ctx.restore();
   drawValueLabels(ctx, frame, scene.valueMax);
   drawCalendarDetails(ctx, frame, scene, dpr);
+  drawYearSeam(ctx, frame);
   drawLabels(ctx, frame, scene);
   drawYearLabels(ctx, frame, scene);
 }
