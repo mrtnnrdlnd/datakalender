@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { useStore } from '../state/store';
 import {
   WEEKDAY_SHORT,
+  isoWeekNumber,
   localDayKey,
   monthShort,
   sameLocalDay,
@@ -12,15 +13,20 @@ import {
 import { addDays } from '../core/time';
 import { colorForCategory } from '../core/palette';
 import type { CalendarEvent } from '../core/schema/event.schema';
-import { WORLD_SPAN_X, calendarZFor } from './layout';
+import {
+  DAY_CUBE_PITCH,
+  DAY_CUBE_SIZE,
+  DAY_GRID_DAYS,
+  DAY_GRID_TOP_Y,
+  DAY_GRID_WEEKS,
+  WORLD_SPAN_X,
+  calendarZFor,
+} from './layout';
 
-const WEEK_COUNT = 6;
-const DAY_COUNT = 7;
-const ROW_PITCH = 1;
-const CUBE_WIDTH = 3.6;
-const CUBE_HEIGHT = 0.72;
-const CUBE_DEPTH = 0.72;
-const TOP_ROW_CENTER = -0.62;
+const WEEK_COUNT = DAY_GRID_WEEKS;
+const DAY_COUNT = DAY_GRID_DAYS;
+const CUBE_SIZE = DAY_CUBE_SIZE;
+const PITCH = DAY_CUBE_PITCH;
 const EMPTY_COLOR = '#172033';
 const TODAY_COLOR = '#d8d8d8';
 
@@ -119,7 +125,7 @@ function weekX(week: number): number {
 }
 
 function rowY(day: number): number {
-  return TOP_ROW_CENTER - day * ROW_PITCH;
+  return DAY_GRID_TOP_Y - day * PITCH;
 }
 
 function buildDayIndex(events: readonly CalendarEvent[]): Map<string, DayAggregate> {
@@ -178,10 +184,11 @@ function monthRuns(weeks: readonly VisibleWeek[]): { label: string; from: number
 }
 
 /**
- * The week calendar as a wall of day cubes under the graph's X axis. Six
- * columns (weeks) times seven rows (days) aligned with the week ticks above.
- * Dragging or wheeling over the lower half of the canvas moves the six-week
- * window; clicking a cube selects that day's first event.
+ * The week calendar as a wall of square day cubes under the graph's X axis.
+ * Columns sit at the graph's week positions and share the x-axis label plane,
+ * so both views use the same time axis. Dragging or wheeling over the lower
+ * half of the canvas moves the six-week window; clicking a cube selects that
+ * day's first event.
  */
 export function DayCubes() {
   const windowEvents = useStore((state) => state.windowEvents);
@@ -197,7 +204,7 @@ export function DayCubes() {
 
   const laneCount = Math.max(catalogCategories.length, 1);
   const calendarZ = calendarZFor(laneCount);
-  const labelZ = calendarZ + CUBE_DEPTH / 2 + 0.03;
+  const labelZ = calendarZ + CUBE_SIZE / 2 + 0.03;
 
   const dayIndex = useMemo(() => buildDayIndex(windowEvents), [windowEvents]);
 
@@ -220,8 +227,8 @@ export function DayCubes() {
   );
 
   const months = monthRuns(weeks);
-  const monthY = rowY(DAY_COUNT - 1) - CUBE_HEIGHT / 2 - 0.45;
-  const weekdayX = weekX(0) - CUBE_WIDTH / 2 - 1.05;
+  const monthY = rowY(DAY_COUNT - 1) - CUBE_SIZE / 2 - 0.55;
+  const weekdayX = weekX(0) - CUBE_SIZE / 2 - 0.7;
 
   useLayoutEffect(() => {
     const mesh = meshRef.current;
@@ -254,11 +261,11 @@ export function DayCubes() {
           color.multiplyScalar(0.92 + Math.min(aggregate?.count ?? 1, 4) * 0.04);
         }
 
-        dummy.position.set(weekX(week), rowY(day), calendarZ + (isSelected ? 0.1 : 0));
+        dummy.position.set(weekX(week), rowY(day), calendarZ + (isSelected ? 0.09 : 0));
         dummy.scale.set(
-          CUBE_WIDTH * (isSelected ? 1.05 : 1),
-          CUBE_HEIGHT,
-          CUBE_DEPTH + (isSelected ? 0.24 : 0),
+          CUBE_SIZE * (isSelected ? 1.06 : 1),
+          CUBE_SIZE * (isSelected ? 1.06 : 1),
+          CUBE_SIZE + (isSelected ? 0.18 : 0),
         );
         dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
@@ -291,10 +298,10 @@ export function DayCubes() {
   const frameGeometry = useMemo(() => {
     if (currentWeekIndex < 0) return null;
     const centerX = weekX(currentWeekIndex);
-    const halfWidth = CUBE_WIDTH / 2 + 0.12;
-    const top = rowY(0) + CUBE_HEIGHT / 2 + 0.12;
-    const bottom = rowY(DAY_COUNT - 1) - CUBE_HEIGHT / 2 - 0.12;
-    const z = calendarZ + CUBE_DEPTH / 2 + 0.05;
+    const halfWidth = CUBE_SIZE / 2 + 0.08;
+    const top = rowY(0) + CUBE_SIZE / 2 + 0.08;
+    const bottom = rowY(DAY_COUNT - 1) - CUBE_SIZE / 2 - 0.08;
+    const z = calendarZ + CUBE_SIZE / 2 + 0.05;
     const left = centerX - halfWidth;
     const right = centerX + halfWidth;
     const topLeft = new THREE.Vector3(left, top, z);
@@ -441,20 +448,22 @@ export function DayCubes() {
     document.body.style.cursor = '';
   };
 
+  const panelTop = -0.5;
+  const panelBottom = monthY - 0.35;
   const panelWidth = WORLD_SPAN_X + 1.6;
-  const panelHeight = DAY_COUNT * ROW_PITCH + 1.1;
-  const panelCenterY = rowY(0) + CUBE_HEIGHT / 2 - panelHeight / 2 + 0.05;
+  const panelHeight = panelTop - panelBottom;
+  const panelCenterY = (panelTop + panelBottom) / 2;
   const monthCenterX = (from: number, to: number): number =>
     (weekX(from) + weekX(to)) / 2;
 
   return (
     <group>
       {/* Backing panel under the x-axis */}
-      <mesh position={[0, panelCenterY, calendarZ - 0.5]}>
+      <mesh position={[0, panelCenterY, calendarZ - 0.35]}>
         <planeGeometry args={[panelWidth, panelHeight]} />
         <meshBasicMaterial color="#0a1120" transparent opacity={0.78} depthWrite={false} />
       </mesh>
-      <mesh position={[0, rowY(0) + CUBE_HEIGHT / 2 + 0.18, calendarZ + 0.05]}>
+      <mesh position={[0, panelTop + 0.1, calendarZ + 0.02]}>
         <boxGeometry args={[panelWidth, 0.035, 0.05]} />
         <meshBasicMaterial color="#64748b" transparent opacity={0.55} />
       </mesh>
@@ -478,14 +487,25 @@ export function DayCubes() {
         />
       </instancedMesh>
 
+      {/* Week numbers above the columns */}
+      {weeks.map((week, weekIndex) => (
+        <TextSprite
+          key={`week-${week.start.getTime()}`}
+          text={`v.${isoWeekNumber(week.start)}`}
+          color={weekIndex === currentWeekIndex ? '#67e8f9' : '#64748b'}
+          position={[weekX(weekIndex), -0.26, labelZ]}
+          height={0.34}
+        />
+      ))}
+
       {/* Weekday letters */}
       {WEEKDAY_SHORT.map((letter, day) => (
         <TextSprite
           key={`weekday-${letter}-${day}`}
           text={letter}
           color="#64748b"
-          position={[weekdayX, rowY(day), calendarZ + 0.38]}
-          height={0.42}
+          position={[weekdayX, rowY(day), labelZ]}
+          height={0.34}
         />
       ))}
 
@@ -513,9 +533,9 @@ export function DayCubes() {
               position={[
                 weekX(weekIndex),
                 rowY(day),
-                labelZ + (isSelected ? 0.24 : 0),
+                labelZ + (isSelected ? 0.18 : 0),
               ]}
-              height={0.5}
+              height={0.42}
             />
           );
         }),
@@ -528,7 +548,7 @@ export function DayCubes() {
           text={run.label}
           color="#94a3b8"
           position={[monthCenterX(run.from, run.to), monthY, labelZ]}
-          height={0.46}
+          height={0.4}
         />
       ))}
 

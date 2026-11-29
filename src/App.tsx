@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import {
   AlertTriangle,
+  ArrowUp,
+  Box,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
@@ -11,10 +13,13 @@ import {
   Loader2,
   MessageSquare,
   MousePointerClick,
+  PanelLeft,
+  PanelRight,
   Plus,
   RefreshCw,
   Settings,
   Sparkles,
+  Square,
   X,
 } from 'lucide-react';
 import { CalendarCanvas } from './scene/CalendarCanvas';
@@ -123,6 +128,49 @@ function TimeControls() {
 
       <MetricSelect />
       <CategorySelect />
+      <ViewPresetControl />
+    </div>
+  );
+}
+
+function ViewPresetControl() {
+  const viewPreset = useStore((state) => state.viewPreset);
+  const setViewPreset = useStore((state) => state.setViewPreset);
+  const options = [
+    { id: 'iso', label: 'Iso', icon: Box },
+    { id: 'front', label: 'Fram', icon: Square },
+    { id: 'left', label: 'Vänster', icon: PanelLeft },
+    { id: 'right', label: 'Höger', icon: PanelRight },
+    { id: 'high', label: 'Fågel', icon: ArrowUp },
+  ] as const;
+
+  return (
+    <div
+      className="flex items-center rounded-xl border border-white/[0.07] bg-white/[0.03] p-0.5"
+      role="group"
+      aria-label="Kameravy"
+    >
+      {options.map((option) => {
+        const Icon = option.icon;
+        const active = viewPreset === option.id;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            onClick={() => setViewPreset(option.id)}
+            className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-[10px] font-medium transition ${
+              active
+                ? 'bg-cyan-400/15 text-cyan-100'
+                : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-200'
+            }`}
+            title={`Kameravy: ${option.label}`}
+            aria-pressed={active}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">{option.label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -109,6 +109,22 @@ try {
   const canvasCount = await page.locator('canvas').count();
   await page.screenshot({ path: resolve(outDir, 'smoke-after.png') });
 
+  let viewPresetWorked = true;
+  for (const view of [
+    { label: 'Fram', file: 'smoke-view-front.png' },
+    { label: 'Vänster', file: 'smoke-view-left.png' },
+    { label: 'Höger', file: 'smoke-view-right.png' },
+    { label: 'Fågel', file: 'smoke-view-high.png' },
+  ]) {
+    const button = page.locator(`button[title="Kameravy: ${view.label}"]`);
+    await button.click();
+    await page.waitForTimeout(500);
+    if ((await button.getAttribute('aria-pressed')) !== 'true') viewPresetWorked = false;
+    await page.screenshot({ path: resolve(outDir, view.file) });
+  }
+  await page.locator('button[title="Kameravy: Iso"]').click();
+  await page.waitForTimeout(500);
+
   const mainBox = await page.locator('main').boundingBox();
   const canvasBox = await page.locator('canvas').boundingBox();
   const canvasFillsMain = Boolean(
@@ -283,6 +299,7 @@ try {
         swControlled,
         selected,
         canvasFillsMain,
+        viewPresetWorked,
         weekButtonWorked,
         calendarDragWorked,
         mobileLayout,
@@ -305,6 +322,7 @@ try {
   if (!isolated) throw new Error('Sidan är inte cross-origin isolerad (COOP/COEP saknas).');
   if (canvasCount !== 1) throw new Error(`Förväntade 1 canvas, hittade ${canvasCount}.`);
   if (!canvasFillsMain) throw new Error('3D-canvasen fyller inte hela main-ytan.');
+  if (!viewPresetWorked) throw new Error('Kameravyerna kunde inte väljas.');
   if (!weekButtonWorked) throw new Error('Veckopilarna flyttade inte kalenderfönstret.');
   if (!calendarDragWorked) throw new Error('Drag i 3D-kalendern flyttade inte veckofönstret.');
   if (!mobileLayout) throw new Error('Mobil layout saknar canvas.');

@@ -120,6 +120,8 @@ export function TimeGrid() {
   const categories = useStore((state) => state.categories);
   const maxMetricValue = useStore((state) => state.maxMetricValue);
   const metricKey = useStore((state) => state.metricKey);
+  const viewPreset = useStore((state) => state.viewPreset);
+  const showCategoryLabels = viewPreset !== 'front';
 
   const laneCount = Math.max(categories.length, 1);
   const bounds = laneBounds(laneCount);
@@ -154,9 +156,9 @@ export function TimeGrid() {
 
   return (
     <group>
-      {/* Floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.03, 0]} receiveShadow>
-        <planeGeometry args={[WORLD_SPAN_X + 7, bounds.span + 5]} />
+      {/* Floor – ends just behind the x-axis so the cube calendar below it stays visible */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.03, -0.65]} receiveShadow>
+        <planeGeometry args={[WORLD_SPAN_X + 7, bounds.span + 3.7]} />
         <meshStandardMaterial color="#0a1122" roughness={0.95} metalness={0.05} />
       </mesh>
 
@@ -215,21 +217,25 @@ export function TimeGrid() {
         <boxGeometry args={[0.035, 0.035, bounds.span + 0.6]} />
         <meshBasicMaterial color="#64748b" />
       </mesh>
-      {categories.map((category, index) => (
+      {categories.map((category, index) =>
+        showCategoryLabels ? (
+          <SceneLabel
+            key={`label-${category.name}`}
+            position={[zAxisX + 0.9, 0.38, zForLane(index, laneCount)]}
+            text={`${truncate(category.name)}  ${category.count}`}
+            dotColor={category.color}
+            height={0.55}
+          />
+        ) : null,
+      )}
+      {showCategoryLabels && (
         <SceneLabel
-          key={`label-${category.name}`}
-          position={[zAxisX + 0.9, 0.38, zForLane(index, laneCount)]}
-          text={`${truncate(category.name)}  ${category.count}`}
-          dotColor={category.color}
-          height={0.55}
+          position={[zAxisX + 0.9, 0.32, bounds.max + 1.15]}
+          text="KATEGORI"
+          color="#64748b"
+          height={0.38}
         />
-      ))}
-      <SceneLabel
-        position={[zAxisX + 0.9, 0.32, bounds.max + 1.15]}
-        text="KATEGORI"
-        color="#64748b"
-        height={0.38}
-      />
+      )}
 
       {/* Y-axis rail and value labels */}
       <mesh position={[yAxisX, MAX_BAR_HEIGHT / 2, bounds.max + 0.9]}>

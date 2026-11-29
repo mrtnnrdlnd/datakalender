@@ -49,6 +49,8 @@ import { friendlyAgentError, runAgent } from '../agent/agent';
 const SCENE_LIMIT = 5000;
 const CHAT_HISTORY_LIMIT = 12;
 
+export type ViewPreset = 'iso' | 'front' | 'left' | 'right' | 'high';
+
 export interface TimeWindow {
   from: string;
   to: string;
@@ -137,6 +139,7 @@ interface CalendarStore {
   calendarTruncated: boolean;
   metricKey: string;
   categoryFilter: string | null;
+  viewPreset: ViewPreset;
 
   windowEvents: CalendarEvent[];
   sceneEvents: SceneEvent[];
@@ -174,6 +177,7 @@ interface CalendarStore {
   refreshCatalogAndScene: () => Promise<void>;
   setMetricKey: (metric: string) => void;
   setCategoryFilter: (category: string | null) => void;
+  setViewPreset: (preset: ViewPreset) => void;
   selectEvent: (id: string | null) => void;
   getSelectedEvent: () => CalendarEvent | null;
   focusView: (target: {
@@ -354,6 +358,7 @@ export const useStore = create<CalendarStore>((set, get) => {
     calendarTruncated: false,
     metricKey: 'count',
     categoryFilter: null,
+    viewPreset: 'iso',
 
     windowEvents: [],
     sceneEvents: [],
@@ -509,6 +514,10 @@ export const useStore = create<CalendarStore>((set, get) => {
     setCategoryFilter(category) {
       set({ categoryFilter: category });
       get().deriveScene();
+    },
+
+    setViewPreset(preset) {
+      set({ viewPreset: preset });
     },
 
     selectEvent(id) {

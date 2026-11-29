@@ -1,15 +1,27 @@
 import { useLayoutEffect } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { useStore } from '../state/store';
+import { useStore, type ViewPreset } from '../state/store';
 import { DayCubes } from './DayCubes';
 import { EventInstances } from './EventInstances';
 import { TimeGrid } from './TimeGrid';
-import { calendarZFor, laneBounds } from './layout';
+import {
+  DAY_CUBE_SIZE,
+  WORLD_SPAN_X,
+  calendarZFor,
+  dayGridBounds,
+  laneBounds,
+} from './layout';
 
 const CAMERA_FOV = 46;
-/** Fixed viewing direction: mostly frontal, just enough depth to read the lanes. */
-const CAMERA_DIRECTION = new THREE.Vector3(6, 11, 30).normalize();
+/** Fixed viewing directions offered by the view controls. */
+const VIEW_DIRECTIONS: Record<ViewPreset, THREE.Vector3> = {
+  iso: new THREE.Vector3(6, 11, 30).normalize(),
+  front: new THREE.Vector3(0, 2.5, 30).normalize(),
+  left: new THREE.Vector3(-18, 8, 28).normalize(),
+  right: new THREE.Vector3(18, 8, 28).normalize(),
+  high: new THREE.Vector3(8, 22, 28).normalize(),
+};
 
 /**
  * The camera is fixed: the user never orbits or zooms the 3D view. It fits the
@@ -17,7 +29,13 @@ const CAMERA_DIRECTION = new THREE.Vector3(6, 11, 30).normalize();
  * the X axis – by projecting the content's extreme points and backing off until
  * all of them sit inside the frame with a small margin.
  */
-function FixedCamera({ laneCount }: { laneCount: number }) {
+function FixedCamera({
+  laneCount,
+  viewPreset,
+}: {
+  laneCount: number;
+  viewPreset: ViewPreset;
+}) {
   const camera = useThree((state) => state.camera);
   const size = useThree((state) => state.size);
 
@@ -25,14 +43,16 @@ function FixedCamera({ laneCount }: { laneCount: number }) {
     if (!(camera instanceof THREE.PerspectiveCamera)) return;
     const width = Math.max(size.width, 1);
     const height = Math.max(size.height, 1);
+    const direction = VIEW_DIRECTIONS[viewPreset];
     const bounds = laneBounds(laneCount);
     const graphBackZ = -(bounds.max + 1.2);
     const graphFrontZ = bounds.max + 1.2;
-    const calendarFrontZ = calendarZFor(laneCount) + 0.9;
+    const calendarFrontZ = calendarZFor(laneCount) + DAY_CUBE_SIZE / 2 + 0.5;
+    const grid = dayGridBounds();
 
     const target = new THREE.Vector3(
       0,
-      (10.2 - 8.4) / 2,
+      (10.2 + grid.bottomWithLabels - 0.3) / 2,
       (graphBackZ + calendarFrontZ) / 2,
     );
 
@@ -45,10 +65,10 @@ function FixedCamera({ laneCount }: { laneCount: number }) {
         new THREE.Vector3(x, 0.2, graphFrontZ),
       );
     }
-    for (const x of [-13.8, 13.8]) {
+    for (const x of [-(WORLD_SPAN_X / 2 + 1.5), WORLD_SPAN_X / 2 + 1.5]) {
       points.push(
-        new THREE.Vector3(x, -0.15, calendarFrontZ),
-        new THREE.Vector3(x, -8.4, calendarFrontZ),
+        new THREE.Vector3(x, grid.top, calendarFrontZ),
+        new THREE.Vector3(x, grid.bottomWithLabels, calendarFrontZ),
       );
     }
 
@@ -59,7 +79,7 @@ function FixedCamera({ laneCount }: { laneCount: number }) {
 
     let distance = 44;
     for (let iteration = 0; iteration < 16; iteration += 1) {
-      camera.position.copy(target).addScaledVector(CAMERA_DIRECTION, distance);
+      camera.position.copy(target).addScaledVector(direction, distance);
       camera.lookAt(target);
       camera.updateMatrixWorld(true);
       camera.updateProjectionMatrix();
@@ -77,11 +97,11 @@ function FixedCamera({ laneCount }: { laneCount: number }) {
       distance *= ratio;
     }
 
-    camera.position.copy(target).addScaledVector(CAMERA_DIRECTION, distance);
+    camera.position.copy(target).addScaledVector(direction, distance);
     camera.lookAt(target);
     camera.updateMatrixWorld(true);
     camera.updateProjectionMatrix();
-  }, [camera, size.width, size.height, laneCount]);
+  }, [camera, size.width, size.height, laneCount, viewPreset]);
 
   return null;
 }
@@ -89,6 +109,7 @@ function FixedCamera({ laneCount }: { laneCount: number }) {
 export function CalendarCanvas() {
   const selectEvent = useStore((state) => state.selectEvent);
   const laneCount = useStore((state) => Math.max(state.dbState.categories.length, 1));
+  const viewPreset = useStore((state) => state.viewPreset);
 
   return (
     <Canvas
@@ -121,7 +142,7 @@ export function CalendarCanvas() {
       <directionalLight position={[-18, 12, -14]} intensity={0.85} color="#818cf8" />
       <pointLight position={[0, 8, 18]} intensity={22} distance={55} color="#22d3ee" />
 
-      <FixedCamera laneCount={laneCount} />
+      <FixedCamera laneCount={laneCount} viewPreset={viewPreset} />
 
       <TimeGrid />
       <EventInstances />

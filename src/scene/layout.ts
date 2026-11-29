@@ -6,6 +6,28 @@ export const MAX_BAR_HEIGHT = 9;
 export const MIN_BAR_HEIGHT = 0.18;
 export const MAX_INSTANCES = 5000;
 
+/** Geometry of the 3D day-cube wall below the X axis. */
+export const DAY_GRID_WEEKS = 6;
+export const DAY_GRID_DAYS = 7;
+export const DAY_CUBE_SIZE = 1.4;
+export const DAY_CUBE_PITCH = 1.6;
+export const DAY_GRID_TOP_Y = -1.3;
+
+export function dayGridBounds(): {
+  width: number;
+  top: number;
+  bottom: number;
+  bottomWithLabels: number;
+} {
+  const lastDayCenter = DAY_GRID_TOP_Y - (DAY_GRID_DAYS - 1) * DAY_CUBE_PITCH;
+  return {
+    width: DAY_GRID_WEEKS * DAY_CUBE_PITCH,
+    top: DAY_GRID_TOP_Y + DAY_CUBE_SIZE / 2,
+    bottom: lastDayCenter - DAY_CUBE_SIZE / 2,
+    bottomWithLabels: lastDayCenter - DAY_CUBE_SIZE / 2 - 0.85,
+  };
+}
+
 export function xForRatio(ratio: number): number {
   return (Math.min(1, Math.max(0, ratio)) - 0.5) * WORLD_SPAN_X;
 }
@@ -29,8 +51,8 @@ export function laneBounds(count: number): { min: number; max: number; span: num
   return { min: -span / 2, max: span / 2, span };
 }
 
-/** Center Z of the 3D day-cube calendar, just in front of the floor's front edge. */
+/** Z of the X-axis week labels. The day columns share it so they line up under the week ticks. */
 export function calendarZFor(laneCount: number): number {
   const bounds = laneBounds(laneCount);
-  return bounds.span / 2 + 2.5 + 0.9;
+  return bounds.max + 1.15 + 0.38;
 }
