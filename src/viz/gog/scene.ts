@@ -376,11 +376,26 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     });
     labels.push({
       kind: 'month',
-      text:
-        date.getMonth() === 0
-          ? `${monthShort(date)} ${date.getFullYear()}`
-          : monthShort(date),
+      text: monthShort(date),
       x: timeToX(frame, (start + next) / 2),
+    });
+  }
+
+  // One year label per calendar year in the visible window. They are drawn
+  // inside the month labels and follow the bend, so a rolling year shows both
+  // of its years around the hub instead of a single horizontal year.
+  const firstYear = new Date(fromMs).getFullYear();
+  const lastYear = new Date(toMs).getFullYear();
+  for (let year = firstYear; year <= lastYear; year += 1) {
+    const yearStart = new Date(year, 0, 1).getTime();
+    const yearEnd = new Date(year + 1, 0, 1).getTime();
+    const start = Math.max(yearStart, fromMs);
+    const end = Math.min(yearEnd, toMs);
+    if (end <= start) continue;
+    labels.push({
+      kind: 'year',
+      text: String(year),
+      x: timeToX(frame, (start + end) / 2),
     });
   }
 

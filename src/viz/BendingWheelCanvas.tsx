@@ -225,17 +225,25 @@ function drawLabels(
   ctx.restore();
 }
 
-function drawCenter(ctx: CanvasRenderingContext2D, frame: ProjectionFrame): void {
+function drawYearLabels(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectionFrame,
+  scene: GogScene,
+): void {
   if (frame.k < 0.12) return;
-  const alpha = smoothstep((frame.k - 0.12) / 0.88);
-  if (frame.cy < -frame.wheelRadius || frame.cy > frame.height + frame.wheelRadius) return;
+  const alpha = smoothstep((frame.k - 0.12) / 0.5);
+  if (alpha <= 0.01) return;
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.font = `700 ${Math.min(16, Math.max(11, frame.wheelRadius * 0.045))}px ${FONT}`;
   ctx.fillStyle = '#e2e8f0';
-  ctx.font = `700 34px ${FONT}`;
-  ctx.fillText(String(new Date(frame.centerMs).getFullYear()), frame.Xc, frame.cy);
+  const yearY = -(frame.calendarHeight + 32);
+  for (const label of scene.labels) {
+    if (label.kind !== 'year') continue;
+    drawRotatedLabel(ctx, frame, label.text, label.x, yearY, true);
+  }
   ctx.restore();
 }
 
@@ -324,7 +332,7 @@ function drawWheel(
   drawValueLabels(ctx, frame, scene.valueMax);
   drawCalendarDetails(ctx, frame, scene);
   drawLabels(ctx, frame, scene);
-  drawCenter(ctx, frame);
+  drawYearLabels(ctx, frame, scene);
 }
 
 export function BendingWheelCanvas() {

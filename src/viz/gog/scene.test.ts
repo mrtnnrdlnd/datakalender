@@ -89,6 +89,12 @@ describe('wheel scene builder', () => {
     ).toHaveLength(0);
     expect(scene.labels.some((label) => label.kind === 'month')).toBe(true);
     expect(scene.labels.some((label) => label.kind === 'week')).toBe(true);
+    expect(scene.labels.some((label) => label.kind === 'year')).toBe(true);
+    expect(
+      scene.labels
+        .filter((label) => label.kind === 'month')
+        .every((label) => !/\d/.test(label.text)),
+    ).toBe(true);
     expect(scene.intervals.find((mark) => mark.id === 'event-1')?.selected).toBe(true);
   });
 

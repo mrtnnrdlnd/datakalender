@@ -103,7 +103,7 @@ export const GogSceneSchema = z.object({
   valueMax: z.number().min(1).default(1),
   labels: z.array(
     z.object({
-      kind: z.enum(['month', 'week', 'day']),
+      kind: z.enum(['month', 'week', 'day', 'year']),
       text: z.string().min(1),
       x: z.number(),
     }),
