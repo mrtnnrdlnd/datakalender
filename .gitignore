@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-ssr
+dev-dist
+*.local
+*.tsbuildinfo
+.DS_Store
+coverage
+.vscode/*
+!.vscode/extensions.json
