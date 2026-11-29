@@ -29,7 +29,7 @@ npm run smoke        # bygger + röktestar OPFS, workern, canvasen och årshjule
 
 - **Böjbart årshjul:** En hårdvaruaccelererad HTML5 2D-canvas renderar kalendern enligt Grammar of Graphics. När du zoomar in är tidslinjen helt platt; när du zoomar ut böjs den kontinuerligt ihop till ett slutet årshjul (`k` 0 → 1). Ett år är exakt ett varv: `365,25 × pixelsPerDay = 2πR`.
 - **Veckokalender i samma yta:** Under baslinjen ligger en veckokalender med en kolumn per vecka och en rad per veckodag. Den använder exakt samma tidsaxel, veckor och projektion som grafen: veckorubrikerna i grafen sitter ovanför samma kolumner, och veckolinjerna fortsätter ner genom kalendern. Antalet veckor som visas anpassas efter skärmens bredd så att både grafen och kalendern fyller ytan. När hjulet sluts blir kalendern en inre ring och grafen en yttre ring.
-- **Grammar of Graphics:** Data → d3-skalor → marks (`interval`, `area`, `point`, `rule`) → projektion → canvas. Kategorier blir banor/ringar, mätvärden blir höjder och dag-/vecko-/månadslinjer blir regler. Zod validerar varje scen innan den ritas.
+- **Grammar of Graphics:** Data → d3-skalor → marks (`interval`, `area`, `point`, `rule`) → projektion → canvas. Alla kategorier delar en gemensam y-skala och ritas som färgade veckoserier i **samma grafarea** – inga separata banor. Mätvärden blir höjder och dag-/vecko-/månadslinjer blir regler. Zod validerar varje scen innan den ritas.
 - **Interaktion:** Dra för att panorera, skrolla eller nyp för att zooma/böja, och klicka på en dag eller händelse för att välja. Vågrät skroll (eller `Shift` + skroll) panorerar i sidled. Topbaren har **−**, **+**, **Årshjul** och **1:1**. Piltangenter, `+`/`−`, `Home` och `Escape` fungerar när canvasen är fokuserad.
 - **Analysgrafer:** `@observablehq/plot` ritar deklarativa grafer i chattpanelen (händelser per dag) och i detaljvyn (händelsens mätvärden).
 - **Lokal-först:** All data skrivs först till OPFS (`data/year=YYYY/month=MM/events.jsonl`). Inget backend-konto krävs.
@@ -73,12 +73,12 @@ y = r - R
 **Rendering:**
 
 - `interval`-marks blir `fillRect` i platt läge och annulära sektorer (`ctx.arc` med inre/yttre radie) i hjulläget. Händelser får alltid en minsta bredd så att korta pass syns. Dagcellerna är också `interval`-marks: i platt läge en kvadratisk ruta i veckokolumnen, i hjulet en sektor i den inre ringen.
-- `area`-marks ritar kategoribanorna/ringarna och kalenderpanelen under baslinjen.
+- `area`-marks ritar de fyllda veckoserierna (en per kategori) och kalenderpanelen under baslinjen. Alla serier överlagras i samma area och delar y-skala.
 - `rule`-marks ritar dag-, vecko- och månadslinjer: vertikala i platt läge, radiella ekrar i hjulet. Vecko- och månadslinjer spänner över både grafen och kalendern så att tidsaxeln delas; dagens datum markeras med en cyan linje.
-- `point`-marks markerar händelsernas topp; vald händelse blir vit och får en kontur.
+- `point`-marks markerar händelserna på respektive veckoserie; vald händelse blir vit och får en kontur.
 - Hjulets mitt visar årtalet och centrumdatumet. Månadsnamnen placeras runt ringen och vänds så att de går att läsa. Veckonummer och veckodagsbokstäver ritas bara i det platta läget, där de behövs.
 
-**Tidsfönstret** (`store.window`) härleds från centrum, skala och böjning och är alltid högst ett år. När du panorera utanför det cachade intervallet laddas en ny range via DuckDB. Kategorifiltret slår igenom på marksen, medan alla kategoribanor finns kvar så att hjulets geometri är stabil.
+**Tidsfönstret** (`store.window`) härleds från centrum, skala och böjning och är alltid högst ett år. När du panorera utanför det cachade intervallet laddas en ny range via DuckDB. Kategorifiltret slår igenom på serierna; veckoserierna grupperas per kategori och vecka så att de alltid ligger i linje med kalenderns kolumner.
 
 ## Analysgrafer
 
@@ -158,7 +158,7 @@ src/
 ├── viz/
 │   ├── gog/
 │   │   ├── schema.ts     # Zod: marks, scener och Plot-specs
-│   │   ├── scales.ts     # d3-scale: tid, banor, mätvärden, färg
+│   │   ├── scales.ts     # d3-scale: tid, gemensam mätvärdesskala, färg
 │   │   ├── projection.ts # Platt ↔ cirkel, böjning, kalendergeometri och invers träffyta
 │   │   ├── marks.canvas.ts # Canvas-ritare för alla marks och dag-hit-test
 │   │   └── scene.ts      # Data → skalor → marks (graf + veckokalender)

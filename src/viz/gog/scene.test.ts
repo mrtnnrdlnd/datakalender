@@ -7,14 +7,11 @@ import {
   wheelGeometry,
   YEAR_DAYS,
 } from './projection';
-import { buildWheelScene, type VizEvent, type VizLane } from './scene';
+import { buildWheelScene, type VizEvent } from './scene';
+import type { PointMark } from './schema';
 
 const CENTER = Date.UTC(2026, 5, 15, 12);
 const SIZE = { width: 1200, height: 800 };
-const LANES: VizLane[] = [
-  { name: 'Fokus', color: '#38bdf8', count: 1 },
-  { name: 'Möte', color: '#a78bfa', count: 1 },
-];
 const EVENTS: VizEvent[] = [
   {
     id: 'event-1',
@@ -41,7 +38,6 @@ function flatFrame() {
     ...SIZE,
     centerMs: CENTER,
     pixelsPerDay: 20,
-    laneCount: LANES.length,
   });
   const days = windowDaysFor(frame);
   return {
@@ -54,25 +50,85 @@ function flatFrame() {
 }
 
 describe('wheel scene builder', () => {
-  it('builds lane areas, rules, intervals and points in the flat mode', () => {
+  it('keeps one shared plot area with overlaid category series', () => {
     const { frame, window } = flatFrame();
     const scene = buildWheelScene({
       frame,
       events: EVENTS,
-      lanes: LANES,
       window,
       maxMetricValue: 8,
       selectedEventId: 'event-1',
       nowMs: CENTER,
     });
 
+    // Calendar band, one plot panel and one filled weekly step per category/week.
+    expect(scene.marks.filter((mark) => mark.kind === 'area')).toHaveLength(4);
     expect(scene.intervals).toHaveLength(2);
-    expect(scene.marks.filter((mark) => mark.kind === 'area')).toHaveLength(3);
-    expect(scene.marks.some((mark) => mark.kind === 'rule')).toBe(true);
+    expect(scene.intervals.every((mark) => mark.y0 === 0)).toBe(true);
+    const first = scene.intervals.find((mark) => mark.id === 'event-1');
+    const second = scene.intervals.find((mark) => mark.id === 'event-2');
+    expect(first?.y1 ?? 0).toBeGreaterThan(second?.y1 ?? 0);
     expect(scene.marks.filter((mark) => mark.kind === 'point')).toHaveLength(2);
+    expect(
+      scene.marks.filter((mark) => mark.kind === 'interval' && mark.id),
+    ).toHaveLength(0);
     expect(scene.labels.some((label) => label.kind === 'month')).toBe(true);
     expect(scene.labels.some((label) => label.kind === 'week')).toBe(true);
     expect(scene.intervals.find((mark) => mark.id === 'event-1')?.selected).toBe(true);
+  });
+
+  it('sums each category per week on one shared y scale', () => {
+    const { frame, window } = flatFrame();
+    const scene = buildWheelScene({
+      frame,
+      window,
+      events: [
+        {
+          id: 'focus-a',
+          title: 'Fokus A',
+          category: 'Fokus',
+          startMs: CENTER,
+          endMs: CENTER + 30 * 60 * 1000,
+          value: 2,
+          color: '#38bdf8',
+        },
+        {
+          id: 'focus-b',
+          title: 'Fokus B',
+          category: 'Fokus',
+          startMs: CENTER + DAY_MS,
+          endMs: CENTER + DAY_MS + 30 * 60 * 1000,
+          value: 3,
+          color: '#38bdf8',
+        },
+        {
+          id: 'meeting',
+          title: 'Möte',
+          category: 'Möte',
+          startMs: CENTER,
+          endMs: CENTER + 30 * 60 * 1000,
+          value: 4,
+          color: '#a78bfa',
+        },
+      ],
+      maxMetricValue: 4,
+      selectedEventId: null,
+      nowMs: CENTER,
+    });
+
+    const focus = scene.intervals.find((mark) => mark.id === 'focus-a');
+    const meeting = scene.intervals.find((mark) => mark.id === 'meeting');
+    expect(focus?.y0).toBe(0);
+    expect(meeting?.y0).toBe(0);
+    expect((focus?.y1 ?? 0) / (meeting?.y1 ?? 1)).toBeCloseTo(1.25, 2);
+
+    const pointA = scene.marks.find(
+      (mark): mark is PointMark => mark.kind === 'point' && mark.id === 'focus-a',
+    );
+    const pointB = scene.marks.find(
+      (mark): mark is PointMark => mark.kind === 'point' && mark.id === 'focus-b',
+    );
+    expect(pointA?.y).toBeCloseTo(pointB?.y ?? -1, 5);
   });
 
   it('places the week calendar under the shared baseline', () => {
@@ -80,7 +136,6 @@ describe('wheel scene builder', () => {
     const scene = buildWheelScene({
       frame,
       events: EVENTS,
-      lanes: LANES,
       window,
       maxMetricValue: 8,
       selectedEventId: 'event-1',
@@ -117,7 +172,6 @@ describe('wheel scene builder', () => {
     const scene = buildWheelScene({
       frame,
       events: EVENTS,
-      lanes: LANES,
       window,
       maxMetricValue: 8,
       selectedEventId: null,
@@ -132,12 +186,11 @@ describe('wheel scene builder', () => {
     expect(weekRule.y1).toBeCloseTo(frame.plotHeight, 5);
   });
 
-  it('hit-tests the selected interval through inverse coordinates', () => {
+  it('hit-tests event intervals above the shared baseline', () => {
     const { frame, window } = flatFrame();
     const scene = buildWheelScene({
       frame,
       events: EVENTS,
-      lanes: LANES,
       window,
       maxMetricValue: 8,
       selectedEventId: null,
@@ -158,12 +211,10 @@ describe('wheel scene builder', () => {
       ...SIZE,
       centerMs: CENTER,
       pixelsPerDay: geometry.wheelPixelsPerDay,
-      laneCount: LANES.length,
     });
     const scene = buildWheelScene({
       frame,
       events: EVENTS,
-      lanes: LANES,
       window: {
         from: new Date(CENTER - (YEAR_DAYS * DAY_MS) / 2).toISOString(),
         to: new Date(CENTER + (YEAR_DAYS * DAY_MS) / 2).toISOString(),
@@ -173,12 +224,13 @@ describe('wheel scene builder', () => {
       nowMs: CENTER,
     });
     expect(frame.k).toBe(1);
-    const area = scene.marks.find(
-      (mark) => mark.kind === 'area' && mark.y1 > frame.plotHeight * 0.9,
+    const calendarArea = scene.marks.find(
+      (mark) => mark.kind === 'area' && mark.y1 === 0,
     );
-    expect(area?.kind).toBe('area');
-    if (area?.kind !== 'area') return;
-    expect(Math.abs(area.x1 - area.x0)).toBeCloseTo(frame.W_year, 4);
+    expect(calendarArea?.kind).toBe('area');
+    if (calendarArea?.kind !== 'area') return;
+    expect(Math.abs(calendarArea.x1 - calendarArea.x0)).toBeCloseTo(frame.W_year, 4);
+    expect(scene.marks.some((mark) => mark.kind === 'area' && mark.y1 > 0)).toBe(true);
     expect(scene.intervals).toHaveLength(2);
     expect(scene.days.length).toBeGreaterThan(350);
     expect(scene.days.length).toBeLessThanOrEqual(400);

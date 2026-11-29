@@ -196,6 +196,21 @@ export function hitTestIntervals(
   return null;
 }
 
+/** Looks up an event point in data coordinates. */
+export function hitTestPoints(
+  marks: readonly GogMark[],
+  x: number,
+  y: number,
+  tolerance = 5,
+): PointMark | null {
+  for (let index = marks.length - 1; index >= 0; index -= 1) {
+    const mark = marks[index];
+    if (mark?.kind !== 'point' || !mark.id) continue;
+    if (Math.hypot(x - mark.x, y - mark.y) <= mark.r + tolerance) return mark;
+  }
+  return null;
+}
+
 /** Looks up a calendar day cell in data coordinates. */
 export function hitTestDays(
   days: readonly CalendarDayMark[],

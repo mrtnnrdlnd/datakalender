@@ -3,7 +3,7 @@ import { useGesture } from '@use-gesture/react';
 import { WEEKDAY_SHORT } from '../core/calendar';
 import { DAY_MS } from '../core/time';
 import { useStore } from '../state/store';
-import { drawMarks, hitTestDays, hitTestIntervals } from './gog/marks.canvas';
+import { drawMarks, hitTestDays, hitTestIntervals, hitTestPoints } from './gog/marks.canvas';
 import {
   clampPixelsPerDay,
   computeProjection,
@@ -14,6 +14,7 @@ import {
   type ProjectionFrame,
 } from './gog/projection';
 import type { GogScene } from './gog/schema';
+import { METRIC_HEIGHT_SHARE } from './gog/scales';
 import { buildWheelScene } from './gog/scene';
 
 const FONT = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -89,6 +90,14 @@ function drawGuides(ctx: CanvasRenderingContext2D, frame: ProjectionFrame): void
     ctx.moveTo(0, frame.Yc + frame.calendarHeight + 0.5);
     ctx.lineTo(frame.width, frame.Yc + frame.calendarHeight + 0.5);
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.5)';
+    for (const share of [0.25, 0.5, 0.75]) {
+      const y = frame.plotHeight * METRIC_HEIGHT_SHARE * share;
+      ctx.beginPath();
+      ctx.moveTo(0, frame.Yc - y + 0.5);
+      ctx.lineTo(frame.width, frame.Yc - y + 0.5);
+      ctx.stroke();
+    }
   } else {
     ctx.strokeStyle = 'rgba(51, 65, 85, 0.85)';
     ctx.lineWidth = 1;
@@ -108,6 +117,18 @@ function drawGuides(ctx: CanvasRenderingContext2D, frame: ProjectionFrame): void
       if (radius <= 0) continue;
       ctx.beginPath();
       ctx.arc(frame.Xc, frame.cy, radius, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.5)';
+    for (const share of [0.25, 0.5, 0.75]) {
+      ctx.beginPath();
+      ctx.arc(
+        frame.Xc,
+        frame.cy,
+        frame.R + frame.plotHeight * METRIC_HEIGHT_SHARE * share,
+        0,
+        TAU,
+      );
       ctx.stroke();
     }
   }
@@ -329,7 +350,6 @@ export function BendingWheelCanvas() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const laneCount = Math.max(categories.length, 1);
   const frame = useMemo(
     () =>
       computeProjection({
@@ -337,9 +357,8 @@ export function BendingWheelCanvas() {
         height: size.height,
         centerMs,
         pixelsPerDay,
-        laneCount,
       }),
-    [size.width, size.height, centerMs, pixelsPerDay, laneCount],
+    [size.width, size.height, centerMs, pixelsPerDay],
   );
 
   const scene = useMemo(
@@ -347,13 +366,12 @@ export function BendingWheelCanvas() {
       buildWheelScene({
         frame,
         events: timelineEvents,
-        lanes: categories,
         window: windowRange,
         maxMetricValue,
         selectedEventId,
         nowMs,
       }),
-    [frame, timelineEvents, categories, windowRange, maxMetricValue, selectedEventId, nowMs],
+    [frame, timelineEvents, windowRange, maxMetricValue, selectedEventId, nowMs],
   );
 
   useLayoutEffect(() => {
@@ -389,10 +407,15 @@ export function BendingWheelCanvas() {
         selectEvent(day?.firstEventId ?? null);
         return;
       }
+      const eventPoint = hitTestPoints(scene.marks, data.x, data.y);
+      if (eventPoint?.id) {
+        selectEvent(eventPoint.id);
+        return;
+      }
       const hit = hitTestIntervals(scene.intervals, data.x, data.y);
       selectEvent(hit?.id ?? null);
     },
-    [frame, scene.days, scene.intervals, selectEvent],
+    [frame, scene.days, scene.intervals, scene.marks, selectEvent],
   );
 
   const zoomAbout = useCallback(
@@ -514,7 +537,14 @@ export function BendingWheelCanvas() {
         const point = localPoint(state.xy[0], state.xy[1]);
         const data = invertPoint(frame, point.x, point.y);
         const day = data.y < 0 ? hitTestDays(scene.days, data.x, data.y) : null;
-        const eventId = day ? day.firstEventId : hitTestIntervals(scene.intervals, data.x, data.y)?.id;
+        const eventPoint =
+          data.y >= 0 ? hitTestPoints(scene.marks, data.x, data.y) : null;
+        const eventId =
+          day?.firstEventId ??
+          eventPoint?.id ??
+          (data.y >= 0
+            ? hitTestIntervals(scene.intervals, data.x, data.y)?.id
+            : undefined);
         canvas.style.cursor = eventId ? 'pointer' : 'grab';
       },
     },

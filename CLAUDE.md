@@ -7,7 +7,7 @@ Detta är en helt backend-fri Progressive Web App (PWA) för en datakalender med
 - **Frågemotor:** DuckDB-Wasm i en dedikerad WebWorker som läser OPFS och bygger ett typat relationssnapshot.
 - **Backup & Synk:** GitHub REST API (`@octokit/rest`) — INTE `isomorphic-git` över rå Git HTTP (på grund av CORS i webbläsare).
 - **LLM-agent:** Vercel AI SDK (`ai`) direkt i klienten med Bring Your Own Key (BYOK).
-- **Gest- och skalningslager:** `@use-gesture/react` för drag/nyp, d3 för tid-, bana- och mätvärdesskalor.
+- **Gest- och skalningslager:** `@use-gesture/react` för drag/nyp, d3 för tid-, mätvärdes- och färgskalor.
 
 ## 2. Strikta arkitekturgränser
 1. **Ingen SQL i UI eller visualisering:** All SQL ska ligga i `src/core/db/queries.ts` och exekveras i `duckdb.worker.ts`.
@@ -47,6 +47,7 @@ Detta är en helt backend-fri Progressive Web App (PWA) för en datakalender med
 - **Renderingen är uppdelad i rena steg:** `scene.ts` mappar data till marks via `scales.ts`; `marks.canvas.ts` projicerar och ritar; `projection.ts` äger all böjningsmatematik. Ingen SQL eller dataläsning i dessa filer.
 - **Zod:** Varje scen valideras mot `GogSceneSchema` innan den ritas. Marktyperna är `interval`, `area`, `point` och `rule`. Kalenderdagarna ligger i `scene.days` (`CalendarDayMarkSchema`) och ritas som `interval`-marks. Lägg inte till nya marktyper utan att uppdatera schemat och ritaren.
 - **Kalendern delar grafyta med grafen:** Grafen ligger ovanför baslinjen (`y ≥ 0`) och veckokalendern under (`y < 0`). Båda använder samma `x`, veckor och projektion. En vecka är `7 × pixelsPerDay` bred, har en kolumn i kalendern och sju dagceller (måndag 0 → söndag 6) staplade i rader. Vecko- och månadsregler spänner från `-calendarHeight` till `plotHeight` så att veckorna i grafen och kalendern alltid är i linje. Dagens cell är ljusgrå, vald händelses dag vit och tomma dagar mörka.
+- **En gemensam grafarea:** Alla kategorier är dataset i samma area. Vecka för vecka summeras valt mätvärde (antal eller metric) per kategori och ritas som en fylld stegserie med en tydlig topplinje; serierna överlagras och delar en enda y-skala från `0` till högsta veckovärdet. Färgen identifierar kategorin. Händelserna finns som punkter på respektive veckoserie och används för urval/hit-test. Rita aldrig en bana eller ett eget diagram per kategori.
 - **Kalendergeometri i platt läge:** `frame.calendarCell` är både cellbredd och cellhöjd vid standardzoom; kalendern tar `CALENDAR_SHARE` av den tillgängliga höjden och antalet veckor fyller bredden. Det finns en veckonummerrad (`calendarHeader`) och en veckodagsgutter (`contentLeft`) som tonar bort när hjulet sluts. I hjulläget blir kalenderhöjden `wheelCalendarHeight`, cellhöjden `wheelCalendarHeight / 7` och kalendern en inre ring (`R - y`).
 - **Kontinuerlig böjning:** Låt `k ∈ [0, 1]` styras av `pixelsPerDay` relativt hjulets passform. Vid `k = 0` är tidslinjen platt; vid `k = 1` gäller `365,25 × pixelsPerDay = 2πR` och cirkeln sluts. Interpolera mjukt (logaritmiskt + smoothstep), aldrig i diskreta hopp.
 - **Projektionsformler:** Följ den matematiska specifikationen i `projection.ts`:
@@ -55,10 +56,10 @@ Detta är en helt backend-fri Progressive Web App (PWA) för en datakalender med
   - Canvas-vinklar: `canvasAngle = theta - π/2`.
   - Invers: `dx`, `dy`, `r`, `theta = atan2(dx, dy)`, `x = theta / kappa`, `y = r - R`.
 - **Centrering:** Vid `k = 1` placeras hjulets centrum på skärmens mitt, vilket innebär att baslinjens tangent `Yc = hjulmitt − R`. Hela hjulet (inte bara tangentpunkten) ska vara centrerat och rymmas med marginal för månadsetiketter.
-- **Hjulets geometri:** Ringens yttre radie är cirka 40 % av skärmens kortaste sida. Ringens tjocklek får inte bero på antalet kategorier, så att böjningen inte hoppar när data laddas; endast banhöjden i platt läge får variera med antalet kategorier.
+- **Hjulets geometri:** Ringens yttre radie är cirka 40 % av skärmens kortaste sida. Ringens tjocklek och plotthöjden får inte bero på antalet kategorier, så att böjningen inte hoppar när data laddas.
 - **Marks i canvas:**
   - `interval`: `fillRect` i platt läge, annulär sektor med `ctx.arc` (inre/yttre radie) i hjulläget. Korta händelser ska ha en minsta bredd så att de syns. Dagceller är också `interval`-marks; i hjulet klämms den inre radien till `R + y ≥ 0`.
-  - `area`: kategoribanornas/ringarnas bakgrund samt kalenderpanelen under baslinjen.
+  - `area`: de fyllda veckoserierna (en per kategori, alla i samma area) samt kalenderpanelen under baslinjen.
   - `rule`: vertikala linjer i platt läge, radiella ekrar i hjulet. Vecko-/månadsregler och "nu"-linjen går genom både grafen och kalendern; dagregler bara genom grafen. Dagens datum markeras separat.
   - `point`: händelsernas topp, vald händelse i vitt.
 - **Hit-testing:** Använd alltid `invertPoint()` och jämför mot marksens datakoordinater. För `y < 0` slås dagen upp med `hitTestDays()` och dess `firstEventId` väljs. Använd aldrig DOM-element per händelse eller webbläsarens `elementFromPoint`. Toleransen ska vara i datapixlar så att den fungerar lika bra platt som böjt.

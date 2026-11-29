@@ -5,12 +5,8 @@ import {
   startOfWeek,
 } from '../../core/calendar';
 import { DAY_MS, addDays, startOfLocalDay } from '../../core/time';
-import {
-  computeProjection,
-  timeToX,
-  type ProjectionFrame,
-} from './projection';
-import { createLaneScale, createMetricScale } from './scales';
+import { timeToX, type ProjectionFrame } from './projection';
+import { createMetricScale } from './scales';
 import {
   GogSceneSchema,
   type CalendarDayMark,
@@ -30,23 +26,15 @@ export interface VizEvent {
   color: string;
 }
 
-export interface VizLane {
-  name: string;
-  color: string;
-  count: number;
-}
-
 export interface BuildSceneInput {
   frame: ProjectionFrame;
   events: readonly VizEvent[];
-  lanes: readonly VizLane[];
   window: { from: string; to: string };
   maxMetricValue: number;
   selectedEventId: string | null;
   nowMs: number;
 }
 
-const EMPTY_LANE: VizLane = { name: '(inga)', color: '#1e293b', count: 0 };
 const EMPTY_DAY_FILL = '#121a2a';
 const TODAY_DAY_FILL = '#dbe3ee';
 const SELECTED_DAY_FILL = '#f8fafc';
@@ -59,6 +47,13 @@ interface DayStats {
   firstEventId: string;
   firstStartMs: number;
   categories: Map<string, number>;
+}
+
+interface WeekBucket {
+  weekStartMs: number;
+  category: string;
+  color: string;
+  sum: number;
 }
 
 function monthStarts(fromMs: number, toMs: number): number[] {
@@ -111,17 +106,16 @@ function dominantCategory(day: DayStats): string | null {
 /** Builds the GoG scene in data space. Rendering and hit-testing stay separate. */
 export function buildWheelScene(input: BuildSceneInput): GogScene {
   const { frame, events, window, maxMetricValue, selectedEventId } = input;
-  const lanes = input.lanes.length > 0 ? input.lanes : [EMPTY_LANE];
-  const laneScale = createLaneScale(
-    lanes.map((lane) => lane.name),
-    frame.plotHeight,
-  );
-  const metricScale = createMetricScale(maxMetricValue, laneScale.bandwidth());
   const fromMs = Date.parse(window.from);
   const toMs = Date.parse(window.to);
   const xFrom = timeToX(frame, fromMs);
   const xTo = timeToX(frame, toMs);
-  const laneByName = new Map(lanes.map((lane) => [lane.name, lane]));
+  const colorByCategory = new Map<string, string>();
+  for (const event of events) {
+    if (!colorByCategory.has(event.category)) {
+      colorByCategory.set(event.category, event.color);
+    }
+  }
   const dayStats = collectDayStats(events);
   let maxDayCount = 1;
   for (const day of dayStats.values()) maxDayCount = Math.max(maxDayCount, day.count);
@@ -131,12 +125,47 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     ? localDayKey(new Date(selectedEvent.startMs))
     : null;
 
+  // Every category is a dataset in one shared week series. Grouping by week
+  // (the same columns as the calendar) keeps the graph and calendar aligned.
+  const weekly = new Map<number, Map<string, WeekBucket>>();
+  for (const event of events) {
+    const weekStartMs = startOfWeek(new Date(event.startMs)).getTime();
+    let byCategory = weekly.get(weekStartMs);
+    if (!byCategory) {
+      byCategory = new Map();
+      weekly.set(weekStartMs, byCategory);
+    }
+    let bucket = byCategory.get(event.category);
+    if (!bucket) {
+      bucket = {
+        weekStartMs,
+        category: event.category,
+        color: event.color,
+        sum: 0,
+      };
+      byCategory.set(event.category, bucket);
+    }
+    bucket.sum += event.value;
+  }
+  const buckets = [...weekly.values()].flatMap((byCategory) => [
+    ...byCategory.values(),
+  ]);
+  const maxWeekly = Math.max(1, ...buckets.map((bucket) => bucket.sum));
+  const metricScale = createMetricScale(
+    Math.max(maxMetricValue, maxWeekly),
+    frame.plotHeight,
+  );
+  const eventWeekSum = new Map<string, number>();
+  for (const event of events) {
+    const weekStartMs = startOfWeek(new Date(event.startMs)).getTime();
+    eventWeekSum.set(event.id, weekly.get(weekStartMs)?.get(event.category)?.sum ?? 0);
+  }
+
   const marks: GogMark[] = [];
   const labels: GogScene['labels'] = [];
   const days: CalendarDayMark[] = [];
 
-  // The calendar panel and the graph share one surface: the calendar is the
-  // band below the baseline, the graph the band above it.
+  // One shared plot surface above the baseline and one calendar band below it.
   marks.push({
     kind: 'area',
     x0: xFrom,
@@ -146,20 +175,15 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     fill: '#0a1220',
     opacity: 0.72,
   });
-
-  for (const lane of lanes) {
-    const start = laneScale(lane.name);
-    if (start === undefined) continue;
-    marks.push({
-      kind: 'area',
-      x0: xFrom,
-      x1: xTo,
-      y0: start,
-      y1: start + laneScale.bandwidth(),
-      fill: lane.color,
-      opacity: 0.055,
-    });
-  }
+  marks.push({
+    kind: 'area',
+    x0: xFrom,
+    x1: xTo,
+    y0: 0,
+    y1: frame.plotHeight,
+    fill: '#0b1424',
+    opacity: 0.32,
+  });
 
   const weekRuleStroke = '#273449';
   const nowRuleStroke = '#22d3ee';
@@ -197,7 +221,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
         let opacity = 1;
         if (count > 0 && stats) {
           const dominant = dominantCategory(stats);
-          const color = dominant ? laneByName.get(dominant)?.color : undefined;
+          const color = dominant ? colorByCategory.get(dominant) : undefined;
           if (color) {
             fill = color;
             opacity = 0.55 + 0.45 * Math.min(1, Math.sqrt(count / maxDayCount));
@@ -329,66 +353,112 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     });
   }
 
+  // Filled weekly step lines for every category, drawn largest first so the
+  // smaller datasets stay visible on top. All of them share the same y scale.
+  const bucketsByCategory = new Map<string, WeekBucket[]>();
+  for (const bucket of buckets) {
+    const list = bucketsByCategory.get(bucket.category) ?? [];
+    list.push(bucket);
+    bucketsByCategory.set(bucket.category, list);
+  }
+  for (const list of bucketsByCategory.values()) {
+    list.sort((a, b) => a.weekStartMs - b.weekStartMs);
+    for (let index = 0; index < list.length; index += 1) {
+      const bucket = list[index];
+      if (!bucket) continue;
+      const previous = list[index - 1];
+      const x = timeToX(frame, bucket.weekStartMs);
+      if (x < xFrom || x > xTo) continue;
+      const bottom = previous ? metricScale(previous.sum) : 0;
+      const top = metricScale(bucket.sum);
+      if (Math.abs(top - bottom) < 0.5) continue;
+      marks.push({
+        kind: 'rule',
+        x,
+        y0: Math.min(bottom, top),
+        y1: Math.max(bottom, top),
+        stroke: bucket.color,
+        width: 1.5,
+        dash: [],
+        opacity: 0.85,
+      });
+    }
+  }
+
+  const sortedBuckets = [...buckets].sort((a, b) => b.sum - a.sum);
+  for (const bucket of sortedBuckets) {
+    const weekStart = new Date(bucket.weekStartMs);
+    const weekEnd = addDays(weekStart, 7);
+    const rawX0 = timeToX(frame, bucket.weekStartMs);
+    const rawX1 = timeToX(frame, weekEnd.getTime());
+    const x0 = Math.max(Math.min(rawX0, rawX1), xFrom);
+    const x1 = Math.min(Math.max(rawX0, rawX1), xTo);
+    if (x1 <= x0) continue;
+    const y = Math.max(metricScale(bucket.sum), 1.5);
+    marks.push({
+      kind: 'area',
+      x0,
+      x1,
+      y0: 0,
+      y1: y,
+      fill: bucket.color,
+      opacity: 0.12,
+    });
+    marks.push({
+      kind: 'interval',
+      x0,
+      x1,
+      y0: Math.max(y - 3, 0),
+      y1: y,
+      fill: bucket.color,
+      opacity: 0.94,
+      selected: false,
+    });
+  }
+
   const intervals: IntervalMark[] = [];
   const points: PointMark[] = [];
 
   for (const event of events) {
-    const laneStart = laneScale(event.category);
-    if (laneStart === undefined) continue;
-    const lane = laneByName.get(event.category);
-    if (!lane) continue;
     const start = timeToX(frame, event.startMs);
     const rawEnd = timeToX(
       frame,
       Math.max(event.endMs ?? event.startMs + MIN_EVENT_MS, event.startMs + MIN_EVENT_MS),
     );
     const end = Math.max(rawEnd, start + Math.max(4, frame.pixelsPerDay * 0.5));
-    const band = laneScale.bandwidth();
-    const y0 = laneStart + band * 0.12;
-    const y1 = y0 + metricScale(event.value);
+    const seriesY = Math.max(metricScale(eventWeekSum.get(event.id) ?? 0), 0);
+    const y1 = Math.max(seriesY, event.value > 0 ? 2 : 0);
     const selected = event.id === selectedEventId;
-    const interval: IntervalMark = {
+    intervals.push({
       kind: 'interval',
       x0: start,
       x1: end,
-      y0,
+      y0: 0,
       y1,
-      fill: lane.color,
-      opacity: selected ? 1 : 0.88,
+      fill: event.color,
+      opacity: 1,
       id: event.id,
       title: event.title,
       selected,
-    };
-    intervals.push(interval);
-    if (end - start >= 1.2 || selected) {
+    });
+    if ((end - start >= 1.2 || selected) && seriesY > 0) {
       points.push({
         kind: 'point',
         x: (start + end) / 2,
-        y: y1,
+        y: seriesY,
         r: selected ? 3.4 : 2,
-        fill: selected ? '#f8fafc' : lane.color,
+        fill: selected ? '#f8fafc' : event.color,
         stroke: selected ? '#e2e8f0' : undefined,
+        id: event.id,
         selected,
       });
     }
   }
 
-  intervals.sort((a, b) => a.y1 - b.y1);
-  marks.push(
-    ...intervals.map((interval) => ({ ...interval })),
-    ...points,
+  intervals.sort(
+    (a, b) => Number(a.selected) - Number(b.selected) || a.y1 - b.y1,
   );
+  marks.push(...points);
 
   return GogSceneSchema.parse({ marks, intervals, labels, days });
-}
-
-/** Convenience for tests and storybook-like previews. */
-export function projectForInput(input: {
-  width: number;
-  height: number;
-  centerMs: number;
-  pixelsPerDay: number;
-  laneCount: number;
-}): ProjectionFrame {
-  return computeProjection(input);
 }

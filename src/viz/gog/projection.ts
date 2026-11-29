@@ -159,7 +159,6 @@ export interface ProjectionFrame {
   height: number;
   centerMs: number;
   pixelsPerDay: number;
-  laneCount: number;
   /** Bend factor, 0 = flat, 1 = closed year wheel. */
   k: number;
   W_year: number;
@@ -174,7 +173,6 @@ export interface ProjectionFrame {
   contentLeft: number;
   /** Graph height above the baseline. */
   plotHeight: number;
-  laneHeight: number;
   /** Calendar height below the baseline (positive pixels). */
   calendarHeight: number;
   /** Week-number strip between the baseline and the first day row. */
@@ -195,13 +193,11 @@ export interface ProjectionInput {
   height: number;
   centerMs: number;
   pixelsPerDay: number;
-  laneCount: number;
 }
 
 export function computeProjection(input: ProjectionInput): ProjectionFrame {
   const width = Math.max(input.width, 1);
   const height = Math.max(input.height, 1);
-  const laneCount = Math.max(1, Math.round(input.laneCount));
   const pixelsPerDay = Math.max(input.pixelsPerDay, 1e-6);
   const wheel = wheelGeometry(width, height);
   const flat = flatGeometry(height, pixelsPerDay);
@@ -233,7 +229,6 @@ export function computeProjection(input: ProjectionInput): ProjectionFrame {
     height,
     centerMs: input.centerMs,
     pixelsPerDay,
-    laneCount,
     k,
     W_year,
     Xc: contentLeft + viewWidth / 2,
@@ -244,7 +239,6 @@ export function computeProjection(input: ProjectionInput): ProjectionFrame {
     viewWidth,
     contentLeft,
     plotHeight,
-    laneHeight: plotHeight / laneCount,
     calendarHeight,
     calendarHeader,
     calendarCell,

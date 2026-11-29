@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   createColorScale,
-  createLaneScale,
   createMetricScale,
   createTimeScale,
   createUtcTicks,
@@ -13,22 +12,14 @@ const FRAME = computeProjection({
   height: 800,
   centerMs: Date.UTC(2026, 5, 15, 12),
   pixelsPerDay: 12,
-  laneCount: 3,
 });
 
 describe('GoG scales', () => {
-  it('maps categories to ordered lanes', () => {
-    const scale = createLaneScale(['Fokus', 'Möte', 'Träning'], 300);
-    expect(scale('Fokus')).toBeGreaterThanOrEqual(0);
-    expect(scale('Träning')).toBeGreaterThan(scale('Fokus') ?? 0);
-    expect(scale.bandwidth()).toBeGreaterThan(0);
-  });
-
-  it('clamps metric heights to the lane', () => {
+  it('clamps metric heights to the shared plot area', () => {
     const scale = createMetricScale(10, 50);
     expect(scale(0)).toBe(0);
-    expect(scale(5)).toBeCloseTo(18, 5);
-    expect(scale(20)).toBeCloseTo(36, 5);
+    expect(scale(5)).toBeCloseTo(22.5, 5);
+    expect(scale(20)).toBeCloseTo(45, 5);
   });
 
   it('assigns a stable colour to every category', () => {

@@ -17,7 +17,6 @@ import {
 } from './projection';
 
 const SIZE = { width: 1200, height: 800 };
-const LANES = 4;
 const CENTER = Date.UTC(2026, 5, 15, 12);
 const GEOMETRY = wheelGeometry(SIZE.width, SIZE.height);
 const FLAT_PPD = defaultPixelsPerDay(SIZE.width, SIZE.height);
@@ -27,7 +26,6 @@ function frameAt(pixelsPerDay: number): ProjectionFrame {
     ...SIZE,
     centerMs: CENTER,
     pixelsPerDay,
-    laneCount: LANES,
   });
 }
 

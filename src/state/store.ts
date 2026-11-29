@@ -272,7 +272,6 @@ function computeViewState(
   centerMs: number,
   pixelsPerDay: number,
   viewport: Viewport,
-  laneCount: number,
 ): ViewState {
   const width = Math.max(viewport.width, 1);
   const height = Math.max(viewport.height, 1);
@@ -283,7 +282,6 @@ function computeViewState(
     height,
     centerMs,
     pixelsPerDay: scale,
-    laneCount,
   });
   const days = Math.max(1, windowDaysFor(frame));
   return {
@@ -296,10 +294,6 @@ function computeViewState(
       to: new Date(centerMs + (days * DAY_MS) / 2).toISOString(),
     },
   };
-}
-
-function laneCountFor(dbState: DuckDbCatalogState): number {
-  return Math.max(dbState.categories.length, 1);
 }
 
 function timelineFromEvents(
@@ -406,7 +400,6 @@ export const useStore = create<CalendarStore>((set, get) => {
     initialCenter,
     defaultPixelsPerDay(DEFAULT_VIEWPORT.width, DEFAULT_VIEWPORT.height),
     DEFAULT_VIEWPORT,
-    1,
   );
   const initialRange = dataRangeAround(initialCenter);
   let viewportInitialized = false;
@@ -417,7 +410,6 @@ export const useStore = create<CalendarStore>((set, get) => {
       centerMs,
       pixelsPerDay,
       state.viewport,
-      laneCountFor(state.dbState),
     );
     set(view);
     const fromMs = Date.parse(view.window.from);
@@ -481,7 +473,7 @@ export const useStore = create<CalendarStore>((set, get) => {
       try {
         const [settings, presence] = await Promise.all([loadSettings(), secretPresence()]);
         const center = get().centerMs;
-        const view = computeViewState(center, get().pixelsPerDay, get().viewport, 1);
+        const view = computeViewState(center, get().pixelsPerDay, get().viewport);
         const range = dataRangeAround(center);
         set({
           settings,
@@ -498,7 +490,6 @@ export const useStore = create<CalendarStore>((set, get) => {
             get().centerMs,
             get().pixelsPerDay,
             get().viewport,
-            laneCountFor(dbState),
           ),
         );
         await get().loadCalendarData(range);
@@ -650,7 +641,6 @@ export const useStore = create<CalendarStore>((set, get) => {
           get().centerMs,
           get().pixelsPerDay,
           get().viewport,
-          laneCountFor(dbState),
         ),
       );
       await get().loadCalendarData(get().calendarRange);
