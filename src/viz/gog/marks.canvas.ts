@@ -99,7 +99,9 @@ function drawCurvedCalendarCell(
   const left = projectPoint(frame, Math.min(mark.x0, mark.x1), yMid);
   const right = projectPoint(frame, Math.max(mark.x0, mark.x1), yMid);
   const width = Math.hypot(right.sx - left.sx, right.sy - left.sy);
-  const height = Math.abs(mark.y1 - mark.y0);
+  // Never draw a taller-than-wide day cell: the radial row is capped by the
+  // local arc width so short periods do not become vertical bars.
+  const height = Math.min(Math.abs(mark.y1 - mark.y0), width);
   if (width < 0.6 || height < 0.6) return;
   const radius = Math.min(8, width * 0.22, height * 0.22);
 

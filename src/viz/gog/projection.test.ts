@@ -143,6 +143,51 @@ describe('bending projection', () => {
     expect(near).toBeGreaterThan(far);
   });
 
+  it('never lets a day cell grow taller than the period is wide when zooming out', () => {
+    const wheel = GEOMETRY.wheelPixelsPerDay;
+    const max = maxFlatPixelsPerDay(SIZE.height);
+    for (let periodDays = 1; periodDays <= 10; periodDays += 1) {
+      let previous = Infinity;
+      for (let step = 0; step <= 24; step += 1) {
+        const pixelsPerDay = max - ((max - wheel) * step) / 24;
+        const frame = computeProjection({
+          ...SIZE,
+          centerMs: CENTER,
+          pixelsPerDay,
+          periodDays,
+        });
+        const periodWidth = periodDays * pixelsPerDay;
+        expect(frame.calendarCell).toBeLessThanOrEqual(periodWidth + 1e-6);
+        // Zooming out (smaller pixelsPerDay) must never make cells taller.
+        expect(frame.calendarCell).toBeLessThanOrEqual(previous + 1e-6);
+        if (step === 24) {
+          // At the closed wheel the row never exceeds the ring split over the rows.
+          expect(frame.calendarCell).toBeLessThanOrEqual(
+            GEOMETRY.wheelCalendarHeight / periodDays + 1e-6,
+          );
+        }
+        previous = frame.calendarCell;
+      }
+    }
+  });
+
+  it('splits the wheel calendar ring over the period instead of a fixed seven rows', () => {
+    const wheel = GEOMETRY.wheelPixelsPerDay;
+    for (const periodDays of [5, 7, 10]) {
+      const frame = computeProjection({
+        ...SIZE,
+        centerMs: CENTER,
+        pixelsPerDay: wheel,
+        periodDays,
+      });
+      expect(frame.calendarCell).toBeCloseTo(
+        GEOMETRY.wheelCalendarHeight / periodDays,
+        5,
+      );
+      expect(frame.calendarHeight).toBeCloseTo(GEOMETRY.wheelCalendarHeight, 5);
+    }
+  });
+
   it('closes the year into a circle at k = 1', () => {
     const frame = frameAt(GEOMETRY.wheelPixelsPerDay);
     expect(frame.k).toBe(1);

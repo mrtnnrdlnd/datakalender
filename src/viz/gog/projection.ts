@@ -277,11 +277,17 @@ export function computeProjection(input: ProjectionInput): ProjectionFrame {
   const kappa = k < FLAT_EPSILON ? 0 : (TAU * k) / W_year;
   const plotHeight =
     flat.plotHeight + (wheel.wheelPlotHeight - flat.plotHeight) * eased;
-  const calendarHeight =
-    flat.calendarHeight + (wheel.wheelCalendarHeight - flat.calendarHeight) * eased;
-  const calendarCell =
-    flat.cell + (wheel.wheelCalendarHeight / periodDays - flat.cell) * eased;
+  // A row may never grow taller than the period is wide on the time axis. With
+  // short periods the old fixed wheel ring made one row inherit the whole ring
+  // thickness while its arc width shrank, producing tall narrow bars. The row
+  // height is the ring split over the period's own rows, so a longer period
+  // does not stretch the calendar ring past `wheelCalendarHeight`.
+  const wheelRowHeight = wheel.wheelCalendarHeight / periodDays;
+  const periodWidth = periodDays * pixelsPerDay;
+  const interpolatedCell = flat.cell + (wheelRowHeight - flat.cell) * eased;
+  const calendarCell = Math.min(interpolatedCell, periodWidth);
   const calendarHeader = flat.header * (1 - eased);
+  const calendarHeight = calendarHeader + periodDays * calendarCell;
   const contentLeft = CALENDAR_GUTTER * (1 - eased);
   const viewWidth = width - contentLeft;
 
