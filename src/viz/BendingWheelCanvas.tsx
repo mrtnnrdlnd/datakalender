@@ -171,7 +171,6 @@ function drawRotatedLabel(
   text: string,
   x: number,
   y: number,
-  allowFlip: boolean,
 ): void {
   const point = projectPoint(frame, x, y);
   if (
@@ -182,11 +181,10 @@ function drawRotatedLabel(
   ) {
     return;
   }
-  const theta = tangentAngle(frame, x);
-  const upsideDown = allowFlip && Math.cos(theta) < 0;
   ctx.save();
   ctx.translate(point.sx, point.sy);
-  ctx.rotate(theta + (upsideDown ? Math.PI : 0));
+  // Always follow the tangent. No upside-down flipping while the wheel turns.
+  ctx.rotate(tangentAngle(frame, x));
   ctx.fillText(text, 0, 0);
   ctx.restore();
 }
@@ -210,7 +208,7 @@ function drawLabels(
     ctx.fillStyle = '#64748b';
     const weekY = -Math.max(6, frame.calendarHeader * 0.55);
     for (const label of weeks) {
-      drawRotatedLabel(ctx, frame, label.text, label.x, weekY, false);
+      drawRotatedLabel(ctx, frame, label.text, label.x, weekY);
     }
   }
 
@@ -220,7 +218,7 @@ function drawLabels(
   ctx.fillStyle = '#94a3b8';
   const monthY = -(frame.calendarHeight + 14);
   for (const label of months) {
-    drawRotatedLabel(ctx, frame, label.text, label.x, monthY, true);
+    drawRotatedLabel(ctx, frame, label.text, label.x, monthY);
   }
   ctx.restore();
 }
@@ -242,7 +240,7 @@ function drawYearLabels(
   const yearY = -(frame.calendarHeight + 32);
   for (const label of scene.labels) {
     if (label.kind !== 'year') continue;
-    drawRotatedLabel(ctx, frame, label.text, label.x, yearY, true);
+    drawRotatedLabel(ctx, frame, label.text, label.x, yearY);
   }
   ctx.restore();
 }
@@ -275,12 +273,12 @@ function drawCalendarDetails(
   }
 
   // Keep day numbers readable as long as the cells have room, also while the
-  // calendar is bending. They rotate with the local tangent so the numbers stay
-  // inside their rounded cubes.
-  if (cell >= 15 && frame.k < 0.9) {
+  // calendar is bending, down into the closed wheel where the cells still fit.
+  if (cell >= 11) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const fontSize = cell >= 34 ? 12 : cell >= 26 ? 11 : cell >= 19 ? 10 : 9;
+    const fontSize =
+      cell >= 34 ? 12 : cell >= 26 ? 11 : cell >= 19 ? 10 : cell >= 14 ? 9 : 8;
     ctx.font = `500 ${fontSize}px ${FONT}`;
     for (const day of scene.days) {
       const number = Number(day.dayKey.slice(8));
@@ -298,11 +296,9 @@ function drawCalendarDetails(
       ) {
         continue;
       }
-      const theta = tangentAngle(frame, xMid);
-      const upsideDown = Math.cos(theta) < 0;
       ctx.save();
       ctx.translate(point.sx, point.sy);
-      ctx.rotate(theta + (upsideDown ? Math.PI : 0));
+      ctx.rotate(tangentAngle(frame, xMid));
       ctx.fillStyle =
         day.isToday || day.selected ? '#0f172a' : day.count > 0 ? '#dbe5f1' : '#526078';
       ctx.fillText(String(number), 0, 0);

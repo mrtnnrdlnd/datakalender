@@ -359,21 +359,40 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   }
 
   const months = monthStarts(sceneFromMs, sceneToMs);
+  // Month ticks reach a little toward the hub; January reaches deeper so the
+  // start/end of each year is visible in the middle of the wheel. The inward
+  // length grows smoothly with the bend instead of jumping at the flat edge.
+  const bendProgress = Math.min(1, Math.max(0, frame.k / 0.25));
+  const monthTick = 8 + 12 * bendProgress;
+  const yearTick = 12 + 42 * bendProgress;
   for (let index = 0; index < months.length; index += 1) {
     const start = months[index];
     if (start === undefined) continue;
     const next = months[index + 1] ?? sceneToMs;
     const date = new Date(start);
+    const x = timeToX(frame, start);
     ruleMarks.push({
       kind: 'rule',
-      x: timeToX(frame, start),
-      y0: calendarBottom,
+      x,
+      y0: calendarBottom - monthTick,
       y1: frame.plotHeight,
       stroke: '#475569',
       width: 1.1,
       dash: [],
       opacity: 0.8,
     });
+    if (date.getMonth() === 0) {
+      ruleMarks.push({
+        kind: 'rule',
+        x,
+        y0: calendarBottom - yearTick,
+        y1: frame.plotHeight,
+        stroke: '#94a3b8',
+        width: 1.5,
+        dash: [],
+        opacity: 0.9,
+      });
+    }
     labels.push({
       kind: 'month',
       text: monthShort(date),
