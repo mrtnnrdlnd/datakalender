@@ -45,9 +45,13 @@ describe('query builders', () => {
     expect(sql).toContain('metric_keys');
   });
 
-  it('clamps the scene limit', () => {
+  it('clamps the scene limit and paginates with a stable order', () => {
     expect(buildEventWindowQuery({ ...range, limit: 999_999 })).toContain('LIMIT 5000');
     expect(buildEventWindowQuery({ ...range, limit: 0 })).toContain('LIMIT 1');
+    const page = buildEventWindowQuery({ ...range, limit: 50, offset: 100 });
+    expect(page).toContain('ORDER BY "start" ASC, id ASC');
+    expect(page).toContain('LIMIT 50 OFFSET 100');
+    expect(buildEventWindowQuery({ ...range, offset: -5 })).not.toContain('OFFSET');
   });
 
   it('rejects invalid ranges', () => {

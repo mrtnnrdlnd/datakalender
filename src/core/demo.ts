@@ -1,5 +1,5 @@
 import { createEventRecord, type CalendarEvent } from './schema/event.schema';
-import { addDays, resolvedTimeZone, startOfLocalDay } from './time';
+import { DAY_MS, addDays, resolvedTimeZone, startOfLocalDay } from './time';
 
 interface Template {
   title: string;
@@ -28,6 +28,22 @@ const TEMPLATES: Template[] = [
     tags: ['djuparbete', 'skrivande'],
   },
   {
+    title: 'Djuparbete: API',
+    category: 'Fokus',
+    minMinutes: 60,
+    maxMinutes: 150,
+    metricFocus: [7, 10],
+    tags: ['djuparbete', 'utveckling'],
+  },
+  {
+    title: 'Kodgranskning',
+    category: 'Fokus',
+    minMinutes: 30,
+    maxMinutes: 60,
+    metricFocus: [4, 7],
+    tags: ['utveckling'],
+  },
+  {
     title: 'Veckomöte',
     category: 'Möte',
     minMinutes: 30,
@@ -50,6 +66,22 @@ const TEMPLATES: Template[] = [
     maxMinutes: 60,
     metricFocus: [3, 6],
     tags: ['planering'],
+  },
+  {
+    title: 'Arkitekturgenomgång',
+    category: 'Möte',
+    minMinutes: 45,
+    maxMinutes: 90,
+    metricFocus: [4, 8],
+    tags: ['arkitektur'],
+  },
+  {
+    title: 'Retrospektiv',
+    category: 'Möte',
+    minMinutes: 30,
+    maxMinutes: 60,
+    metricFocus: [3, 6],
+    tags: ['team'],
   },
   {
     title: 'Löprunda',
@@ -76,6 +108,22 @@ const TEMPLATES: Template[] = [
     tags: ['återhämtning'],
   },
   {
+    title: 'Intervallpass',
+    category: 'Träning',
+    minMinutes: 30,
+    maxMinutes: 50,
+    metricFocus: [6, 10],
+    tags: ['kondition'],
+  },
+  {
+    title: 'Långpromenad',
+    category: 'Träning',
+    minMinutes: 45,
+    maxMinutes: 90,
+    metricFocus: [2, 5],
+    tags: ['återhämtning'],
+  },
+  {
     title: 'Läsning: teknik',
     category: 'Läsning',
     minMinutes: 20,
@@ -90,6 +138,22 @@ const TEMPLATES: Template[] = [
     maxMinutes: 70,
     metricFocus: [5, 9],
     tags: ['läsning', 'forskning'],
+  },
+  {
+    title: 'Kurs: databaser',
+    category: 'Läsning',
+    minMinutes: 30,
+    maxMinutes: 75,
+    metricFocus: [5, 9],
+    tags: ['kurs', 'läsning'],
+  },
+  {
+    title: 'Läsning: AI',
+    category: 'Läsning',
+    minMinutes: 25,
+    maxMinutes: 60,
+    metricFocus: [4, 8],
+    tags: ['läsning', 'ai'],
   },
   {
     title: 'Administration',
@@ -108,6 +172,22 @@ const TEMPLATES: Template[] = [
     tags: ['admin'],
   },
   {
+    title: 'Budgetuppföljning',
+    category: 'Admin',
+    minMinutes: 30,
+    maxMinutes: 60,
+    metricFocus: [2, 5],
+    tags: ['ekonomi'],
+  },
+  {
+    title: 'Veckoplanering',
+    category: 'Admin',
+    minMinutes: 20,
+    maxMinutes: 45,
+    metricFocus: [2, 5],
+    tags: ['planering'],
+  },
+  {
     title: 'Lunch med teamet',
     category: 'Socialt',
     minMinutes: 45,
@@ -121,6 +201,22 @@ const TEMPLATES: Template[] = [
     minMinutes: 60,
     maxMinutes: 120,
     metricFocus: [3, 7],
+    tags: ['socialt'],
+  },
+  {
+    title: 'Fredagsfika',
+    category: 'Socialt',
+    minMinutes: 30,
+    maxMinutes: 45,
+    metricFocus: [2, 5],
+    tags: ['socialt'],
+  },
+  {
+    title: 'Middag med vänner',
+    category: 'Socialt',
+    minMinutes: 90,
+    maxMinutes: 180,
+    metricFocus: [3, 8],
     tags: ['socialt'],
   },
 ];
@@ -137,8 +233,8 @@ function mulberry32(seed: number): () => number {
 }
 
 /**
- * Deterministic-ish sample calendar relative to `now`, spread over the last
- * five weeks and the coming week so the visualization has something to show.
+ * Deterministic sample calendar around `now`: a dense year and a bit on both
+ * sides, so the week calendar, graph and year wheel are all populated.
  */
 export function createDemoEvents(now: Date = new Date(), seed = 42): CalendarEvent[] {
   const random = mulberry32(seed);
@@ -146,20 +242,31 @@ export function createDemoEvents(now: Date = new Date(), seed = 42): CalendarEve
   const events: CalendarEvent[] = [];
   const today = startOfLocalDay(now);
 
-  for (let dayOffset = -35; dayOffset <= 7; dayOffset += 1) {
+  for (let dayOffset = -400; dayOffset <= 400; dayOffset += 1) {
     const day = addDays(today, dayOffset);
     const weekday = day.getDay();
     const weekend = weekday === 0 || weekday === 6;
-    const chance = weekend ? 0.35 : 0.85;
+    const chance = weekend ? 0.7 : 0.97;
     if (random() > chance) continue;
 
-    const count = weekend ? (random() < 0.6 ? 1 : 2) : 1 + (random() < 0.55 ? 1 : 0);
-    const usedHours = new Set<number>();
+    const busy = !weekend && random() < 0.3;
+    const count = weekend
+      ? 1 + (random() < 0.55 ? 1 : 0) + (random() < 0.25 ? 1 : 0)
+      : busy
+        ? 4 + Math.floor(random() * 4)
+        : 2 + Math.floor(random() * 3);
+
+    const firstSlot = weekend ? 18 : 14;
+    const slotCount = weekend ? 20 : 26;
+    const usedSlots = new Set<number>();
 
     for (let index = 0; index < count; index += 1) {
-      let hour = weekend ? 10 + Math.floor(random() * 6) : 8 + Math.floor(random() * 10);
-      while (usedHours.has(hour) && usedHours.size < 10) hour = (hour + 1) % 19;
-      usedHours.add(hour);
+      let slot = firstSlot + Math.floor(random() * slotCount);
+      for (let guard = 0; guard < slotCount && usedSlots.has(slot); guard += 1) {
+        slot = firstSlot + ((slot - firstSlot + 1) % slotCount);
+      }
+      usedSlots.add(slot);
+      const totalMinutes = slot * 30;
 
       const template = TEMPLATES[Math.floor(random() * TEMPLATES.length)] ?? TEMPLATES[0];
       if (!template) continue;
@@ -167,13 +274,17 @@ export function createDemoEvents(now: Date = new Date(), seed = 42): CalendarEve
         template.minMinutes +
         Math.floor(random() * (template.maxMinutes - template.minMinutes + 1));
       const start = new Date(day);
-      start.setHours(hour, random() < 0.5 ? 0 : 30, 0, 0);
+      start.setHours(Math.floor(totalMinutes / 60), totalMinutes % 60, 0, 0);
       const end = new Date(start.getTime() + duration * 60 * 1000);
       const focus =
         template.metricFocus[0] +
         Math.round(random() * (template.metricFocus[1] - template.metricFocus[0]));
       const energy = 1 + Math.floor(random() * 5);
-      const createdAt = new Date(now.getTime() - (35 - dayOffset) * 24 * 60 * 60 * 1000);
+      const quality = 1 + Math.floor(random() * 10);
+      const createdAt = new Date(
+        Math.min(now.getTime(), start.getTime()) -
+          (1 + Math.floor(random() * 30)) * DAY_MS,
+      );
 
       try {
         events.push(
@@ -182,7 +293,7 @@ export function createDemoEvents(now: Date = new Date(), seed = 42): CalendarEve
               title: template.title,
               description:
                 random() < 0.25
-                  ? 'Exempeldata skapad av Datakalender för att visa tidslinjen och årshjulet.'
+                  ? 'Exempeldata skapad av Datakalender för att visa veckokalendern, grafen och årshjulet.'
                   : undefined,
               start: start.toISOString(),
               end: end.toISOString(),
@@ -192,6 +303,7 @@ export function createDemoEvents(now: Date = new Date(), seed = 42): CalendarEve
                 focus,
                 duration,
                 energy,
+                quality,
               },
               tags: template.tags,
             },

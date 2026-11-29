@@ -225,19 +225,31 @@ interface CalendarStore {
 let calendarGeneration = 0;
 let chatGeneration = 0;
 
+/** Keep each DuckDB result small; large Arrow results are fragile in Wasm. */
+const EVENT_PAGE_SIZE = 750;
+
 async function fetchEventsForRange(range: TimeWindow, limit = DATA_LIMIT): Promise<CalendarEvent[]> {
   const db = getDuckDbClient();
-  const rows = await db.queryRows(buildEventWindowQuery({ ...range, limit }));
   const events: CalendarEvent[] = [];
-  for (const row of rows) {
-    const parsedRow = parseEventWindowRow(row);
-    if (!parsedRow) continue;
-    try {
-      events.push(rowToCalendarEvent(parsedRow));
-    } catch {
-      // Skip malformed rows; the worker already validated the snapshot.
+
+  for (let offset = 0; offset < limit; offset += EVENT_PAGE_SIZE) {
+    const pageSize = Math.min(EVENT_PAGE_SIZE, limit - offset);
+    const rows = await db.queryRows(
+      buildEventWindowQuery({ ...range, limit: pageSize, offset }),
+    );
+    if (rows.length === 0) break;
+    for (const row of rows) {
+      const parsedRow = parseEventWindowRow(row);
+      if (!parsedRow) continue;
+      try {
+        events.push(rowToCalendarEvent(parsedRow));
+      } catch {
+        // Skip malformed rows; the worker already validated the snapshot.
+      }
     }
+    if (rows.length < pageSize) break;
   }
+
   return events;
 }
 

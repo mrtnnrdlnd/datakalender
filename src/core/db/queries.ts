@@ -79,6 +79,7 @@ export interface EventWindowQueryOptions extends TimeRange {
   category?: string | null;
   tags?: readonly string[];
   limit?: number;
+  offset?: number;
 }
 
 export interface EventWindowRow {
@@ -99,11 +100,12 @@ export interface EventWindowRow {
 
 export function buildEventWindowQuery(options: EventWindowQueryOptions): string {
   const limit = Math.max(1, Math.min(Math.trunc(options.limit ?? 2000), 5000));
+  const offset = Math.max(0, Math.trunc(options.offset ?? 0));
   return `SELECT ${EVENT_SELECT}
 FROM events
 WHERE ${filterConditions(options).join(' AND ')}
-ORDER BY "start" ASC
-LIMIT ${limit}`;
+ORDER BY "start" ASC, id ASC
+LIMIT ${limit}${offset > 0 ? ` OFFSET ${offset}` : ''}`;
 }
 
 export function buildEventCountQuery(options: Omit<EventWindowQueryOptions, 'limit'>): string {

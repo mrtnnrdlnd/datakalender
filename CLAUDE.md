@@ -85,7 +85,7 @@ Detta är en helt backend-fri Progressive Web App (PWA) för en datakalender med
 ## 9. Lokala implementationstillägg (viktigt för fortsatt arbete)
 - **Tombstones:** Borttagningar sparas som `deleted: true` i JSONL i stället för att raden tas bort. Det gör att GitHub-merge inte återupplivar borttagna händelser. Alla SQL-frågor filtrerar `deleted = false`.
 - **Zod-validering i workern:** JSONL tolkas och normaliseras i workern innan snapshotet byggs. Ogiltiga rader hoppas över och räknas som varningar; filerna lämnas orörda.
-- **Relationssnapshot:** Inserts byggs i batcher (`buildInsertEventRowsSql` m.fl.) eftersom DuckDB-Wasm inte har ett smidigt appender-API i webbläsaren. Håll batchstorleken runt 400 händelser.
+- **Relationssnapshot:** Inserts byggs i batcher (`buildInsertEventRowsSql` m.fl.) eftersom DuckDB-Wasm inte har ett smidigt appender-API i webbläsaren. Håll batchstorleken runt 400 händelser. Läs också tillbaka händelser i sidor om 750 rader (`fetchEventsForRange`); stora Arrow-resultat i Wasm kan annars misslyckas.
 - **Mänsklig bekräftelse:** Mutationsverktygen skapar alltid en pending mutation. `src/state/store.ts` kör `commitMutation()` + eventuell auto-synk när användaren bekräftar. Agenten kan alltså aldrig skriva data själv.
 - **Synk av metadata:** Senast kända GitHub-`sha` och lokala fingeravtryck sparas i IndexedDB. Oförändrade partitioner hoppas över för att spara API-anrop.
 - **Tester:** Core-modulerna (`schema`, `time`, `queries`, `github.sync`-hjälpare) och GoG-modulerna (`projection`, `scales`, `schema`, `scene`) är rena och testas i Vitest utan webbläsare. OPFS-, worker-, canvas- och gestkod verifieras med `npm run typecheck`, `npm run build`, `npm run verify:sql` och `npm run smoke`.

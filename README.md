@@ -37,7 +37,7 @@ npm run smoke        # bygger + röktestar OPFS, workern, canvasen och årshjule
 - **GitHub-backup:** Octokit Contents API med UTF-8-säker Base64, konflikthantering (merge per `event.id`, senaste `updated_at` vinner), tombstones och tydliga commit-meddelanden.
 - **Agent:** Vercel AI SDK med OpenAI, Anthropic eller Google Gemini. Nyckeln sparas bara i IndexedDB. Verktyg för att läsa, aggregera, hitta luckor, flytta/zooma vyn (`focus_view`) och förbereda ändringar.
 - **PWA:** Installerbar med offline-cache för appskal, workers och Wasm.
-- **Exempeldata:** Knappen i tomt-läget/Inställningar skapar ca 40 händelser med mätvärden.
+- **Exempeldata:** Knappen i tomt-läget/Inställningar skapar cirka 2 300 händelser över ±400 dagar – flera per dag, 26 mallar och fyra mätvärden – så att veckokalendern, grafen och hela årshjulet blir tätt fyllda.
 
 ## Böjbart årshjul och GoG
 
@@ -174,7 +174,7 @@ src/
 
 - OPFS kräver säker kontext (HTTPS eller localhost) och en modern webbläsare.
 - GitHub Contents API är avsett för filer under ~1 MB per request; månadsfiler håller sig normalt väl under det. Större filer läses via Git Blob API.
-- Vyn renderar max 5 000 händelser per laddat tidsintervall. Intervallet cachar ungefär ±400 dagar och laddas om när du panorera utanför det.
+- Vyn renderar max 5 000 händelser per laddat tidsintervall. Intervallet cachar ungefär ±400 dagar och laddas om när du panorera utanför det. Händelserna läses i sidor om 750 rader så att stora resultat inte knäcker DuckDB-Wasm.
 - Årshjulet visar ett rullande år kring vyens centrumdatum. Årsgränsen ligger vid hjulets nederkant.
 - DuckDB-Wasm laddar ~34 MB Wasm första gången; därefter cacheas det av service workern.
 - Inga DuckDB-extensioner laddas alls – JSONL tolkas av Zod och infogas i typade tabeller, vilket håller appen offline-säker.
