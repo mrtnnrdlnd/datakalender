@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useGesture } from '@use-gesture/react';
+import { defaultEventRange } from '../core/eventDraft';
 import { useAppStore, useVisibleAtoms } from '../state/store';
 import {
   computeDragDeltaDays,
@@ -42,6 +43,7 @@ export const BendingWheelCanvas: React.FC = () => {
   const setCamera = useAppStore((s) => s.setCamera);
   const setCenterTime = useAppStore((s) => s.setCenterTime);
   const selectAtom = useAppStore((s) => s.selectAtom);
+  const openEventDraft = useAppStore((s) => s.openEventDraft);
 
   // Tung databearbetning (cellindex, färger, spårvärden) cachas mellan frames.
   // Den beror inte på centerTime/zoom och behöver därför inte räknas om vid panering.
@@ -265,7 +267,20 @@ export const BendingWheelCanvas: React.FC = () => {
               local.y <= b.y1 + 4
           );
 
-        selectAtom(hit ? hit.atom : null);
+        if (!hit) {
+          selectAtom(null);
+          return;
+        }
+        if (hit.atom) {
+          selectAtom(hit.atom);
+          return;
+        }
+        if (hit.cellStartMs !== undefined && hit.cellEndMs !== undefined) {
+          const range = defaultEventRange(hit.cellStartMs, calendar.columnUnit);
+          openEventDraft(range.startMs, range.endMs);
+          return;
+        }
+        selectAtom(null);
       },
     },
     {

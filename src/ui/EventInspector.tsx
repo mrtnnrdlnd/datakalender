@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Trash2 } from 'lucide-react';
+import { CalendarPlus, Pencil, X, Trash2 } from 'lucide-react';
 import { useAppStore } from '../state/store';
 import { appendAtoms } from '../core/storage';
 
@@ -7,8 +7,20 @@ export const EventInspector: React.FC = () => {
   const atom = useAppStore((s) => s.selectedAtom);
   const selectAtom = useAppStore((s) => s.selectAtom);
   const reloadAtoms = useAppStore((s) => s.reloadAtoms);
+  const openEventDraft = useAppStore((s) => s.openEventDraft);
+  const openEventEdit = useAppStore((s) => s.openEventEdit);
 
   if (!atom) return null;
+
+  const handleAddSameDay = () => {
+    const startMs = Date.parse(atom.start);
+    if (!Number.isFinite(startMs)) return;
+    const endMs = atom.end ? Date.parse(atom.end) : Number.NaN;
+    openEventDraft(
+      startMs,
+      Number.isFinite(endMs) && endMs > startMs ? endMs : startMs + 3_600_000
+    );
+  };
 
   const handleDelete = async () => {
     const now = new Date().toISOString();
@@ -42,6 +54,20 @@ export const EventInspector: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1">
+          <button
+            onClick={() => openEventEdit(atom)}
+            className="rounded-lg p-2 text-zinc-400 hover:bg-sky-500/10 hover:text-sky-400"
+            title="Redigera post"
+          >
+            <Pencil className="h-4 w-4" />
+          </button>
+          <button
+            onClick={handleAddSameDay}
+            className="rounded-lg p-2 text-zinc-400 hover:bg-sky-500/10 hover:text-sky-400"
+            title="Ny händelse samma dag"
+          >
+            <CalendarPlus className="h-4 w-4" />
+          </button>
           <button
             onClick={handleDelete}
             className="rounded-lg p-2 text-zinc-400 hover:bg-red-500/10 hover:text-red-400"

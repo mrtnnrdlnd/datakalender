@@ -4,6 +4,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import type { StateStorage } from 'zustand/middleware';
 import { Atom, AppView, CalendarSpec, GogLayer, ViewSpec } from '../core/schema';
 import { initDb, loadActiveAtoms, refreshDb } from '../core/db';
+import type { EventDraft } from '../core/eventDraft';
 import { seedDemoAtoms, syncWithGithub } from '../core/storage';
 import { WheelCamera } from '../viz/projection';
 import { collectViewStreams, allStreams, filterAtomsForStreams, focusCenterTime } from '../core/viewContext';
@@ -90,6 +91,8 @@ interface AppState {
   centerTime: number;
   camera: WheelCamera;
   selectedAtom: Atom | null;
+  /** Öppen snabbregistrering från ett klick på en kalendercell. */
+  eventDraft: EventDraft | null;
   views: AppView[];
   activeViewId: string;
   /** Sant när den första vyn fått sina streams från datan. */
@@ -106,6 +109,9 @@ interface AppState {
   resetCamera: () => void;
   applyViewSpec: (spec: ViewSpec) => void;
   selectAtom: (atom: Atom | null) => void;
+  openEventDraft: (startMs: number, endMs: number) => void;
+  openEventEdit: (atom: Atom) => void;
+  closeEventDraft: () => void;
   triggerSync: () => Promise<void>;
 
   /** Skapar en första vy åt befintlig state när ingen sparad vy finns. */
@@ -128,6 +134,7 @@ export const useAppStore = create<AppState>()(
   centerTime: Date.now(),
   camera: { zoom: 1 },
   selectedAtom: null,
+  eventDraft: null,
   views: [],
   activeViewId: '',
   streamsSeeded: false,
@@ -286,6 +293,27 @@ export const useAppStore = create<AppState>()(
     }),
 
   selectAtom: (atom) => set({ selectedAtom: atom }),
+
+  openEventDraft: (startMs, endMs) =>
+    set({ eventDraft: { startMs, endMs }, selectedAtom: null }),
+
+  openEventEdit: (atom) => {
+    const startMs = Date.parse(atom.start);
+    if (!Number.isFinite(startMs)) return;
+    const parsedEnd = atom.end ? Date.parse(atom.end) : Number.NaN;
+    set({
+      eventDraft: {
+        startMs,
+        endMs:
+          Number.isFinite(parsedEnd) && parsedEnd > startMs
+            ? parsedEnd
+            : startMs + 3_600_000,
+        atom,
+      },
+    });
+  },
+
+  closeEventDraft: () => set({ eventDraft: null }),
 
   triggerSync: async () => {
     set({ isSyncing: true, statusMessage: 'Synkar med GitHub...' });

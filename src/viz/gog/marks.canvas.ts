@@ -242,9 +242,13 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
         }
       }
 
-      if (drawCells && hasEvents) {
+      // Alla synliga celler är klickbara: en tom cell öppnar snabbregistrering
+      // och en cell med poster väljer posten.
+      if (drawCells) {
         hitBoxes.push({
-          atom: cellAtoms[0],
+          atom: cellAtoms[0] ?? null,
+          cellStartMs,
+          cellEndMs: cellStartMs + cellMs,
           x0: cx0,
           x1: cx1,
           y0,

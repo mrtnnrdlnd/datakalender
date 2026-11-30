@@ -1,9 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw, Settings, RotateCcw, Layers, ChevronDown } from 'lucide-react';
+import {
+  RefreshCw,
+  Settings,
+  RotateCcw,
+  Layers,
+  ChevronDown,
+  CalendarPlus,
+} from 'lucide-react';
 import { useAppStore } from './state/store';
 import { refreshDueConnections } from './core/connections';
+import { defaultEventRange } from './core/eventDraft';
 import { BendingWheelCanvas } from './viz/BendingWheelCanvas';
 import { EventInspector } from './ui/EventInspector';
+import { EventComposer } from './ui/EventComposer';
 import { ChatDrawer } from './ui/ChatDrawer';
 import { SettingsModal } from './ui/SettingsModal';
 import { ViewsMenu } from './ui/ViewsMenu';
@@ -79,6 +88,18 @@ export const App: React.FC = () => {
 
         <div className="pointer-events-auto flex items-center gap-2">
           <button
+            onClick={() => {
+              const state = useAppStore.getState();
+              const range = defaultEventRange(state.centerTime, state.calendar.columnUnit);
+              state.openEventDraft(range.startMs, range.endMs);
+            }}
+            className="rounded-full border border-zinc-800 bg-zinc-900/85 p-2 text-zinc-300 backdrop-blur hover:bg-zinc-800"
+            title="Ny händelse"
+          >
+            <CalendarPlus className="h-4 w-4" />
+          </button>
+
+          <button
             onClick={resetCamera}
             className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/85 px-3 py-1.5 text-xs font-medium text-zinc-200 backdrop-blur hover:bg-zinc-800"
             title="Återställ översiktsvy (1.0x)"
@@ -117,6 +138,7 @@ export const App: React.FC = () => {
       </main>
 
       <EventInspector />
+      <EventComposer />
       <ChatDrawer />
       <ViewsMenu open={viewsOpen} onClose={() => setViewsOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
