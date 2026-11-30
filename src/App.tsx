@@ -76,17 +76,17 @@ export const App: React.FC = () => {
       >
         <button
           onClick={() => setViewsOpen(true)}
-          title="Vyer"
-          className="pointer-events-auto flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900/85 px-3.5 py-1.5 backdrop-blur hover:bg-zinc-800"
+          title={`Vyer – ${activeViewName}`}
+          className="pointer-events-auto flex min-w-0 shrink items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900/85 px-3 py-1.5 backdrop-blur hover:bg-zinc-800"
         >
-          <Layers className="h-4 w-4 text-sky-400" />
-          <span className="max-w-[10rem] truncate text-xs font-semibold text-zinc-100">
+          <Layers className="h-4 w-4 shrink-0 text-sky-400" />
+          <span className="min-w-0 max-w-[7rem] truncate text-xs font-semibold text-zinc-100 sm:max-w-[10rem]">
             {activeViewName}
           </span>
-          <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
         </button>
 
-        <div className="pointer-events-auto flex items-center gap-2">
+        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             onClick={() => {
               const state = useAppStore.getState();
