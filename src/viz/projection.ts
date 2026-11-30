@@ -48,7 +48,7 @@ export const MS_PER_DAY = 86_400_000;
 export const WHEEL_SPAN_DAYS = 368; // 52 veckor + ~0.5 veckas årsskarv
 export const COLUMNS_AROUND_WEEK = WHEEL_SPAN_DAYS / 7;
 export const MIN_ZOOM = 1.0;
-export const MAX_ZOOM = 6.0;
+export const MAX_ZOOM = 4.5;
 const UNROLL_START_ZOOM = 1.05;
 const UNROLL_END_ZOOM = 2.4;
 
@@ -109,8 +109,9 @@ export function getBendingGeometry(
   camera: WheelCamera,
   calendar: CalendarSpec = { columnUnit: 'week' }
 ): BendingGeometry {
+  const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.zoom));
   const baseOuter = Math.min(width, height) * 0.48;
-  const k = computeCurvature(camera.zoom);
+  const k = computeCurvature(zoom);
   const { columnMs, cellMs, rings } = getCalendarLayout(calendar);
 
   // Hjulet ska alltid visa ett helt år när det är utzoomat. Antalet kolumner runt
@@ -125,14 +126,12 @@ export function getBendingGeometry(
   const targetColumnWidth = weekColumnWidth * MAX_ZOOM;
   const zoomExponent = Math.log(targetColumnWidth / baseColumnWidth) / Math.log(MAX_ZOOM);
 
-  const columnWidth = baseColumnWidth * Math.pow(camera.zoom, zoomExponent);
+  const columnWidth = baseColumnWidth * Math.pow(zoom, zoomExponent);
 
-  // Tidszoomen breddar kolumnerna. Ringhöjden (och därmed kalenderbandets
-  // tjocklek) får inte växa i samma takt — då blir hjulet bara större och
-  // klipps av skärmkanten. Den cappas, så att celler blir bredare än höga
-  // när man zoomar in och zoomen i praktiken sker på tidsaxeln.
-  const maxRingHeight = (baseOuter * 0.62) / rings;
-  const ringHeight = Math.min(columnWidth, maxRingHeight);
+  // Cellerna ska vara kvadratiska även när man zoomar: ringhöjden följer
+  // kolumnbredden, så tidszoomen gör rutorna större både på bredden och höjden.
+  // Grafen (GoG-spåret) får sedan den yta som blir kvar.
+  const ringHeight = columnWidth;
   const calThickness = rings * ringHeight;
 
   // När hjulet rätas ut (k -> 0) växer grafen till nästan hela skärmhöjden.
@@ -140,12 +139,18 @@ export function getBendingGeometry(
   // att hoppa till i slutet av zoomintervallet. Nedtill reserveras plats för
   // vecko-, månads- och årtalsetiketterna som sitter innanför kalenderbandet.
   const labelReserve = 112;
-  const basePlotThickness = baseOuter * 0.34 * Math.pow(camera.zoom, 0.25);
-  const targetBandThickness = height * 0.96 - labelReserve;
+  const basePlotThickness = baseOuter * 0.34 * Math.pow(zoom, 0.25);
+  const availableBandThickness = height * 0.96 - labelReserve;
   const fillWeight = 1 - k;
-  const plotThickness =
+  const desiredPlotThickness =
     basePlotThickness +
-    fillWeight * Math.max(0, targetBandThickness - calThickness - basePlotThickness);
+    fillWeight * Math.max(0, availableBandThickness - calThickness - basePlotThickness);
+  // Kalenderbandet kan aldrig bli tunnare än sina kvadratiska rutor; när det
+  // fyller nästan hela ytan får grafspåret nöja sig med resten.
+  const plotThickness = Math.max(
+    0,
+    Math.min(desiredPlotThickness, availableBandThickness - calThickness)
+  );
 
   // Begränsa båglängden så att hjulet inte växer ur bild vid mellanzoom.
   // Veckoläget behåller sin nuvarande geometri; dygn/timmar hålls kvar nära årscirkeln.
@@ -172,7 +177,7 @@ export function getBendingGeometry(
       isPolar: false,
       width,
       height,
-      zoom: camera.zoom,
+      zoom,
       curvature: 0,
       pixelsPerDay,
       calThickness,
@@ -197,7 +202,7 @@ export function getBendingGeometry(
     isPolar: true,
     width,
     height,
-    zoom: camera.zoom,
+    zoom,
     curvature: k,
     pixelsPerDay,
     calThickness,

@@ -106,14 +106,26 @@ describe('Kalendergranularitet', () => {
 
   it('ger läsbara celler vid maxzoom för alla enheter', () => {
     const base = getBendingGeometry(400, 800, { zoom: 1 }, { columnUnit: 'week' });
-    const wheel = getBendingGeometry(400, 800, { zoom: 6 }, { columnUnit: 'week' });
-    const day = getBendingGeometry(400, 800, { zoom: 6 }, { columnUnit: 'day' });
-    const hour = getBendingGeometry(400, 800, { zoom: 6 }, { columnUnit: 'hour' });
+    const wheel = getBendingGeometry(400, 800, { zoom: MAX_ZOOM }, { columnUnit: 'week' });
+    const day = getBendingGeometry(400, 800, { zoom: MAX_ZOOM }, { columnUnit: 'day' });
+    const hour = getBendingGeometry(400, 800, { zoom: MAX_ZOOM }, { columnUnit: 'hour' });
 
-    // Linjär skalning: zoom 6 ger 6× större celler.
-    expect(wheel.columnWidth).toBeCloseTo(base.columnWidth * 6, 6);
+    // Linjär skalning: maxzoom ger MAX_ZOOM gånger större celler.
+    expect(wheel.columnWidth).toBeCloseTo(base.columnWidth * MAX_ZOOM, 6);
     expect(day.columnWidth).toBeCloseTo(wheel.columnWidth, 6);
     expect(hour.columnWidth).toBeCloseTo(wheel.columnWidth, 6);
+  });
+
+  it('lämnar plats åt grafspåret även vid maxzoom', () => {
+    for (const [width, height] of [
+      [400, 800],
+      [1280, 720],
+      [1440, 900]
+    ] as const) {
+      const geom = getBendingGeometry(width, height, { zoom: MAX_ZOOM }, { columnUnit: 'week' });
+      const band = geom.calThickness + geom.plotThickness;
+      expect(geom.plotThickness / band).toBeGreaterThan(0.15);
+    }
   });
 
   it('behåller veckogeometrin oförändrad', () => {
@@ -125,14 +137,13 @@ describe('Kalendergranularitet', () => {
     expect(explicit.pixelsPerDay).toBeCloseTo(fallback.pixelsPerDay, 6);
   });
 
-  it('låter tidszoomen bredda kolumnerna mer än kalenderbandet', () => {
-    const base = getBendingGeometry(400, 800, { zoom: 1 }, { columnUnit: 'week' });
-    const zoomed = getBendingGeometry(400, 800, { zoom: 6 }, { columnUnit: 'week' });
-
-    // Kolumnerna blir sex gånger bredare (tidsaxeln) …
-    expect(zoomed.columnWidth / base.columnWidth).toBeCloseTo(6, 6);
-    // … men bandet växer mycket mindre, så hjulet inte klipps av skärmen.
-    expect(zoomed.calThickness / base.calThickness).toBeLessThan(3);
+  it('håller cellerna kvadratiska när man zoomar', () => {
+    for (const columnUnit of ['week', 'day', 'hour'] as const) {
+      for (const zoom of [1, 1.8, 3.2, MAX_ZOOM]) {
+        const geom = getBendingGeometry(400, 800, { zoom }, { columnUnit });
+        expect(geom.calThickness / geom.rings).toBeCloseTo(geom.columnWidth, 6);
+      }
+    }
   });
 
   it('fyller skärmen mer och mer utan att klippa överkanten', () => {
