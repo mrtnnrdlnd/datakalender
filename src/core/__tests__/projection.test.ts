@@ -52,7 +52,9 @@ describe('Bending year wheel projection & rotation', () => {
       const z1 = z0 + 0.1;
       tRing = computeZoomCenterTime(tRing, z0, z1, 260, 480, 400, 800, MS_PER_DAY);
     }
-    expect(Math.abs((tRing - t0) / MS_PER_DAY)).toBeLessThan(30);
+    expect(Math.abs((tRing - t0) / MS_PER_DAY)).toBeLessThan(90);
+    // Punkten ligger långt från centerTime vid zoom 1, så mitten får följa den
+    // upp till ett kvarts år medan hjulet rätas ut.
 
     const tOut = computeZoomCenterTime(tRing, 3.0, 1.0, 260, 480, 400, 800, MS_PER_DAY);
     expect(tOut).toBe(tRing);
@@ -121,6 +123,33 @@ describe('Kalendergranularitet', () => {
     expect(explicit.rings).toBe(fallback.rings);
     expect(explicit.calThickness).toBeCloseTo(fallback.calThickness, 6);
     expect(explicit.pixelsPerDay).toBeCloseTo(fallback.pixelsPerDay, 6);
+  });
+
+  it('låter tidszoomen bredda kolumnerna mer än kalenderbandet', () => {
+    const base = getBendingGeometry(400, 800, { zoom: 1 }, { columnUnit: 'week' });
+    const zoomed = getBendingGeometry(400, 800, { zoom: 6 }, { columnUnit: 'week' });
+
+    // Kolumnerna blir sex gånger bredare (tidsaxeln) …
+    expect(zoomed.columnWidth / base.columnWidth).toBeCloseTo(6, 6);
+    // … men bandet växer mycket mindre, så hjulet inte klipps av skärmen.
+    expect(zoomed.calThickness / base.calThickness).toBeLessThan(3);
+  });
+
+  it('fyller skärmen mer och mer utan att klippa överkanten', () => {
+    let previousBand = 0;
+    for (const zoom of [1, 1.2, 1.5, 1.8, 2.2, 2.6, 3.2, MAX_ZOOM]) {
+      const geom = getBendingGeometry(400, 800, { zoom }, { columnUnit: 'week' });
+      const band = geom.calThickness + geom.plotThickness;
+
+      expect(band).toBeGreaterThanOrEqual(previousBand - 1e-6);
+      previousBand = band;
+
+      const top = projectPoint(0, band, geom);
+      expect(top.sy).toBeGreaterThanOrEqual(800 * 0.04 - 1e-6);
+      expect(top.sy).toBeLessThanOrEqual(800);
+    }
+
+    expect(previousBand).toBeGreaterThan(800 * 0.8);
   });
 });
 

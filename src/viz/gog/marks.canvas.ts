@@ -333,7 +333,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
 
   const geom = getBendingGeometry(width, height, camera, calendar);
   const { calThickness, plotThickness, curvature, columnMs, cellMs, rings, columnWidth } = geom;
-  const ringStep = columnWidth;
+  const ringStep = calThickness / rings;
 
   // Färger och träffytor utgår från alla aktiviteter (förberäknat per dataändring)
   const colorAtomsByCell = data.cellAtoms;
@@ -375,13 +375,18 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
 
   // 2. Tidskolumner × ringar med rundade datumceller och luftmellanrum
   // Jämnt mellanrum runt varje ruta ger kvadratiska celler som ligger tätt
-  const gap = Math.min(2.5, columnWidth * 0.08);
-  const cellSize = Math.max(0.01, columnWidth - gap);
-  const cellCornerRadius = Math.max(0, Math.min(7, cellSize * 0.28));
-  const fontSize = Math.max(6, Math.min(13, cellSize * 0.5));
+  const gapX = Math.min(2.5, columnWidth * 0.08);
+  const gapY = Math.min(2.5, ringStep * 0.08);
+  const cellWidth = Math.max(0.01, columnWidth - gapX);
+  const cellHeight = Math.max(0.01, ringStep - gapY);
+  const cellCornerRadius = Math.max(
+    0,
+    Math.min(7, Math.min(cellWidth, cellHeight) * 0.28)
+  );
+  const fontSize = Math.max(6, Math.min(13, Math.min(cellWidth, cellHeight) * 0.5));
   // Vid årsöversikt kan tim-/dygnsceller bli mindre än en bildpunkt: rita då
   // kalenderbandet som en sammanhängande ring istället för tusentals osynliga rutor.
-  const drawCells = cellSize >= 0.75;
+  const drawCells = Math.min(cellWidth, cellHeight) >= 0.75;
 
   if (!drawCells) {
     ctx.save();
@@ -469,10 +474,10 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
 
       const yMid = (ring + 0.5) * ringStep;
       const cxMid = xMid;
-      const y0 = yMid - cellSize * 0.5;
-      const y1 = yMid + cellSize * 0.5;
-      const cx0 = cxMid - cellSize * 0.5;
-      const cx1 = cxMid + cellSize * 0.5;
+      const y0 = yMid - cellHeight * 0.5;
+      const y1 = yMid + cellHeight * 0.5;
+      const cx0 = cxMid - cellWidth * 0.5;
+      const cx1 = cxMid + cellWidth * 0.5;
 
       const isToday = cellKey === todayKey;
       const hasEvents = cellAtoms.length > 0;
@@ -504,7 +509,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
         ctx.stroke();
       }
 
-      if (drawCells && columnWidth >= 6.5 && ringStep >= 7) {
+      if (drawCells && Math.min(cellWidth, cellHeight) >= 6) {
         const text =
           calendar.columnUnit === 'hour'
             ? String(cellDate.getUTCHours()).padStart(2, '0')
@@ -790,7 +795,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
   // — syns tydligast när hjulet är roterat till ett annat år.
   const todayX =
     ((todayColumnMs - centerTime) / columnMs) * columnWidth +
-    ((todayRingIndex + 0.5) / rings) * columnWidth;
+    ((todayRingIndex + 0.5) / rings) * calThickness;
   const nowInView = Math.abs(todayX) <= halfColumns * columnWidth;
 
   if (nowInView) {

@@ -50,7 +50,7 @@ export const COLUMNS_AROUND_WEEK = WHEEL_SPAN_DAYS / 7;
 export const MIN_ZOOM = 1.0;
 export const MAX_ZOOM = 6.0;
 const UNROLL_START_ZOOM = 1.05;
-const UNROLL_END_ZOOM = 3.2;
+const UNROLL_END_ZOOM = 2.4;
 
 /** Vecka = 7 dygnsringar, dag och timme = 1 ring (rutan är hela dygnet/timmen). */
 export function getCalendarLayout(calendar: CalendarSpec = { columnUnit: 'week' }): CalendarLayout {
@@ -109,7 +109,7 @@ export function getBendingGeometry(
   camera: WheelCamera,
   calendar: CalendarSpec = { columnUnit: 'week' }
 ): BendingGeometry {
-  const baseOuter = Math.min(width, height) * 0.46;
+  const baseOuter = Math.min(width, height) * 0.48;
   const k = computeCurvature(camera.zoom);
   const { columnMs, cellMs, rings } = getCalendarLayout(calendar);
 
@@ -126,9 +126,26 @@ export function getBendingGeometry(
   const zoomExponent = Math.log(targetColumnWidth / baseColumnWidth) / Math.log(MAX_ZOOM);
 
   const columnWidth = baseColumnWidth * Math.pow(camera.zoom, zoomExponent);
-  const radialScale = Math.pow(camera.zoom, 0.72);
-  const calThickness = rings * columnWidth;
-  const plotThickness = baseOuter * 0.34 * radialScale;
+
+  // Tidszoomen breddar kolumnerna. Ringhöjden (och därmed kalenderbandets
+  // tjocklek) får inte växa i samma takt — då blir hjulet bara större och
+  // klipps av skärmkanten. Den cappas, så att celler blir bredare än höga
+  // när man zoomar in och zoomen i praktiken sker på tidsaxeln.
+  const maxRingHeight = (baseOuter * 0.62) / rings;
+  const ringHeight = Math.min(columnWidth, maxRingHeight);
+  const calThickness = rings * ringHeight;
+
+  // När hjulet rätas ut (k -> 0) växer grafen till nästan hela skärmhöjden.
+  // Vikten följer uträtningen direkt, så ytan fylls successivt i stället för
+  // att hoppa till i slutet av zoomintervallet. Nedtill reserveras plats för
+  // vecko-, månads- och årtalsetiketterna som sitter innanför kalenderbandet.
+  const labelReserve = 112;
+  const basePlotThickness = baseOuter * 0.34 * Math.pow(camera.zoom, 0.25);
+  const targetBandThickness = height * 0.96 - labelReserve;
+  const fillWeight = 1 - k;
+  const plotThickness =
+    basePlotThickness +
+    fillWeight * Math.max(0, targetBandThickness - calThickness - basePlotThickness);
 
   // Begränsa båglängden så att hjulet inte växer ur bild vid mellanzoom.
   // Veckoläget behåller sin nuvarande geometri; dygn/timmar hålls kvar nära årscirkeln.
@@ -138,12 +155,17 @@ export function getBendingGeometry(
       : COLUMNS_AROUND_WEEK * weekColumnWidth * 2;
   const yearArcLength = Math.min(columnsAround * columnWidth, arcCap);
   const pixelsPerDay = (columnWidth / columnMs) * MS_PER_DAY;
-  const yMid = (calThickness + plotThickness) * 0.5;
 
-  const R1 = yearArcLength / (2 * Math.PI);
   const kappa = (2 * Math.PI * k) / yearArcLength;
   const Xc = width * 0.5;
-  const Yc = height * 0.5 + yMid * (1 - k) - R1 * k;
+
+  // Bandets överkant placeras direkt (Yc - band = top). Så länge hjulet får
+  // plats sitter det centrerat; när det vuxit förbi skärmen låser vi överkanten
+  // strax under skärmkanten i stället för att klippa grafen.
+  const bandThickness = calThickness + plotThickness;
+  const wheelRadius = kappa > 1e-6 ? 1 / kappa : Infinity;
+  const bandTop = Math.max(height * 0.04, height * 0.5 - (wheelRadius + bandThickness));
+  const Yc = bandTop + bandThickness;
 
   if (kappa < 1e-6) {
     return {
@@ -298,6 +320,10 @@ export function computeZoomCenterTime(
   if (!local0 || local0.y < -16 || local0.y > geom0.calThickness + geom0.plotThickness + 24) {
     return centerTime;
   }
+
+  // Några pixlar från mitten är fortfarande samma kolumn; då ska varken hjulet
+  // vridas eller tidsaxeln panera när man zoomar.
+  if (Math.abs(local0.x) < 8) return centerTime;
 
   if (!geom0.isPolar && !geom1.isPolar) {
     const local1 = unprojectPoint(sx, sy, geom1, false);
