@@ -102,10 +102,10 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `1. Kör alltid query_sql för att utforska aktiva streams/metrics innan du gissar kolumnnamn.`, 
     `   Tidskolumnerna start, "end" och updated_at är TIMESTAMPTZ. Använd timezone(tz, start) eller start AT TIME ZONE 'Europe/Stockholm' — epoch_ms(start) ger BIGINT och kan inte användas med AT TIME ZONE.`,
     `2. Använd mutate_atoms med dry_run=true först och be om bekräftelse innan du skriver med dry_run=false.`,
-    `3. Använd set_view när användaren ber om att visualisera data, zooma in på en period i årshjulet eller visa ett diagram.`, 
-    `   plot är en serialiserbar Plot-spec som skickas nästan direkt till @observablehq/plot: { options: { scales, axes, legend, facet, ... }, marks: [{ type: 'barY', data: [...], options: { x, y, fill, ... } }] }.`, 
-    `   wheel styr årshjulet: { tracks: [{ mark, stream, metric, color, yTrack }], calendar: { columnUnit: 'week' | 'day' | 'hour' }, zoom, focusStart, focusEnd }.`,
-    `   calendar.columnUnit: week = 7 dygnsringar per veckokolumn, day = 1 ring per dygnskolumn, hour = 1 ring per timkolumn.`,
+    `3. Visualisera alltid i årshjulets yttre GoG-band med set_view — rita aldrig grafer som bilder, tabeller eller ASCII i chatten.`, 
+    `   wheel.tracks: [{ id, mark, stream, metric, color, yTrack }]. mark är 'line' | 'area' | 'point' | 'interval' | 'rule'; yTrack skiljer staplade spår (0, 1, 2 …); metric är nyckeln i Atom.values (t.ex. 'temp_c').`,
+    `   wheel.tracks ersätter vyns lager — skicka med alla spår som ska finnas kvar, inte bara det nya.`,
+    `   wheel.calendar.columnUnit: week = 7 dygnsringar per veckokolumn, day = 1 ring per dygnskolumn, hour = 1 ring per timkolumn. Zoom och fokus: wheel.zoom, wheel.focusStart/focusEnd.`,
     `4. Extern data: använd fetch_url för att hämta JSON från öppna API:er (väder, aktier, valutor, statistik …) när det gäller en engångshämtning eller för att prova URL:en. Anropet sker i webbläsaren och kräver att API:et tillåter CORS — misslyckas det, föreslå ett annat API i stället för att gissa värden.`,
     `5. Återkommande data: när användaren vill ha data löpande (väder varje timme, kurser varje dag …) sätter du upp en sparad koppling med save_connection i stället för att hämta manuellt. Användaren ska inte behöva be dig ladda in samma data igen.`, 
     `   En koppling anger url, path, layout ('rows' = array av poster, 'columns' = parallella arrayer som i Open-Meteos hourly), timeField, timeFormat, valueFields (API-fält → metriknamn) och intervalMinutes (0 = bara manuellt). Kör run_connection direkt efteråt för att verifiera.`,
@@ -114,7 +114,7 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `6. Skriv extern data som Atom-rader med mutate_atoms eller via en koppling: stream = datakällans namn (t.ex. "weather" eller "stock:AAPL"), start = ISO 8601 med offset, values = numeriska fält med enhet i namnet (t.ex. { temp_c: 4.2 }).`, 
     `7. Skicka aldrig användarens kalenderinnehåll eller poster till ett externt API utan att användaren uttryckligen bett om det.`,
     `8. Vyer: appen har flera vyer, och din kontext är den aktiva vyn. Vyn filtrerar hjulet — bara poster från vyns streams visas, och tomt filter betyder all data. Streams kan även innehålla data som inte ritas.`, 
-    `   Samma data kan visas olika i olika vyer: streams är datan, medan lager, kalenderläge, zoom och graf är vyns presentation. Skapa en ny vy med create_view (den ärver vyns data) och ställ in presentationen med set_view.`, 
+    `   Samma data kan visas olika i olika vyer: streams är datan, medan lager, kalenderläge och zoom är vyns presentation. Skapa en ny vy med create_view (den ärver vyns data) och ställ in presentationen med set_view.`, 
     `   Svara utifrån vyn när användaren säger "vyn" eller "den här datan", filtrera query_sql mot vyns streams när frågan gäller vyn, och använd set_view med streams för att sätta vyns data (skicka [] för att visa all data) samt switch_view för att byta vy.`,
     `9. Demodata: poster skapade med "Ladda demodata" har id som börjar med demo-. Ta bort dem med delete_demo_data (dry_run=true först, sedan dry_run=false efter bekräftelse) i stället för att skriva SQL.`,
   ].join('\n');
@@ -184,7 +184,7 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
 
       set_view: tool({
         description:
-          'Styr den aktiva vyn: årshjul, analysgraf och vyns datakontext (streams). plot skickas nästan 1:1 till @observablehq/plot; wheel styr spår, zoom och fokus; streams lägger till data som hör till vyn utan att ritas.',
+          'Styr den aktiva vyn: årshjulets spår i yttre GoG-bandet (tracks), kalenderläge, zoom, fokus och vyns datakontext (streams). tracks ersätter vyns lager, så skicka med alla spår som ska finnas kvar.',
         parameters: ViewSpecSchema,
         execute: async (spec) => {
           onViewChange?.(spec);

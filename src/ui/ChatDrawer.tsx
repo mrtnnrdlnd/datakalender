@@ -3,7 +3,6 @@ import { CoreMessage } from 'ai';
 import { MessageSquare, Send, ChevronDown, Loader2 } from 'lucide-react';
 import { runAgentTurn } from '../core/agent';
 import { useAppStore } from '../state/store';
-import { PlotChart } from '../viz/PlotChart';
 
 interface UiMessage {
   role: 'user' | 'assistant';
@@ -26,7 +25,6 @@ export const ChatDrawer: React.FC = () => {
   const applyViewSpec = useAppStore((s) => s.applyViewSpec);
   const activateViewByName = useAppStore((s) => s.activateViewByName);
   const createView = useAppStore((s) => s.createView);
-  const activePlotSpec = useAppStore((s) => s.activePlotSpec);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -118,7 +116,6 @@ export const ChatDrawer: React.FC = () => {
             {m.text}
           </div>
         ))}
-        {activePlotSpec && <PlotChart spec={activePlotSpec} />}
         {loading && (
           <div className="flex items-center gap-2 text-xs text-zinc-400">
             <Loader2 className="h-4 w-4 animate-spin" />

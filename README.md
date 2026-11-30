@@ -33,7 +33,6 @@ Appen har flera **vyer**, och varje vy har sin egen datakontext:
 
 - `streams` — vilka streams som hör till vyn. Vyn **filtrerar hjulet** till dessa, och tomt filter betyder all data (en oskopad översiktsvy). Streams behöver inte ritas: en vy kan innehålla data som bara agenten använder.
 - lager i årshjulets yttre spår, kalenderkolumn (`week`/`day`/`hour`), zoom och fokus.
-- en analysgraf (Plot-spec) som hör till vyn.
 
 Byt vy i **vymmenyn**, som öppnas med knappen till vänster i headern (den visar den aktiva vyns namn). Där byter du vy, skapar nya, byter namn, tar bort, filtrerar vyns streams och väljer kalenderkolumn. En ny vy ärver den aktiva vyns innehåll, och varje vy visar hur många poster den innehåller.
 
@@ -51,7 +50,7 @@ Hjulet filtreras direkt och vymmenyn visar `X av Y poster` för vyn.
 
 ### Samma data, olika visualisering
 
-En vy är ett filter (`streams`) plus en presentation (`layers`, `calendar`, `zoom`, `focusStart`/`focusEnd` och `plot`). Två vyer kan därför visa exakt samma data på olika sätt — t.ex. veckoläge med area i den ena och dygnsläge med punkter i den andra, eller samma mätvärde i olika färger.
+En vy är ett filter (`streams`) plus en presentation (`layers`, `calendar`, `zoom`, `focusStart`/`focusEnd`). Två vyer kan därför visa exakt samma data på olika sätt — t.ex. veckoläge med area i den ena och dygnsläge med punkter i den andra, eller samma mätvärde i olika färger.
 
 Skapa vyn med **+** (den ärver datan) och ändra presentationen — eller be agenten: *"Skapa en vy som heter Träning – punkter som visar samma data som Träning, men som punkter per dygn."* Agenten skapar vyn med `create_view` och ställer in presentationen med `set_view`.
 

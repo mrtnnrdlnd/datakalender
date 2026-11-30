@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { useMemo } from 'react';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { StateStorage } from 'zustand/middleware';
-import { Atom, AppView, CalendarSpec, GogLayer, PlotSpec, ViewSpec } from '../core/schema';
+import { Atom, AppView, CalendarSpec, GogLayer, ViewSpec } from '../core/schema';
 import { initDb, loadActiveAtoms, refreshDb } from '../core/db';
 import { seedDemoAtoms, syncWithGithub } from '../core/storage';
 import { WheelCamera } from '../viz/projection';
@@ -90,7 +90,6 @@ interface AppState {
   centerTime: number;
   camera: WheelCamera;
   selectedAtom: Atom | null;
-  activePlotSpec: PlotSpec | null;
   views: AppView[];
   activeViewId: string;
   isSyncing: boolean;
@@ -127,7 +126,6 @@ export const useAppStore = create<AppState>()(
   centerTime: Date.now(),
   camera: { zoom: 1 },
   selectedAtom: null,
-  activePlotSpec: null,
   views: [],
   activeViewId: '',
   isSyncing: false,
@@ -215,7 +213,6 @@ export const useAppStore = create<AppState>()(
 
       const layers = wheel?.tracks ?? s.layers;
       const calendar = wheel?.calendar ?? s.calendar;
-      const plot = spec.plot ?? s.activePlotSpec;
 
       // Skriv igenom till den aktiva vyn, så att den behåller sina lager,
       // sin datakontext och sin graf när man växlar bort och tillbaka.
@@ -233,7 +230,6 @@ export const useAppStore = create<AppState>()(
           layers,
           calendar,
           zoom: nextCamera.zoom,
-          plot: plot ?? undefined,
           focusStart: wheel?.focusStart ?? view.focusStart,
           focusEnd: wheel?.focusEnd ?? view.focusEnd,
           streams,
@@ -245,7 +241,6 @@ export const useAppStore = create<AppState>()(
         camera: nextCamera,
         layers,
         calendar,
-        activePlotSpec: plot,
         views,
       };
     }),
@@ -299,7 +294,6 @@ export const useAppStore = create<AppState>()(
               layers: s.layers,
               calendar: s.calendar,
               zoom: s.camera.zoom,
-              plot: s.activePlotSpec ?? undefined,
             }
           : v
       );
@@ -312,7 +306,6 @@ export const useAppStore = create<AppState>()(
         calendar: target.calendar,
         camera: { zoom: target.zoom },
         centerTime: center ?? s.centerTime,
-        activePlotSpec: target.plot ?? null,
       };
     }),
 
@@ -335,7 +328,6 @@ export const useAppStore = create<AppState>()(
         layers: s.layers,
         calendar: s.calendar,
         zoom: s.camera.zoom,
-        plot: s.activePlotSpec ?? undefined,
       };
       const views = s.views.map((v) =>
         v.id === s.activeViewId
@@ -344,7 +336,6 @@ export const useAppStore = create<AppState>()(
               layers: s.layers,
               calendar: s.calendar,
               zoom: s.camera.zoom,
-              plot: s.activePlotSpec ?? undefined,
             }
           : v
       );
@@ -379,7 +370,6 @@ export const useAppStore = create<AppState>()(
         calendar: next.calendar,
         camera: { zoom: next.zoom },
         centerTime: center ?? s.centerTime,
-        activePlotSpec: next.plot ?? null,
       };
     }),
     }),

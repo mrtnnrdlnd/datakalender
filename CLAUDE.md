@@ -2,7 +2,7 @@
 
 ## 1. Systemöversikt
 Backend-fri Progressive Web App (PWA) för en generell datakalender med lokal lagring, GitHub-backup, BYOK LLM-agent och ett böjbart polärt årshjul med Grammar of Graphics-spår.
-- **UI & Visualisering:** React 19, TypeScript (strict), Tailwind CSS v4, HTML5 2D Canvas (`d3-scale`, `@use-gesture/react`) samt `@observablehq/plot`.
+- **UI & Visualisering:** React 19, TypeScript (strict), Tailwind CSS v4, HTML5 2D Canvas (`d3-scale`, `@use-gesture/react`).
 - **Lokal lagring:** Hive-partitionerade JSONL-filer i webbläsarens Origin Private File System (OPFS) med automatisk IndexedDB-fallback.
 - **Frågemotor:** DuckDB-Wasm i en WebWorker som läser JSONL-partitionerna via explicit kolumnschema och exponerar SQL-vyer.
 - **Backup & Synk:** GitHub REST API (`@octokit/rest`).

@@ -31,29 +31,7 @@ export const GogLayerSchema = z.object({
 
 export type GogLayer = z.infer<typeof GogLayerSchema>;
 
-/**
- * Serialiserbar Plot-mark som mappar nästan 1:1 mot @observablehq/plot.
- * `type` är namnet på mark-konstruktorn (t.ex. barY, lineY, dot, rectY, areaY, ruleY, text)
- * och `options` skickas direkt till Plot utan egen tolkning.
- */
-export const PlotMarkSpecSchema = z.object({
-  type: z.string().min(1).describe('Plot-markkonstruktor, t.ex. barY, lineY, dot, rectY, areaY, ruleY, text.'),
-  data: z.array(z.unknown()).optional(),
-  options: z.record(z.string(), z.unknown()).default({}).describe('Mark-options som skickas direkt till Plot, t.ex. x, y, fill, facet, bin, tip.'),
-});
-
-export type PlotMarkSpec = z.infer<typeof PlotMarkSpecSchema>;
-
-/** Plot.plot-options (scales, axes, legend, color, facet, margin …) plus marks, nästan 1:1. */
-export const PlotSpecSchema = z.object({
-  data: z.array(z.unknown()).optional(),
-  options: z.record(z.string(), z.unknown()).default({}).describe('Plot.plot-options som skickas direkt till Plot, t.ex. scales, axes, legend, color, facet, margin.'),
-  marks: z.array(PlotMarkSpecSchema).min(1),
-});
-
-export type PlotSpec = z.infer<typeof PlotSpecSchema>;
-
-/** App-specifika vyval för årshjulet, åtskilda från Plot-specen. */
+/** App-specifika vyval för årshjulet. */
 export const CalendarColumnUnitSchema = z.enum(['week', 'day', 'hour']);
 export type CalendarColumnUnit = z.infer<typeof CalendarColumnUnitSchema>;
 
@@ -76,8 +54,9 @@ export const WheelViewSchema = z.object({
 export type WheelView = z.infer<typeof WheelViewSchema>;
 
 export const ViewSpecSchema = z.object({
-  plot: PlotSpecSchema.optional().describe('Analysgraf i chatten, som en serialiserbar Plot-spec.'),
-  wheel: WheelViewSchema.optional().describe('Årshjulets spår, zoom och fokus.'),
+  wheel: WheelViewSchema.optional().describe(
+    'Årshjulets spår, zoom och fokus. Grafer ritas som spår (tracks) i hjulets yttre GoG-band.'
+  ),
   streams: z
     .array(z.string())
     .optional()
@@ -86,7 +65,7 @@ export const ViewSpecSchema = z.object({
 
 export type ViewSpec = z.infer<typeof ViewSpecSchema>;
 
-/** En sparad vy: egen datakontext, lager, kalenderläge, zoom, fokus och graf. */
+/** En sparad vy: egen datakontext, lager, kalenderläge, zoom och fokus. */
 export const AppViewSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -99,7 +78,6 @@ export const AppViewSchema = z.object({
   zoom: z.number().min(1).max(6).default(1),
   focusStart: z.string().datetime({ offset: true }).optional(),
   focusEnd: z.string().datetime({ offset: true }).optional(),
-  plot: PlotSpecSchema.optional(),
 });
 
 export type AppView = z.infer<typeof AppViewSchema>;
