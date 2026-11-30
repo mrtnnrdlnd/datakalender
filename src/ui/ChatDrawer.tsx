@@ -25,6 +25,7 @@ export const ChatDrawer: React.FC = () => {
   const reloadAtoms = useAppStore((s) => s.reloadAtoms);
   const applyViewSpec = useAppStore((s) => s.applyViewSpec);
   const activateViewByName = useAppStore((s) => s.activateViewByName);
+  const createView = useAppStore((s) => s.createView);
   const activePlotSpec = useAppStore((s) => s.activePlotSpec);
 
   const handleSend = async (e: React.FormEvent) => {
@@ -58,6 +59,7 @@ export const ChatDrawer: React.FC = () => {
         onDataChanged: reloadAtoms,
         onViewChange: applyViewSpec,
         onSwitchView: activateViewByName,
+        onCreateView: createView,
       });
       const replyText = result.text || 'Klart.';
       setHistory([...nextHistory, ...result.response.messages]);

@@ -39,6 +39,12 @@ Under **Inställningar → Vyer** visas den aktiva vyns data:
 
 Hjulet filtreras direkt och rubriken visar `X av Y poster` när vyn är filtrerad.
 
+### Samma data, olika visualisering
+
+En vy är ett filter (`streams`) plus en presentation (`layers`, `calendar`, `zoom`, `focusStart`/`focusEnd` och `plot`). Två vyer kan därför visa exakt samma data på olika sätt — t.ex. veckoläge med area i den ena och dygnsläge med punkter i den andra, eller samma mätvärde i olika färger.
+
+Skapa vyn med **+** (den ärver datan) och ändra presentationen — eller be agenten: *"Skapa en vy som heter Träning – punkter som visar samma data som Träning, men som punkter per dygn."* Agenten skapar vyn med `create_view` och ställer in presentationen med `set_view`.
+
 Vyer och deras innehåll sparas lokalt i webbläsaren (som API-nycklarna).
 
 ## LLM-leverantörer (BYOK)

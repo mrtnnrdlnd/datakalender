@@ -45,6 +45,8 @@ export interface AgentTurnOptions {
   onViewChange?: (spec: ViewSpec) => void;
   /** Returnerar false när ingen vy har det namnet. */
   onSwitchView?: (name: string) => boolean;
+  /** Skapar en vy som ärver den aktiva vyns data och gör den aktiv. */
+  onCreateView?: (name: string) => void;
 }
 
 function resolveModel(cfg: NonNullable<Awaited<ReturnType<typeof getConfig>>>) {
@@ -72,7 +74,8 @@ function resolveModel(cfg: NonNullable<Awaited<ReturnType<typeof getConfig>>>) {
 }
 
 export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOptions = {}) {
-  const { view, viewNames = [], onDataChanged, onViewChange, onSwitchView } = options;
+  const { view, viewNames = [], onDataChanged, onViewChange, onSwitchView, onCreateView } =
+    options;
   const cfg = await getConfig();
   if (!cfg?.apiKey) throw new Error('API-nyckel saknas i inställningarna.');
 
@@ -107,6 +110,7 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `6. Skriv extern data som Atom-rader med mutate_atoms eller via en koppling: stream = datakällans namn (t.ex. "weather" eller "stock:AAPL"), start = ISO 8601 med offset, values = numeriska fält med enhet i namnet (t.ex. { temp_c: 4.2 }).`, 
     `7. Skicka aldrig användarens kalenderinnehåll eller poster till ett externt API utan att användaren uttryckligen bett om det.`,
     `8. Vyer: appen har flera vyer, och din kontext är den aktiva vyn. Vyn filtrerar hjulet — bara poster från vyns streams visas, och tomt filter betyder all data. Streams kan även innehålla data som inte ritas.`, 
+    `   Samma data kan visas olika i olika vyer: streams är datan, medan lager, kalenderläge, zoom och graf är vyns presentation. Skapa en ny vy med create_view (den ärver vyns data) och ställ in presentationen med set_view.`, 
     `   Svara utifrån vyn när användaren säger "vyn" eller "den här datan", filtrera query_sql mot vyns streams när frågan gäller vyn, och använd set_view med streams för att sätta vyns data (skicka [] för att visa all data) samt switch_view för att byta vy.`,
   ].join('\n');
 
@@ -185,6 +189,26 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
           return switched
             ? { ok: true, view: name }
             : { ok: false, error: `Ingen vy heter "${name}".` };
+        },
+      }),
+
+      create_view: tool({
+        description:
+          'Skapar en ny vy som ärver den aktiva vyns data (streams) och inställningar, och gör den aktiv. Använd för att visa samma data på ett annat sätt, och ställ sedan in presentationen med set_view.',
+        parameters: z.object({
+          name: z.string().describe('Namn på den nya vyn, t.ex. "Träning – punkter".'),
+        }),
+        execute: async ({ name }) => {
+          if (!onCreateView) return { ok: false, error: 'Vyhantering är inte tillgänglig.' };
+          const trimmed = name.trim();
+          if (!trimmed) return { ok: false, error: 'Vyn behöver ett namn.' };
+          onCreateView(trimmed);
+          return {
+            ok: true,
+            view: trimmed,
+            instruction:
+              'Vyn är aktiv och ärver datan. Använd set_view för att ställa in lager, kalenderläge, zoom och graf.',
+          };
         },
       }),
 

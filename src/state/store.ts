@@ -111,7 +111,7 @@ interface AppState {
   ensureViews: () => void;
   activateView: (id: string) => void;
   activateViewByName: (name: string) => boolean;
-  createView: () => void;
+  createView: (name?: string) => void;
   renameView: (id: string, name: string) => void;
   deleteView: (id: string) => void;
   /** Sätter vyns streamfilter; tom lista betyder all data. */
@@ -325,12 +325,12 @@ export const useAppStore = create<AppState>()(
     return true;
   },
 
-  createView: () =>
+  createView: (name) =>
     set((s) => {
       const active = s.views.find((v) => v.id === s.activeViewId);
       const view: AppView = {
         id: createViewId(),
-        name: `Vy ${s.views.length + 1}`,
+        name: name?.trim() || `Vy ${s.views.length + 1}`,
         streams: active?.streams ?? collectViewStreams([], s.layers),
         layers: s.layers,
         calendar: s.calendar,

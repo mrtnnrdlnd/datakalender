@@ -105,7 +105,7 @@ export const App: React.FC = () => {
             ))}
           </select>
           <button
-            onClick={createView}
+            onClick={() => createView()}
             title="Ny vy"
             className="rounded-full p-0.5 text-sky-300 hover:bg-zinc-800"
           >

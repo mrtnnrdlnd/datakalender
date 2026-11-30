@@ -255,7 +255,7 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
               <span className="text-xs text-zinc-400">Vyer</span>
               <button
                 type="button"
-                onClick={createView}
+                onClick={() => createView()}
                 className="flex items-center gap-1 rounded-lg border border-zinc-700 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800"
               >
                 <Plus className="h-3 w-3" />
