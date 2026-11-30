@@ -17,6 +17,16 @@ npm run dev
 3. **Zooma in** (mushjul eller pinch) för att böja ut hjulet från 360° cirkel ($k=1$) till rak veckovy ($k=0$).
 4. Klicka på en färgad ruta eller topp i grafen för att inspektera posten, eller tryck på `1.0x` uppe till höger för att återgå till dagens datum och översiktsvy.
 
+## Installera som app (PWA)
+
+Appen är installerbar. Efter ett besök över HTTPS (GitHub Pages eller `npm run preview`):
+
+- **Chrome/Edge på dator:** ikonen i adressfältet (”Installera”) eller menyn → ”Installera Datakalender”.
+- **Android/Chrome:** menyn → ”Installera app” eller ”Lägg till på startskärmen”.
+- **iOS/Safari:** dela-knappen → ”Lägg till på hemskärmen”.
+
+Manifestet ligger i `vite.config.ts` med namn, färger, `start_url`/`scope` som följer `APP_BASE`, `display: standalone` och ikoner i 192, 512 och maskable. Ikonerna genereras av `npm run icons` (`scripts/generate-icons.mjs`) och ligger i `public/`; service workern precachar dem, så appen startar offline. Chrome kräver HTTPS (eller localhost), en manifest med 192- och 512-ikon samt en registrerad service worker — allt ingår i bygget.
+
 ## Vyer
 
 Appen har flera **vyer**, och varje vy har sin egen datakontext:

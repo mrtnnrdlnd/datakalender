@@ -14,6 +14,9 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Ikonerna ligger i public/ och ska med i precachen, så att appen även kan
+      // installeras och startas offline.
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'icons/*.png'],
       workbox: {
         // DuckDB-Wasm-buntarna är ~34–39 MB, långt över Workbox 2 MiB-gräns för
         // precache. De cachas vid första användning i stället, så bara den
@@ -38,9 +41,19 @@ export default defineConfig({
         background_color: '#060b14',
         display: 'standalone',
         orientation: 'portrait',
+        lang: 'sv',
         start_url: base,
         scope: base,
-        icons: []
+        icons: [
+          { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          {
+            src: 'icons/maskable-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable'
+          }
+        ]
       }
     })
   ],
