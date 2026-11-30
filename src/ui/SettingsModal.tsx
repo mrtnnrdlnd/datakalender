@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  CloudSun,
   Database,
   Download,
   Eye,
@@ -14,6 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { useStore } from '../state/store';
@@ -27,8 +29,9 @@ import {
 } from '../core/storage/keystore';
 import { storageEstimate } from '../core/storage/opfs';
 import { MODEL_OPTIONS, PROVIDER_LABELS } from '../agent/providers';
+import { WeatherImportPanel } from './WeatherImportPanel';
 
-type Tab = 'ai' | 'github' | 'data';
+type Tab = 'ai' | 'github' | 'import' | 'data';
 
 const PROVIDERS: ProviderId[] = ['openai', 'anthropic', 'google'];
 
@@ -70,8 +73,14 @@ export function SettingsModal() {
   const loadDemoData = useStore((state) => state.loadDemoData);
   const exportLoading = useStore((state) => state.exportLoading);
   const exportData = useStore((state) => state.exportData);
+  const dataBusy = useStore((state) => state.dataBusy);
+  const removeDemoData = useStore((state) => state.removeDemoData);
+  const deleteAllEvents = useStore((state) => state.deleteAllEvents);
+  const importJsonl = useStore((state) => state.importJsonl);
 
   const [tab, setTab] = useState<Tab>('ai');
+  const [confirmingData, setConfirmingData] = useState<'demo' | 'all' | null>(null);
+  const jsonlInputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [apiKeys, setApiKeys] = useState<Record<ProviderId, string>>({
     openai: '',
@@ -101,6 +110,7 @@ export function SettingsModal() {
     setShowKey(false);
     setShowGithubToken(false);
     setStorage(null);
+    setConfirmingData(null);
     void storageEstimate()
       .then(setStorage)
       .catch(() => setStorage({ usage: 0, quota: 0, persisted: false }));
@@ -189,7 +199,12 @@ export function SettingsModal() {
         if (event.target === event.currentTarget) openSettings(false);
       }}
     >
-      <div className="flex max-h-[min(90dvh,46rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0a1120] shadow-2xl shadow-black/60 animate-fade-up">
+      <div
+        className="flex max-h-[min(90dvh,46rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0a1120] shadow-2xl shadow-black/60 animate-fade-up"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Inställningar"
+      >
         <header className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-3.5">
           <div className="flex items-center gap-2.5">
             <div className="grid h-8 w-8 place-items-center rounded-xl bg-white/[0.04] text-slate-300 ring-1 ring-white/[0.06]">
@@ -212,17 +227,18 @@ export function SettingsModal() {
           </button>
         </header>
 
-        <div className="flex shrink-0 gap-1 border-b border-white/[0.06] px-4 pt-2">
+        <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-white/[0.06] px-4 pt-2">
           {[
             { id: 'ai' as const, label: 'AI & nycklar', icon: KeyRound },
             { id: 'github' as const, label: 'GitHub-synk', icon: Github },
+            { id: 'import' as const, label: 'API-data', icon: CloudSun },
             { id: 'data' as const, label: 'Data', icon: Database },
           ].map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`inline-flex items-center gap-1.5 rounded-t-lg border-b-2 px-3 py-2 text-[11px] font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-lg border-b-2 px-3 py-2 text-[11px] font-medium transition ${
                 tab === id
                   ? 'border-cyan-400 text-cyan-200'
                   : 'border-transparent text-slate-500 hover:text-slate-300'
@@ -530,6 +546,8 @@ export function SettingsModal() {
             </div>
           )}
 
+          {tab === 'import' && <WeatherImportPanel />}
+
           {tab === 'data' && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -608,6 +626,34 @@ export function SettingsModal() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => jsonlInputRef.current?.click()}
+                  disabled={dataBusy}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-[11px] font-medium text-slate-200 transition hover:bg-white/[0.06] disabled:opacity-60"
+                >
+                  {dataBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5 text-slate-400" />
+                  )}
+                  Importera JSONL
+                </button>
+                <input
+                  ref={jsonlInputRef}
+                  type="file"
+                  accept=".jsonl,.ndjson,.json,application/x-ndjson,application/json"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (!file) return;
+                    void file
+                      .text()
+                      .then((text) => importJsonl(text))
+                      .catch(() => addToast('error', 'Kunde inte läsa filen.'));
+                  }}
+                />
+                <button
+                  type="button"
                   onClick={() => void runSync('sync: manuell synk')}
                   disabled={sync.status === 'syncing'}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-[11px] font-medium text-slate-200 transition hover:bg-white/[0.06] disabled:opacity-60"
@@ -629,6 +675,86 @@ export function SettingsModal() {
                 All data skrivs först till OPFS och är tillgänglig offline. GitHub är en valfri
                 spegel/backup. Rensa webbplatsdata i webbläsaren tar bort kalendern lokalt – synka
                 först om du vill ha en kopia.
+              </div>
+
+              <div className="rounded-xl border border-rose-400/15 bg-rose-500/[0.04] p-3.5">
+                <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-rose-200">
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Ta bort data
+                </div>
+                <p className="mb-2.5 text-[10px] leading-relaxed text-rose-100/60">
+                  Borttagningar sparas som tombstones och synkas till GitHub, så de återuppstår
+                  inte vid nästa synk. Exempeldata känns igen på taggen{' '}
+                  <code className="rounded bg-black/25 px-1">exempeldata</code> eller på
+                  exempelmallarnas signatur.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirmingData !== 'demo') {
+                        setConfirmingData('demo');
+                        return;
+                      }
+                      void removeDemoData().finally(() => setConfirmingData(null));
+                    }}
+                    disabled={dataBusy}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-medium transition disabled:opacity-60 ${
+                      confirmingData === 'demo'
+                        ? 'border-rose-400/40 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30'
+                        : 'border-white/[0.08] bg-white/[0.03] text-slate-300 hover:border-rose-400/25 hover:bg-rose-500/10 hover:text-rose-200'
+                    }`}
+                    title={
+                      confirmingData === 'demo'
+                        ? 'Klicka igen för att ta bort exempeldata'
+                        : 'Ta bort alla händelser som skapades av exempelgeneratorn'
+                    }
+                  >
+                    {dataBusy && confirmingData === 'demo' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    {confirmingData === 'demo' ? 'Säker? Klicka igen' : 'Ta bort exempeldata'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirmingData !== 'all') {
+                        setConfirmingData('all');
+                        return;
+                      }
+                      void deleteAllEvents().finally(() => setConfirmingData(null));
+                    }}
+                    disabled={dataBusy}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-medium transition disabled:opacity-60 ${
+                      confirmingData === 'all'
+                        ? 'border-rose-400/50 bg-rose-500/30 text-rose-50 hover:bg-rose-500/40'
+                        : 'border-rose-400/20 bg-rose-500/[0.06] text-rose-200 hover:bg-rose-500/15'
+                    }`}
+                    title={
+                      confirmingData === 'all'
+                        ? 'Klicka igen för att radera hela kalendern'
+                        : 'Radera alla händelser, inklusive egna'
+                    }
+                  >
+                    {dataBusy && confirmingData === 'all' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
+                    {confirmingData === 'all' ? 'Säker? Klicka igen' : 'Radera all data'}
+                  </button>
+                  {confirmingData && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingData(null)}
+                      className="rounded-lg px-2 py-2 text-[10px] text-slate-400 transition hover:bg-white/[0.05] hover:text-slate-200"
+                    >
+                      Avbryt
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           )}

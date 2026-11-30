@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "icons": "node scripts/generate-icons.mjs",
     "verify:sql": "node scripts/verify-sql.mjs",
-    "smoke": "npm run build && node scripts/smoke-test.mjs"
+    "smoke": "npm run build && node scripts/smoke-test.mjs",
+    "smoke:features": "npm run build && node scripts/smoke-features.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^1.2.0",

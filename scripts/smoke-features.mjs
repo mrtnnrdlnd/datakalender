@@ -1,0 +1,198 @@
+import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+/**
+ * Feature smoke test for the flows that are not covered by smoke-test.mjs:
+ * create/edit an event, import weather from Open-Meteo, remove imported
+ * weather, remove demo data and clear the whole calendar.
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, '..');
+const outDir = resolve(root, 'node_modules/.tmp');
+mkdirSync(outDir, { recursive: true });
+
+const PORT = 4174;
+const URL_BASE = `http://127.0.0.1:${PORT}/`;
+const chromePath =
+  process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+
+const server = spawn(
+  process.execPath,
+  [
+    'node_modules/vite/bin/vite.js',
+    'preview',
+    '--port',
+    String(PORT),
+    '--strictPort',
+    '--host',
+    '127.0.0.1',
+  ],
+  { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] },
+);
+server.stdout.on('data', (chunk) => process.stdout.write(`[preview] ${chunk}`));
+server.stderr.on('data', (chunk) => process.stderr.write(`[preview:err] ${chunk}`));
+
+async function waitForServer() {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(URL_BASE);
+      if (response.ok) return;
+    } catch {
+      // retry
+    }
+    await new Promise((resolveWait) => setTimeout(resolveWait, 500));
+  }
+  throw new Error('Preview-servern startade inte.');
+}
+
+const issues = [];
+let browser;
+
+try {
+  await waitForServer();
+  browser = await chromium.launch({
+    executablePath: chromePath,
+    headless: true,
+    args: ['--no-sandbox', '--enable-unsafe-swiftshader'],
+  });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: 'sv-SE',
+    timezoneId: 'Europe/Stockholm',
+  });
+  const page = await context.newPage();
+  page.on('console', (message) => {
+    if (message.type() === 'error') {
+      console.log(`[console:error] ${message.text()}`);
+      issues.push({ kind: 'console', text: message.text() });
+    }
+  });
+  page.on('pageerror', (error) => {
+    console.log(`[pageerror] ${error.name}: ${error.message}`);
+    issues.push({ kind: 'pageerror', text: `${error.name}: ${error.message}` });
+  });
+  page.on('requestfailed', (request) => {
+    issues.push({
+      kind: 'requestfailed',
+      text: `${request.url()} :: ${request.failure()?.errorText ?? 'unknown'}`,
+    });
+  });
+
+  await page.goto(URL_BASE, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await page.getByText('Kalendern är tom').waitFor({ timeout: 60_000 });
+
+  // --- Create an event through the form -----------------------------------
+  await page.getByRole('button', { name: 'Skapa händelse' }).click();
+  const eventDialog = page.getByRole('dialog', { name: 'Ny händelse' });
+  await eventDialog.getByLabel('Titel').fill('Testhändelse');
+  await eventDialog.getByLabel('Datum').fill('2026-12-02');
+  await eventDialog.getByLabel('Start').fill('09:00');
+  await eventDialog.getByLabel('Slut (valfritt)').fill('10:30');
+  await eventDialog.getByLabel('Kategori').fill('Test');
+  await eventDialog.getByPlaceholder('t.ex. djuparbete, utveckling').fill('e2e, test');
+  await eventDialog.getByRole('button', { name: 'Lägg till' }).click();
+  await eventDialog.getByPlaceholder('nyckel').fill('focus');
+  await eventDialog.getByPlaceholder('0').fill('8');
+  await eventDialog.getByRole('button', { name: 'Skapa händelse' }).click();
+  await page.getByText('Händelsen skapades.').waitFor({ timeout: 30_000 });
+  await page.getByRole('heading', { name: 'Testhändelse' }).waitFor({ timeout: 30_000 });
+
+  // --- Edit the same event ------------------------------------------------
+  await page.getByRole('button', { name: 'Redigera händelsen' }).click();
+  const editDialog = page.getByRole('dialog', { name: 'Redigera händelse' });
+  await editDialog.getByLabel('Titel').fill('Uppdaterat pass');
+  await editDialog.getByRole('button', { name: 'Spara ändringar' }).click();
+  await page.getByText('Händelsen uppdaterades.').waitFor({ timeout: 30_000 });
+  await page.getByRole('heading', { name: 'Uppdaterat pass' }).waitFor({ timeout: 30_000 });
+
+  // --- Weather import from Open-Meteo ------------------------------------
+  await page.locator('button[title="Inställningar"]').click();
+  const settingsDialog = page.getByRole('dialog', { name: 'Inställningar' });
+  await settingsDialog.getByRole('button', { name: 'API-data' }).click();
+  await settingsDialog.getByText('Väder från Open-Meteo').waitFor({ timeout: 10_000 });
+  await settingsDialog.getByRole('button', { name: 'Importera väder' }).click();
+  await page
+    .getByText(/dagar väder för Stockholm importerades/)
+    .waitFor({ timeout: 120_000 });
+
+  // --- Remove the imported weather again ---------------------------------
+  await settingsDialog.getByRole('button', { name: 'Ta bort väderdata' }).click();
+  await settingsDialog.getByRole('button', { name: 'Säker? Klicka igen' }).click();
+  await page
+    .getByText(/väderhändelser togs bort|väderhändelse togs bort/)
+    .waitFor({ timeout: 60_000 });
+
+  // --- Demo data loads and can be removed without touching own events ----
+  await settingsDialog.getByRole('button', { name: 'Data', exact: true }).click();
+
+  const jsonlEvent = JSON.stringify({
+    id: '11111111-2222-4333-8444-555555555555',
+    title: 'JSONL-händelse',
+    start: '2026-12-03T08:00:00.000Z',
+    end: '2026-12-03T09:00:00.000Z',
+    timezone: 'Europe/Stockholm',
+    category: 'Import',
+    metrics: { focus: 5 },
+    tags: ['jsonl'],
+    deleted: false,
+    created_at: '2026-12-01T08:00:00.000Z',
+    updated_at: '2026-12-01T08:00:00.000Z',
+  });
+  await settingsDialog.locator('input[type="file"]').setInputFiles({
+    name: 'events.jsonl',
+    mimeType: 'application/x-ndjson',
+    buffer: Buffer.from(`${jsonlEvent}\n`, 'utf8'),
+  });
+  await page.getByText(/1 händelse importerades/).waitFor({ timeout: 60_000 });
+
+  await settingsDialog.getByRole('button', { name: 'Ladda exempeldata' }).click();
+  await page.getByText(/exempelhändelser laddades in/).waitFor({ timeout: 90_000 });
+  await settingsDialog.getByRole('button', { name: 'Ta bort exempeldata' }).click();
+  await settingsDialog.getByRole('button', { name: 'Säker? Klicka igen' }).click();
+  await page
+    .getByText(/exempelhändelser togs bort|exempelhändelse togs bort/)
+    .waitFor({ timeout: 90_000 });
+
+  await settingsDialog.getByRole('button', { name: 'Stäng', exact: true }).click();
+  await page.waitForTimeout(1500);
+  const remaining = Number(
+    (await page.locator('canvas').getAttribute('data-event-count')) ?? 0,
+  );
+  if (remaining !== 2) {
+    issues.push({
+      kind: 'assertion',
+      text: `Egna händelserna försvann: canvas visar ${remaining}, förväntade 2.`,
+    });
+  }
+
+  // --- Clear everything ---------------------------------------------------
+  await page.locator('button[title="Inställningar"]').click();
+  await settingsDialog.getByRole('button', { name: 'Data', exact: true }).click();
+  await settingsDialog.getByRole('button', { name: 'Radera all data' }).click();
+  await settingsDialog.getByRole('button', { name: 'Säker? Klicka igen' }).click();
+  await page.getByText(/Alla 2 händelser togs bort/).waitFor({ timeout: 60_000 });
+  await settingsDialog.getByRole('button', { name: 'Stäng', exact: true }).click();
+  await page.getByText('Kalendern är tom').waitFor({ timeout: 30_000 });
+
+  await page.screenshot({ path: resolve(outDir, 'smoke-features.png') });
+} catch (error) {
+  console.log('FEATURE SMOKE FAILED:', error instanceof Error ? error.message : error);
+  issues.push({
+    kind: 'failure',
+    text: error instanceof Error ? error.message : String(error),
+  });
+} finally {
+  if (browser) await browser.close();
+  server.kill();
+}
+
+if (issues.length > 0) {
+  console.log(JSON.stringify({ issues }, null, 2));
+  process.exit(1);
+}
+console.log('Feature smoke test OK');

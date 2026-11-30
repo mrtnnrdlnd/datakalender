@@ -21,6 +21,7 @@ npm run build
 npm run preview
 npm run verify:sql   # DuckDB-SQL i Node, utan extensions
 npm run smoke        # bygger + röktestar OPFS, workern, canvasen och årshjulet i Chrome
+npm run smoke:features  # röktestar händelseformuläret, väderimporten och datarensningen i Chrome
 ```
 
 `verify:sql` kräver `web-worker` (devDependency). `smoke` använder Chrome via `playwright-core`; sätt `CHROME_PATH` om Chrome ligger någon annanstans.
@@ -53,12 +54,16 @@ Spara gärna den här sidan som app: öppna adressen i Chrome/Edge och välj **I
 - **Grammar of Graphics:** Data → d3-skalor → marks (`interval`, `area`, `point`, `rule`) → projektion → canvas. Alla kategorier delar en gemensam y-skala och ritas som färgade periodserier i **samma grafarea** – inga separata banor. Mätvärden blir höjder och dag-/period-/månadslinjer blir regler. Scenerna byggs typat och verifieras mot Zod i testerna.
 - **Interaktion:** Dra för att panorera – i det böjda läget följer draget den böjda tidsaxeln. När hjulet är slutet kan du dra fingret runt ringen för att snurra det varv efter varv; ett lodrätt drag vid hjulets sida panorerar också. En snabb flick fortsätter en bit efter släpp (exponentiellt avtagande tröghet som avbryts av nästa gest). Skrolla eller nyp för att zooma/böja; nypets mittpunkt panorerar samtidigt längs bågen. Klicka på en dag eller händelse för att välja. Dra i veckoraden upp/ner för att ändra perioden mellan 1 och 10 dagar (upp ökar). Vågrät skroll (eller `Shift` + skroll) panorerar i sidled. Topbaren har **−**, **+**, **Årshjul** och **1:1**. Piltangenter, `+`/`−`, `Home` och `Escape` fungerar när canvasen är fokuserad.
 - **Analysgrafer:** `@observablehq/plot` ritar deklarativa grafer i chattpanelen (händelser per dag) och i detaljvyn (händelsens mätvärden).
+- **Egna händelser:** Topbaren och tomt-läget öppnar ett formulär för att skapa händelser med titel, datum/tid, kategori, taggar och egna mätvärden. Detaljvyn har **Redigera** och **Ta bort**. Allt sparas direkt i OPFS och kan auto-synkas till GitHub.
+- **API-data:** Inställningar → **API-data** hämtar daglig väderdata från Open-Meteo (temperatur, nederbörd, vind och väderkod) utan API-nyckel. Varje dag blir en händelse i kategorin **Väder** med mätvärden som `weather_temp_max` och `weather_precipitation`, så de kan väljas i grafen. Importerade väderhändelser kan tas bort igen utan att röra annan data.
+- **JSONL-import:** Inställningar → **Data** importerar JSONL-filer via samma Zod-validering som övriga datalagret. Ogiltiga rader hoppas över och rapporteras.
+- **Datarensning:** Exempeldata kan tas bort för sig (taggen `exempeldata` eller exempelmallarnas signatur), och hela kalendern kan rensas. Borttagningar sparas som tombstones så att de inte återuppstår vid GitHub-synk.
 - **Lokal-först:** All data skrivs först till OPFS (`data/year=YYYY/month=MM/events.jsonl`). Inget backend-konto krävs.
 - **Frågemotor:** DuckDB-Wasm i en dedikerad worker (nästlad DuckDB-worker) med den **enkeltrådade EH-bundlen**. SQL ligger samlad i `src/core/db/queries.ts`. Workern bygger ett typat relationssnapshot (`event_rows`, `event_metrics`, `event_tags`) av OPFS-JSONL och exponerar vyn `events` – helt utan runtime-extensioner så att appen fungerar offline. Frågeresultat läses som Arrow-strömmar via `conn.send()`; `conn.query()` antog ibland att resultatet var en komplett Arrow-fil och gav då tyst en tom tabell.
 - **GitHub-backup:** Octokit Contents API med UTF-8-säker Base64, konflikthantering (merge per `event.id`, senaste `updated_at` vinner), tombstones och tydliga commit-meddelanden.
 - **Agent:** Vercel AI SDK med OpenAI, Anthropic eller Google Gemini. Nyckeln sparas bara i IndexedDB. Verktyg för att läsa, aggregera, hitta luckor, flytta/zooma vyn (`focus_view`) och förbereda ändringar.
 - **PWA:** Installerbar med offline-cache för appskal, workers och Wasm.
-- **Exempeldata:** Knappen i tomt-läget/Inställningar skapar cirka 2 300 händelser över ±400 dagar – flera per dag, 26 mallar och fyra mätvärden – så att periodkalendern, grafen och hela årshjulet blir tätt fyllda.
+- **Exempeldata:** Knappen i tomt-läget/Inställningar skapar cirka 2 300 händelser över ±400 dagar – flera per dag, 26 mallar och fyra mätvärden – så att periodkalendern, grafen och hela årshjulet blir tätt fyllda. Alla exempelhändelser taggas med `exempeldata` så att de kan tas bort utan att röra egna händelser.
 
 ## Böjbart årshjul och GoG
 
@@ -174,6 +179,7 @@ src/
 │   ├── schema/           # Zod: JSONL-rader och LLM-verktyg
 │   ├── storage/          # OPFS, mutationsplaner, IndexedDB-keystore
 │   ├── db/               # DuckDB-worker, klient, relationssnapshot och frågor
+│   ├── import/           # Open-Meteo-väder och API-import
 │   ├── sync/             # GitHub Contents API
 │   ├── demo.ts           # Exempeldata
 │   ├── palette.ts        # Kategorifärger
@@ -190,7 +196,7 @@ src/
 │   ├── BendingWheelCanvas.tsx # Helskärmscanvas, DPR, gester, hit-test
 │   └── PlotChart.tsx     # Observable Plot-wrapper med ResizeObserver
 ├── state/store.ts        # Zustand: vy, data, chatt, mutationer, synk
-├── ui/                   # Chatt, inspektör, inställningar
+├── ui/                   # Chatt, inspektör, händelseformulär, väderimport, inställningar
 ├── App.tsx
 └── main.tsx
 ```
@@ -203,4 +209,5 @@ src/
 - Årshjulet visar ett rullande år kring vyens centrumdatum. Årsgränsen ligger vid hjulets nederkant.
 - DuckDB-Wasm laddar ~34 MB Wasm första gången; därefter cacheas det av service workern.
 - Inga DuckDB-extensioner laddas alls – JSONL tolkas av Zod och infogas i typade tabeller, vilket håller appen offline-säker.
-- `npm test` täcker de rena GoG-modulerna (projektion, skalor, scheman, scenbygge) i Vitest. OPFS, worker, canvas, gester och offline verifieras med `npm run smoke` i Chrome.
+- Väderimporten kräver nätverk när den hämtar data. Open-Meteo ger prognoser cirka 16 dagar framåt och historik från 1940; arkivet ligger några dagar efter. Efter importen är datan lokal och fungerar offline. Prognoser längre fram än så hoppas över och rapporteras.
+- `npm test` täcker de rena GoG-modulerna (projektion, skalor, scheman, scenbygge) i Vitest. OPFS, worker, canvas, gester och offline verifieras med `npm run smoke` i Chrome. Det nya händelseformuläret, väderimporten och datarensningen verifieras med `npm run smoke:features`.

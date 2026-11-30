@@ -8,6 +8,8 @@ import {
   partitionKey,
   partitionLabel,
   shiftWindow,
+  zonedDateTimeParts,
+  zonedDateTimeToIso,
 } from './time';
 
 describe('time helpers', () => {
@@ -48,5 +50,32 @@ describe('time helpers', () => {
     expect(humanDuration(45)).toBe('45 min');
     expect(humanDuration(120)).toBe('2 h');
     expect(humanDuration(135)).toBe('2 h 15 min');
+  });
+
+  it('reads wall-clock parts in an IANA time zone', () => {
+    expect(zonedDateTimeParts('2026-01-15T11:00:00.000Z', 'Europe/Stockholm')).toEqual({
+      date: '2026-01-15',
+      time: '12:00',
+    });
+    expect(zonedDateTimeParts('2026-07-15T10:00:00.000Z', 'Europe/Stockholm')).toEqual({
+      date: '2026-07-15',
+      time: '12:00',
+    });
+    expect(zonedDateTimeParts('inte-ett-datum', 'UTC')).toBeNull();
+  });
+
+  it('converts wall-clock times in an IANA time zone to UTC', () => {
+    expect(zonedDateTimeToIso('2026-01-15', '12:00', 'Europe/Stockholm')).toBe(
+      '2026-01-15T11:00:00.000Z',
+    );
+    expect(zonedDateTimeToIso('2026-07-15', '12:00', 'Europe/Stockholm')).toBe(
+      '2026-07-15T10:00:00.000Z',
+    );
+    expect(zonedDateTimeToIso('2026-07-15', '12:00', 'UTC')).toBe(
+      '2026-07-15T12:00:00.000Z',
+    );
+    expect(zonedDateTimeToIso('2026-02-30', '12:00', 'UTC')).toBeNull();
+    expect(zonedDateTimeToIso('2026-01-15', '25:00', 'UTC')).toBeNull();
+    expect(zonedDateTimeToIso('inte-ett-datum', '12:00', 'UTC')).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import {
   Clock,
   Loader2,
   MessageSquare,
+  Pencil,
   Tag as TagIcon,
   Trash2,
   X,
@@ -36,6 +37,7 @@ export function EventInspector() {
   const metricKey = useStore((state) => state.metricKey);
   const selectEvent = useStore((state) => state.selectEvent);
   const deleteEvent = useStore((state) => state.deleteEvent);
+  const openEventForm = useStore((state) => state.openEventForm);
   const setChatDraft = useStore((state) => state.setChatDraft);
   const toggleChat = useStore((state) => state.toggleChat);
 
@@ -194,6 +196,15 @@ export function EventInspector() {
             >
               <MessageSquare className="h-3.5 w-3.5 text-cyan-300" />
               Fråga agenten
+            </button>
+            <button
+              type="button"
+              onClick={() => openEventForm(event.id)}
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-white/[0.08] bg-white/[0.03] text-slate-300 transition hover:bg-white/[0.07] hover:text-slate-100"
+              title="Redigera händelsen"
+              aria-label="Redigera händelsen"
+            >
+              <Pencil className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"

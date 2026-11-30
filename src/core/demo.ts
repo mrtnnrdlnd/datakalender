@@ -10,6 +10,12 @@ interface Template {
   tags: string[];
 }
 
+/** Every event created by the demo generator carries this tag, so it can be removed again. */
+export const DEMO_TAG = 'exempeldata';
+
+const DEMO_DESCRIPTION =
+  'Exempeldata skapad av Datakalender för att visa veckokalendern, grafen och årshjulet.';
+
 const TEMPLATES: Template[] = [
   {
     title: 'Djuparbete: datamodell',
@@ -291,10 +297,7 @@ export function createDemoEvents(now: Date = new Date(), seed = 42): CalendarEve
           createEventRecord(
             {
               title: template.title,
-              description:
-                random() < 0.25
-                  ? 'Exempeldata skapad av Datakalender för att visa veckokalendern, grafen och årshjulet.'
-                  : undefined,
+              description: random() < 0.25 ? DEMO_DESCRIPTION : undefined,
               start: start.toISOString(),
               end: end.toISOString(),
               timezone,
@@ -305,7 +308,7 @@ export function createDemoEvents(now: Date = new Date(), seed = 42): CalendarEve
                 energy,
                 quality,
               },
-              tags: template.tags,
+              tags: [...template.tags, DEMO_TAG],
             },
             createdAt,
           ),
@@ -317,4 +320,27 @@ export function createDemoEvents(now: Date = new Date(), seed = 42): CalendarEve
   }
 
   return events.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+}
+
+const DEMO_METRIC_SIGNATURE = 'duration,energy,focus,quality';
+
+const TEMPLATE_SIGNATURES = new Set(
+  TEMPLATES.map(
+    (template) => `${template.title}\u0000${template.category}\u0000${template.tags.join('\u0001')}`,
+  ),
+);
+
+/**
+ * True for events created by `createDemoEvents`. The tag is the canonical
+ * marker; the template signature also recognizes sample rows that were loaded
+ * before the tag existed, so they can still be removed cleanly.
+ */
+export function isDemoEvent(event: CalendarEvent): boolean {
+  if (event.tags.includes(DEMO_TAG)) return true;
+  if (event.description !== undefined && event.description !== DEMO_DESCRIPTION) return false;
+  const metricKeys = Object.keys(event.metrics).sort().join(',');
+  if (metricKeys !== DEMO_METRIC_SIGNATURE) return false;
+  return TEMPLATE_SIGNATURES.has(
+    `${event.title}\u0000${event.category}\u0000${event.tags.join('\u0001')}`,
+  );
 }

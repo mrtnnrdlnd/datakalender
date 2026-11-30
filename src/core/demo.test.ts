@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createDemoEvents } from './demo';
+import { DEMO_TAG, createDemoEvents, isDemoEvent } from './demo';
 import { DAY_MS } from './time';
 
 const NOW = new Date('2026-06-15T12:00:00Z');
@@ -51,5 +51,33 @@ describe('createDemoEvents', () => {
         event.tags,
       ]);
     expect(projection(a)).toEqual(projection(b));
+  });
+
+  it('tags demo events so they can be removed again', () => {
+    for (const event of events) {
+      expect(event.tags).toContain(DEMO_TAG);
+      expect(isDemoEvent(event)).toBe(true);
+    }
+  });
+
+  it('recognizes demo rows created before the tag existed', () => {
+    const legacy = events.map((event) => ({
+      ...event,
+      tags: event.tags.filter((tag) => tag !== DEMO_TAG),
+    }));
+    expect(legacy.every(isDemoEvent)).toBe(true);
+  });
+
+  it('does not mistake a user event for demo data', () => {
+    const event = events[0];
+    if (!event) throw new Error('Saknar exempelhändelse');
+    expect(isDemoEvent({ ...event, title: 'Eget fokuspass', tags: ['eget'] })).toBe(false);
+    expect(
+      isDemoEvent({
+        ...event,
+        tags: ['eget'],
+        metrics: { focus: 5, duration: 60, energy: 4, quality: 7, extra: 1 },
+      }),
+    ).toBe(false);
   });
 });

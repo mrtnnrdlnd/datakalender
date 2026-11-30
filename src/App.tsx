@@ -21,6 +21,7 @@ import {
 import { BendingWheelCanvas } from './viz/BendingWheelCanvas';
 import { ChatDrawer } from './ui/ChatDrawer';
 import { EventInspector } from './ui/EventInspector';
+import { EventFormModal } from './ui/EventFormModal';
 import { SettingsModal } from './ui/SettingsModal';
 import { EVENT_CACHE_LIMIT, useStore } from './state/store';
 import { dateInputValue, formatRangeLabel } from './core/time';
@@ -264,6 +265,7 @@ function TopBar() {
   const addToast = useStore((state) => state.addToast);
   const chatOpen = useStore((state) => state.chatOpen);
   const toggleChat = useStore((state) => state.toggleChat);
+  const openEventForm = useStore((state) => state.openEventForm);
   const pendingCount = useStore(
     (state) => state.pendingMutations.filter((item) => item.status === 'pending').length,
   );
@@ -302,6 +304,17 @@ function TopBar() {
       </div>
 
       <div className="order-2 ml-auto flex items-center gap-1.5 sm:order-3 sm:ml-0">
+        <button
+          type="button"
+          onClick={() => openEventForm()}
+          className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-cyan-400 px-2.5 text-[11px] font-semibold text-slate-950 transition hover:bg-cyan-300"
+          title="Skapa en ny kalenderhändelse"
+          aria-label="Ny händelse"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Ny händelse</span>
+        </button>
+
         <button
           type="button"
           onClick={handleSync}
@@ -399,6 +412,7 @@ function EmptyState() {
   const loadDemoData = useStore((state) => state.loadDemoData);
   const demoLoading = useStore((state) => state.demoLoading);
   const openSettings = useStore((state) => state.openSettings);
+  const openEventForm = useStore((state) => state.openEventForm);
   const chatOpen = useStore((state) => state.chatOpen);
 
   if (!initialized || refreshing || windowEventCount > 0 || chatOpen) return null;
@@ -416,7 +430,7 @@ function EmptyState() {
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-slate-400">
           {emptyDatabase
-            ? 'Ladda exempeldata för att se tidslinjen och det böjbara årshjulet, eller skapa egna händelser via agenten.'
+            ? 'Skapa din första händelse, ladda exempeldata för att se tidslinjen och det böjbara årshjulet, eller importera väder under Inställningar → API-data.'
             : categoryFilter
               ? `Inga händelser i kategorin "${categoryFilter}" i det här tidsfönstret.`
               : 'Dra i tidslinjen, klicka på en dag i veckokalendern eller zooma ut mot årshjulet.'}
@@ -431,17 +445,25 @@ function EmptyState() {
               Rensa filter
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => openEventForm()}
+            className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-cyan-300"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Skapa händelse
+          </button>
           {emptyDatabase && (
             <button
               type="button"
               onClick={() => void loadDemoData()}
               disabled={demoLoading}
-              className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-60"
             >
               {demoLoading ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <Plus className="h-3.5 w-3.5" />
+                <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
               )}
               Ladda exempeldata
             </button>
@@ -534,6 +556,7 @@ export default function App() {
         <EventInspector />
       </main>
       <ChatDrawer />
+      <EventFormModal />
       <SettingsModal />
       <Toasts />
     </div>

@@ -17,14 +17,27 @@ import {
   commitMutation,
   exportAllJsonl,
   defaultTimeZone,
+  planCreateEvents,
   planDeleteEvents,
   planInsertRecords,
+  planUpdateEvents,
+  readAllEvents,
   type CalendarMutationPlan,
   type MutationKind,
 } from '../core/storage/events.repository';
-import type { CalendarEvent } from '../core/schema/event.schema';
-import { createDemoEvents } from '../core/demo';
-import { DAY_MS, formatRangeLabel, resolvedTimeZone } from '../core/time';
+import {
+  parseJsonl,
+  type CalendarEvent,
+  type NewEventInput,
+} from '../core/schema/event.schema';
+import { createDemoEvents, isDemoEvent } from '../core/demo';
+import {
+  buildWeatherEvents,
+  fetchDailyWeather,
+  WEATHER_SOURCE_TAG,
+  type WeatherLocation,
+} from '../core/import/weather';
+import { DAY_MS, dateInputValue, formatRangeLabel, resolvedTimeZone } from '../core/time';
 import {
   SCENE_OVERSCAN_DAYS,
   YEAR_DAYS,
@@ -178,6 +191,12 @@ interface CalendarStore {
   sync: SyncState;
   demoLoading: boolean;
   exportLoading: boolean;
+  dataBusy: boolean;
+  weatherLoading: boolean;
+
+  eventFormOpen: boolean;
+  eventFormEventId: string | null;
+  eventSaving: boolean;
 
   pendingMutations: PendingMutation[];
 
@@ -219,6 +238,14 @@ interface CalendarStore {
   confirmMutation: (id: string) => Promise<void>;
   cancelMutation: (id: string) => void;
   deleteEvent: (id: string) => Promise<void>;
+  openEventForm: (eventId?: string | null) => void;
+  closeEventForm: () => void;
+  saveEvent: (input: NewEventInput, eventId?: string | null) => Promise<boolean>;
+  removeDemoData: () => Promise<void>;
+  deleteAllEvents: () => Promise<void>;
+  importWeather: (location: WeatherLocation, from: string, to: string) => Promise<boolean>;
+  removeWeatherData: () => Promise<void>;
+  importJsonl: (text: string) => Promise<void>;
   loadDemoData: () => Promise<void>;
   exportData: () => Promise<void>;
 
@@ -518,6 +545,12 @@ export const useStore = create<CalendarStore>((set, get) => {
     sync: { status: 'idle', message: null, lastSyncAt: null },
     demoLoading: false,
     exportLoading: false,
+    dataBusy: false,
+    weatherLoading: false,
+
+    eventFormOpen: false,
+    eventFormEventId: null,
+    eventSaving: false,
 
     pendingMutations: [],
     chatOpen: false,
@@ -986,6 +1019,245 @@ export const useStore = create<CalendarStore>((set, get) => {
           'error',
           `Kunde inte ta bort händelsen: ${error instanceof Error ? error.message : String(error)}`,
         );
+      }
+    },
+
+    openEventForm(eventId = null) {
+      set({ eventFormOpen: true, eventFormEventId: eventId });
+    },
+
+    closeEventForm() {
+      set({ eventFormOpen: false, eventFormEventId: null });
+    },
+
+    async saveEvent(input, eventId = null) {
+      if (get().eventSaving) return false;
+      set({ eventSaving: true });
+      try {
+        const plan = eventId
+          ? await planUpdateEvents([{ id: eventId, ...input }])
+          : planCreateEvents([input]);
+        await commitMutation(plan);
+        await get().refreshCatalogAndTimeline();
+        const saved = plan.events[0] ?? null;
+        set({
+          eventFormOpen: false,
+          eventFormEventId: null,
+          selectedEventId: saved?.id ?? null,
+        });
+        if (!eventId && saved) get().jumpToDate(dateInputValue(saved.start));
+        get().addToast('success', eventId ? 'Händelsen uppdaterades.' : 'Händelsen skapades.');
+        const state = get();
+        if (autoSyncTarget(state.settings, state.secretPresence)) {
+          await get().runSync(eventId ? 'ui: ändrade händelse' : 'ui: ny händelse');
+        }
+        return true;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (eventId && message.includes('var oförändrad')) {
+          set({ eventFormOpen: false, eventFormEventId: null });
+          get().addToast('info', 'Inga ändringar att spara.');
+          return true;
+        }
+        get().addToast('error', `Kunde inte spara händelsen: ${message}`);
+        return false;
+      } finally {
+        set({ eventSaving: false });
+      }
+    },
+
+    async removeDemoData() {
+      if (get().dataBusy) return;
+      set({ dataBusy: true });
+      try {
+        const events = await readAllEvents();
+        const ids = events
+          .filter((event) => !event.deleted && isDemoEvent(event))
+          .map((event) => event.id);
+        if (ids.length === 0) {
+          get().addToast('info', 'Hittade ingen exempeldata att ta bort.');
+          return;
+        }
+        const plan = await planDeleteEvents(ids);
+        await commitMutation(plan);
+        await get().refreshCatalogAndTimeline();
+        set({ selectedEventId: null });
+        get().addToast(
+          'success',
+          `${ids.length} ${ids.length === 1 ? 'exempelhändelse' : 'exempelhändelser'} togs bort.`,
+        );
+        const state = get();
+        if (autoSyncTarget(state.settings, state.secretPresence)) {
+          await get().runSync('ui: tog bort exempeldata');
+        }
+      } catch (error) {
+        get().addToast(
+          'error',
+          `Kunde inte ta bort exempeldata: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      } finally {
+        set({ dataBusy: false });
+      }
+    },
+
+    async deleteAllEvents() {
+      if (get().dataBusy) return;
+      set({ dataBusy: true });
+      try {
+        const events = await readAllEvents();
+        const ids = events.filter((event) => !event.deleted).map((event) => event.id);
+        if (ids.length === 0) {
+          get().addToast('info', 'Kalendern är redan tom.');
+          return;
+        }
+        const plan = await planDeleteEvents(ids);
+        await commitMutation(plan);
+        await get().refreshCatalogAndTimeline();
+        set({ selectedEventId: null, eventFormOpen: false, eventFormEventId: null });
+        get().addToast(
+          'success',
+          `Alla ${ids.length} ${ids.length === 1 ? 'händelse' : 'händelser'} togs bort.`,
+        );
+        const state = get();
+        if (autoSyncTarget(state.settings, state.secretPresence)) {
+          await get().runSync('ui: rensade all kalenderdata');
+        }
+      } catch (error) {
+        get().addToast(
+          'error',
+          `Kunde inte rensa kalendern: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      } finally {
+        set({ dataBusy: false });
+      }
+    },
+
+    async importWeather(location, from, to) {
+      if (get().weatherLoading) return false;
+      set({ weatherLoading: true });
+      try {
+        const timezone = resolvedTimeZone();
+        const { days, sources, missing } = await fetchDailyWeather(location, from, to);
+        const events = buildWeatherEvents(location, days, timezone);
+        if (events.length === 0) {
+          throw new Error('Ingen väderdata att importera för intervallet.');
+        }
+        const plan = planInsertRecords(
+          events,
+          `Importera väder ${from} – ${to} (${location.name})`,
+        );
+        await commitMutation(plan);
+        await get().refreshCatalogAndTimeline();
+
+        const fromMs = Date.parse(`${from}T12:00:00`);
+        const toMs = Date.parse(`${to}T12:00:00`);
+        const state = get();
+        const windowFrom = Date.parse(state.window.from);
+        const windowTo = Date.parse(state.window.to);
+        if (fromMs > windowTo || toMs < windowFrom) {
+          get().jumpToDate(from);
+        }
+
+        const sourceText =
+          sources.includes('archive') && sources.includes('forecast')
+            ? 'arkiv och prognos'
+            : sources.includes('archive')
+              ? 'arkiv'
+              : 'prognos';
+        get().addToast(
+          'success',
+          `${events.length} ${events.length === 1 ? 'dag' : 'dagar'} väder för ${location.name} importerades från ${sourceText}.${
+            missing > 0 ? ` ${missing} dagar saknades i API:et.` : ''
+          }`,
+        );
+        const next = get();
+        if (autoSyncTarget(next.settings, next.secretPresence)) {
+          await get().runSync(`api: väder ${location.name} ${from} – ${to}`);
+        }
+        return true;
+      } catch (error) {
+        get().addToast(
+          'error',
+          `Kunde inte importera väder: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return false;
+      } finally {
+        set({ weatherLoading: false });
+      }
+    },
+
+    async removeWeatherData() {
+      if (get().dataBusy) return;
+      set({ dataBusy: true });
+      try {
+        const events = await readAllEvents();
+        const ids = events
+          .filter((event) => !event.deleted && event.tags.includes(WEATHER_SOURCE_TAG))
+          .map((event) => event.id);
+        if (ids.length === 0) {
+          get().addToast('info', 'Det finns ingen importerad väderdata.');
+          return;
+        }
+        const plan = await planDeleteEvents(ids);
+        await commitMutation(plan);
+        await get().refreshCatalogAndTimeline();
+        set({ selectedEventId: null });
+        get().addToast(
+          'success',
+          `${ids.length} ${ids.length === 1 ? 'väderhändelse' : 'väderhändelser'} togs bort.`,
+        );
+        const state = get();
+        if (autoSyncTarget(state.settings, state.secretPresence)) {
+          await get().runSync('ui: tog bort väderdata');
+        }
+      } catch (error) {
+        get().addToast(
+          'error',
+          `Kunde inte ta bort väderdata: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      } finally {
+        set({ dataBusy: false });
+      }
+    },
+
+    async importJsonl(text) {
+      if (get().dataBusy) return;
+      set({ dataBusy: true });
+      try {
+        const parsed = parseJsonl(text);
+        if (parsed.events.length === 0) {
+          const reason = parsed.invalid[0]?.message;
+          throw new Error(
+            reason ? `Inga giltiga rader hittades. ${reason}` : 'Filen innehöll inga händelser.',
+          );
+        }
+        const plan = planInsertRecords(
+          parsed.events,
+          `Importera ${parsed.events.length} händelser`,
+        );
+        await commitMutation(plan);
+        await get().refreshCatalogAndTimeline();
+        get().addToast(
+          'success',
+          `${parsed.events.length} ${
+            parsed.events.length === 1 ? 'händelse' : 'händelser'
+          } importerades.${
+            parsed.invalid.length > 0
+              ? ` ${parsed.invalid.length} ogiltiga rader hoppades över.`
+              : ''
+          }`,
+        );
+        const state = get();
+        if (autoSyncTarget(state.settings, state.secretPresence)) {
+          await get().runSync('ui: importerade JSONL');
+        }
+      } catch (error) {
+        get().addToast(
+          'error',
+          `Importen misslyckades: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      } finally {
+        set({ dataBusy: false });
       }
     },
 
