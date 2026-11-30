@@ -39,6 +39,7 @@ import {
   type StagedMutationOutput,
 } from '../core/schema/tools.schema';
 import { formatRangeLabel, resolvedTimeZone } from '../core/time';
+import { metricExpressionReferences } from '../core/metric-expression';
 
 export interface AgentQueryEngine {
   queryRows(sql: string): Promise<Record<string, unknown>[]>;
@@ -347,11 +348,38 @@ export function createAgentTools(deps: AgentToolDeps) {
 
   const configureGraph = tool({
     description:
-      'Konfigurera grafen utan att ändra data: aggregering per period (sum/mean/min/max/count), serieordning, dolda kategorier, linje/fyllning, brytning, punkter, händelsestaplar, Y-domän (auto/manual), ticks, nollinje, rutnät, värdeetiketter, dag-/vecko-/månadsregler, nu-linje och palett. Skicka bara ändrade fält; reset=true återställer först till standard.',
+      'Konfigurera grafen utan att ändra data. Klassiska fält: aggregering per period (sum/mean/min/max/count), serieordning, dolda kategorier, linje/fyllning, brytning, punkter, händelsestaplar, Y-domän (auto/manual), ticks, nollinje, rutnät, värdeetiketter, dag-/vecko-/månadsregler, nu-linje och palett. Flera mätvärden samtidigt: sätt series (max 24), där varje serie har id, antingen metric eller expression, category (null = alla), aggregate, mark (line/area/points/box), color, curve, lineWidth, fillOpacity och pointRadius. bands fyller mellan två serier (lowerSeriesId/upperSeriesId). Exempel: series=[{id:"min",metric:"weather_temp_min",category:"Väder",aggregate:"mean",mark:"line"},{id:"max",metric:"weather_temp_max",category:"Väder",aggregate:"mean",mark:"line"}], bands=[{id:"spann",lowerSeriesId:"min",upperSeriesId:"max",opacity:0.18}]. series=[] återgår till en serie per kategori. Skicka bara ändrade fält; reset=true återställer först till standard.',
     parameters: ConfigureGraphInputSchema,
     execute: async (input) =>
       runSafely(async () => {
         const { reset, ...patch } = input;
+        if (patch.series !== undefined) {
+          const catalog = deps.getCatalog();
+          const available = new Set(catalog.metricKeys);
+          const availableLabel =
+            catalog.metricKeys.length > 0 ? catalog.metricKeys.join(', ') : '(inga)';
+          for (const series of patch.series) {
+            if (
+              series.metric !== undefined &&
+              series.metric !== 'count' &&
+              !available.has(series.metric)
+            ) {
+              throw new Error(
+                `Mätvärdet "${series.metric}" i serien "${series.id}" finns inte. Tillgängliga: ${availableLabel}.`,
+              );
+            }
+            if (series.expression !== undefined) {
+              const missing = metricExpressionReferences(series.expression).filter(
+                (name) => name !== 'count' && !available.has(name),
+              );
+              if (missing.length > 0) {
+                throw new Error(
+                  `Uttrycket i serien "${series.id}" använder okända mätvärden: ${missing.join(', ')}. Tillgängliga: ${availableLabel}.`,
+                );
+              }
+            }
+          }
+        }
         if (reset) deps.resetGraphConfig();
         const before = deps.getGraphConfig();
         const config = deps.configureGraph(patch);

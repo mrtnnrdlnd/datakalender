@@ -51,8 +51,9 @@ Spara gärna den här sidan som app: öppna adressen i Chrome/Edge och välj **I
 
 - **Böjbart årshjul:** En hårdvaruaccelererad HTML5 2D-canvas renderar kalendern enligt Grammar of Graphics. När du zoomar in är tidslinjen helt platt; när du zoomar ut böjs den kontinuerligt ihop till ett slutet årshjul (`k` 0 → 1). Ett år är exakt ett varv: `365,25 × pixelsPerDay = 2πR`.
 - **Periodkalender i samma yta:** Under baslinjen ligger en kalender med en kolumn per period (1–10 dagar, standard 7) och en rad per dag i perioden. Den använder exakt samma tidsaxel, perioder och projektion som grafen: periodetiketterna i grafen sitter ovanför samma kolumner, och periodlinjerna fortsätter ner genom kalendern. Antalet perioder som visas anpassas efter skärmens bredd så att både grafen och kalendern fyller ytan. När hjulet sluts blir kalendern en inre ring och grafen en yttre ring.
-- **Grammar of Graphics:** Data → d3-skalor → marks (`interval`, `area`, `point`, `rule`) → projektion → canvas. Alla kategorier delar en gemensam y-skala och ritas som färgade periodserier i **samma grafarea** – inga separata banor. Mätvärden blir höjder och dag-/period-/månadslinjer blir regler. Y-domänen innehåller alltid `0`, så negativa mätvärden (t.ex. `weather_temp_min`) ritas under nolllinjen medan positiva värden ritas över; `createMetricTicks` ger negativa och decimala tickvärden. Scenerna byggs typat och verifieras mot Zod i testerna.
-- **Grafkonfiguration:** Topbar-knappen **Graf** öppnar en panel där du styr periodaggregering (**summa/medel/min/max/antal**), serieordning, dolda kategorier, linjer och fyllning, brytning, linjebredd, punkter, händelsestaplar, Y-domän (auto/manuell), antal ticks, nollinje, rutnät, värdeetiketter, dag-/period-/månadsregler, nu-linjen och färgpalett. Alla ändringar slår igenom direkt och sparas lokalt i IndexedDB. Agenten använder samma `GraphConfig` via verktyget `configure_graph`.
+- **Grammar of Graphics:** Data → d3-skalor → marks (`interval`, `area`, `point`, `rule`, `line`, `band`, `box`) → projektion → canvas. Alla serier delar en gemensam y-skala och ritas i **samma grafarea** – inga separata banor. Mätvärden blir höjder och dag-/period-/månadslinjer blir regler. Y-domänen innehåller alltid `0`, så negativa mätvärden (t.ex. `weather_temp_min`) ritas under nolllinjen medan positiva värden ritas över; `createMetricTicks` ger negativa och decimala tickvärden. Scenerna byggs typat och verifieras mot Zod i testerna.
+- **Egna dataserier:** I **Graf**-panelen kan du lägga till flera oberoende serier: varje serie väljer mätvärde (eller ett beräknat uttryck), kategori, aggregering och marktyp (**linje**, **yta**, **punkter** eller **boxplot**). Ett **band** fyller mellan två serier, t.ex. min- och maxtemperatur. Beräknade värden skrivs som ett litet säkert uttryck per händelse, t.ex. `weather_temp_max - weather_temp_min`, med `+ - * /`, parenteser och `abs/min/max/round/floor/ceil/sqrt`. Saknade perioder ger luckor i stället för nollor. Utan egna serier behålls det klassiska läget med en serie per kategori för det aktiva mätvärdet.
+- **Grafkonfiguration:** Topbar-knappen **Graf** öppnar en panel där du styr egna serier och band, periodaggregering (**summa/medel/min/max/antal**), serieordning, dolda kategorier, linjer och fyllning, brytning, linjebredd, punkter, händelsestaplar, Y-domän (auto/manuell), antal ticks, nollinje, rutnät, värdeetiketter, dag-/period-/månadsregler, nu-linjen och färgpalett. Alla ändringar slår igenom direkt och sparas lokalt i IndexedDB. Agenten använder samma `GraphConfig` via verktyget `configure_graph`.
 - **Flerval:** Kategorifiltret i topbaren är en checklista där flera kategorier kan vara aktiva samtidigt. Händelser kan markeras flera åt gången med **Multi**-läget eller `Ctrl`/`Cmd`/`Shift`; urvalet är alltid begränsat till de valda kategorierna. Urvalspanelen listar de valda händelserna, kan ta bort enstaka ur urvalet, skicka dem till agenten eller ta bort dem i grupp. Ett `Shift`-klick i kalendern markerar alla dagens händelser. I detaljvyn startar **Lägg till fler i urvalet** flervalsläget direkt, och kategorimenyn har **Välj alla händelser i vyn** för att markera allt i det aktuella tidsfönstret (t.ex. en importerad väderperiod).
 - **Interaktion:** Dra för att panorera – i det böjda läget följer draget den böjda tidsaxeln. När hjulet är slutet kan du dra fingret runt ringen för att snurra det varv efter varv; ett lodrätt drag vid hjulets sida panorerar också. En snabb flick fortsätter en bit efter släpp (exponentiellt avtagande tröghet som avbryts av nästa gest). Skrolla eller nyp för att zooma/böja; nypets mittpunkt panorerar samtidigt längs bågen. Klicka på en dag eller händelse för att välja. Med **Multi** på, eller med `Ctrl`/`Cmd`/`Shift`, läggs händelsen till i eller tas bort från urvalet; i kalendern markerar ett sådant klick alla dagens händelser. Dra i veckoraden upp/ner för att ändra perioden mellan 1 och 10 dagar (upp ökar). Vågrät skroll (eller `Shift` + skroll) panorerar i sidled. Topbaren har **−**, **+**, **Årshjul** och **1:1**. Piltangenter, `+`/`−`, `Home` och `Escape` fungerar när canvasen är fokuserad.
 - **Analysgrafer:** `@observablehq/plot` ritar deklarativa grafer i chattpanelen (händelser per dag) och i detaljvyn (händelsens mätvärden).
@@ -63,7 +64,7 @@ Spara gärna den här sidan som app: öppna adressen i Chrome/Edge och välj **I
 - **Lokal-först:** All data skrivs först till OPFS (`data/year=YYYY/month=MM/events.jsonl`). Inget backend-konto krävs.
 - **Frågemotor:** DuckDB-Wasm i en dedikerad worker (nästlad DuckDB-worker) med den **enkeltrådade EH-bundlen**. SQL ligger samlad i `src/core/db/queries.ts`. Workern bygger ett typat relationssnapshot (`event_rows`, `event_metrics`, `event_tags`) av OPFS-JSONL och exponerar vyn `events` – helt utan runtime-extensioner så att appen fungerar offline. Frågeresultat läses som Arrow-strömmar via `conn.send()`; `conn.query()` antog ibland att resultatet var en komplett Arrow-fil och gav då tyst en tom tabell.
 - **GitHub-backup:** Octokit Contents API med UTF-8-säker Base64, konflikthantering (merge per `event.id`, senaste `updated_at` vinner), tombstones och tydliga commit-meddelanden.
-- **Agent:** Vercel AI SDK med OpenAI, Anthropic eller Google Gemini. Nyckeln sparas bara i IndexedDB. Verktyg för att läsa, aggregera, hitta luckor, flytta/zooma vyn (`focus_view` med en eller flera kategorier), konfigurera grafen (`configure_graph`) och förbereda ändringar. Systemprompten innehåller hela den aktiva `graphConfig`, aktiva kategorifilter och valda händelse-id:n.
+- **Agent:** Vercel AI SDK med OpenAI, Anthropic eller Google Gemini. Nyckeln sparas bara i IndexedDB. Verktyg för att läsa, aggregera, hitta luckor, flytta/zooma vyn (`focus_view` med en eller flera kategorier), konfigurera grafen (`configure_graph` med egna serier, band, boxplots och uttryck) och förbereda ändringar. Systemprompten innehåller hela den aktiva `graphConfig`, aktiva kategorifilter och valda händelse-id:n.
 - **PWA:** Installerbar med offline-cache för appskal, workers och Wasm.
 - **Exempeldata:** Knappen i tomt-läget/Inställningar skapar cirka 2 300 händelser över ±400 dagar – flera per dag, 26 mallar och fyra mätvärden – så att periodkalendern, grafen och hela årshjulet blir tätt fyllda. Alla exempelhändelser taggas med `exempeldata` så att de kan tas bort utan att röra egna händelser.
 
@@ -103,7 +104,8 @@ y = r - R
 **Rendering:**
 
 - `interval`-marks blir `fillRect` i platt läge och annulära sektorer (`ctx.arc` med inre/yttre radie) för händelsestaplar i hjulläget. Händelser får alltid en minsta bredd så att korta pass syns. Dagcellerna är också `interval`-marks men ritas **alltid som rundade rutor** (`roundRect`), även när vyn är böjd: rutan roteras då med `tangentAngle` så att den följer kurvaturen.
-- `area`-marks ritar de fyllda periodserierna (en per kategori) och kalenderpanelen under baslinjen. Alla serier överlagras i samma area och delar y-skala.
+- `area`-marks ritar de fyllda periodserierna (en per kategori i klassiskt läge, eller en `area`-serie) och kalenderpanelen under baslinjen. Alla serier överlagras i samma area och delar y-skala.
+- `line`-marks ritar egna linje- och ytserier, med `base` som fyllningsbas mot nolllinjen. `band`-marks fyller mellan två seriers punkter (t.ex. min–max) och `box`-marks ritar boxplot med min/q1/median/q3/max per period. Boxens kropp följer tangenten och blir en rundad ruta i platt läge och en radiell box i hjulet.
 - `rule`-marks ritar dag-, period- och månadslinjer: vertikala i platt läge, radiella ekrar i hjulet. Period- och månadslinjer spänner över både grafen och kalendern så att tidsaxeln delas; dagens datum markeras med en cyan linje.
 - `point`-marks markerar händelserna på respektive periodserie; vald händelse blir vit och får en kontur.
 - Hjulets mitt visar åren som kurvföljande etiketter: ett per kalenderår i tidsfönstret, placerat vid årets mitt och roterat med tangenten innanför månaderna. Månadsnamnen innehåller inget årtal. Period- och månadsnamn projiceras och roteras med kurvaturen; månaderna hamnar strax innanför kalenderbandet. Etiketterna vänds inte när hjulet roterar. Periodetiketterna ritas så länge remsan har plats, veckodagsbokstäverna bara när perioden är 7 dagar och de projiceras vid bandets vänstra kant så att de följer böjningen. Dagsiffrorna i rutorna syns så länge cellen är minst 11 px – även i det slutna hjulet på stora skärmar – och roterar med bågen. De blittas från en förrenderad sifferatlas med en transform per periodkolumn, så renderingen håller jämn takt även när hela året syns. Månads- och års etiketterna ritas före skarven och klipps mot sin egen sida, så gamla etiketter glider in bakom skarven och nya dyker upp på andra sidan – även delmånader vid fönsterkanterna får en etikett. Hjulet använder 48 % av skärmens kortaste sida, så det fyller nästan hela höjden och en stor del av bredden. Månadslinjerna går en bit in mot mitten och januarilinjen längre, så årets start/slut markeras i hjulets mitt.
@@ -117,6 +119,25 @@ y = r - R
 - `spec` valideras med Zod (`kind`, `x`, `y`, `color`, `title`, `height`).
 - En `ResizeObserver` ritar om SVG:n när panelen ändrar bredd.
 - Chatten visar händelser per dag för de senaste 21 dagarna; detaljvyn visar händelsens mätvärden som stapar.
+
+### Flera mätvärden, band och boxplot
+
+Grafen kan visa flera oberoende serier samtidigt. En serie definieras i `graphConfig.series` och läser antingen ett mätvärde eller ett beräknat uttryck:
+
+```json
+{
+  "series": [
+    { "id": "min", "label": "Min", "metric": "weather_temp_min", "category": "Väder", "aggregate": "mean", "mark": "line" },
+    { "id": "max", "label": "Max", "metric": "weather_temp_max", "category": "Väder", "aggregate": "mean", "mark": "line" },
+    { "id": "spread", "label": "Spridning", "expression": "weather_temp_max - weather_temp_min", "category": "Väder", "aggregate": "mean", "mark": "box" }
+  ],
+  "bands": [
+    { "id": "temp", "lowerSeriesId": "min", "upperSeriesId": "max", "opacity": 0.18 }
+  ]
+}
+```
+
+`mark` är `line`, `area`, `points` eller `box` (boxplot över händelserna i perioden). `bands` fyller mellan två seriers aggregerade värden. Uttryck använder tal, mätvärdesnycklar, `+ - * /`, parenteser och `abs/min/max/round/floor/ceil/sqrt`; `count` är 1 per händelse. Tom `series` ger klassiska läget med en serie per kategori för det aktiva mätvärdet. Alla serier delar en Y-skala där noll alltid ingår, så negativa värden fungerar i både linjer, ytor, band och boxplot. Samma konfiguration kan sättas av agenten via `configure_graph`.
 
 ## Varför COOP/COEP?
 
@@ -187,6 +208,7 @@ src/
 │   ├── sync/             # GitHub Contents API
 │   ├── demo.ts           # Exempeldata
 │   ├── palette.ts        # Kategorifärger
+│   ├── metric-expression.ts # Säker aritmetik för beräknade serier
 │   ├── calendar.ts       # ISO-veckor, datumhjälpare, dagaggregat
 │   └── time.ts           # Tid, partitioner, tidszoner
 ├── agent/                # BYOK-modeller, verktyg, streamande agentloop

@@ -1,8 +1,11 @@
 import {
   DEFAULT_GRAPH_CONFIG,
   type GraphConfig,
+  type GraphSeries,
   type PeriodAggregate,
 } from '../../core/schema/graph.schema';
+import { compileMetricExpression } from '../../core/metric-expression';
+import { colorForSeries } from '../../core/palette';
 import {
   isoWeekNumber,
   localDayKey,
@@ -19,6 +22,8 @@ import {
 import { createMetricScale, normalizeMetricDomain } from './scales';
 import {
   type AreaMark,
+  type BandMark,
+  type BoxMark,
   type CalendarDayMark,
   type GogMark,
   type GogScene,
@@ -38,6 +43,8 @@ export interface VizEvent {
   color: string;
   /** False when the event lacks the selected metric; it then contributes no mark. */
   hasMetric?: boolean;
+  /** All numeric metrics on the event, used by configured graph series. */
+  metrics?: Record<string, number>;
 }
 
 export interface BuildSceneInput {
@@ -101,6 +108,163 @@ function aggregatePeriodValue(
     case 'count':
       return stats.count;
   }
+}
+
+function aggregateSamples(samples: readonly number[], aggregate: PeriodAggregate): number {
+  if (samples.length === 0) return 0;
+  switch (aggregate) {
+    case 'sum':
+      return samples.reduce((sum, value) => sum + value, 0);
+    case 'mean':
+      return samples.reduce((sum, value) => sum + value, 0) / samples.length;
+    case 'min':
+      return Math.min(...samples);
+    case 'max':
+      return Math.max(...samples);
+    case 'count':
+      return samples.length;
+  }
+}
+
+/** Linear-interpolated quantile (the same definition as d3.quantile). */
+function quantile(sorted: readonly number[], fraction: number): number {
+  if (sorted.length === 0) return 0;
+  if (sorted.length === 1) return sorted[0] ?? 0;
+  const position = (sorted.length - 1) * fraction;
+  const lower = Math.floor(position);
+  const upper = Math.ceil(position);
+  const a = sorted[lower] ?? 0;
+  const b = sorted[upper] ?? a;
+  return a + (b - a) * (position - lower);
+}
+
+interface BoxStats {
+  min: number;
+  q1: number;
+  median: number;
+  q3: number;
+  max: number;
+  count: number;
+}
+
+function computeBoxStats(samples: readonly number[]): BoxStats | null {
+  if (samples.length === 0) return null;
+  const sorted = [...samples].sort((a, b) => a - b);
+  return {
+    min: sorted[0] ?? 0,
+    q1: quantile(sorted, 0.25),
+    median: quantile(sorted, 0.5),
+    q3: quantile(sorted, 0.75),
+    max: sorted[sorted.length - 1] ?? 0,
+    count: sorted.length,
+  };
+}
+
+interface ResolvedSeries {
+  spec: GraphSeries;
+  color: string;
+  /** Aggregated value per period; null when no event matched the period. */
+  values: Map<number, number | null>;
+  /** Raw event values per period, used by boxplot marks. */
+  samples: Map<number, number[]>;
+}
+
+function seriesEventValue(
+  spec: GraphSeries,
+  event: VizEvent,
+  expression: ((metrics: Readonly<Record<string, number>>) => number | null) | null,
+): number | null {
+  if (spec.metric === 'count') return 1;
+  if (spec.metric !== undefined) {
+    const value = event.metrics?.[spec.metric];
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  }
+  if (!expression) return null;
+  // `count` is 1 for every event, so derived series can use ratios against the
+  // number of events in a period.
+  return expression({ count: 1, ...(event.metrics ?? {}) });
+}
+
+function resolveSeries(
+  config: GraphConfig,
+  events: readonly VizEvent[],
+  periods: readonly number[],
+  periodDays: number,
+): ResolvedSeries[] {
+  const resolved: ResolvedSeries[] = [];
+  for (const spec of config.series) {
+    const expression = spec.expression ? compileMetricExpression(spec.expression) : null;
+    const samples = new Map<number, number[]>();
+    for (const event of events) {
+      if (spec.category !== null && event.category !== spec.category) continue;
+      const value = seriesEventValue(spec, event, expression);
+      if (value === null || !Number.isFinite(value)) continue;
+      const periodStartMs = periodStartDate(
+        periodIndexFor(event.startMs, periodDays),
+        periodDays,
+      ).getTime();
+      const bucket = samples.get(periodStartMs);
+      if (bucket) bucket.push(value);
+      else samples.set(periodStartMs, [value]);
+    }
+    const values = new Map<number, number | null>();
+    for (const periodStartMs of periods) {
+      const bucket = samples.get(periodStartMs);
+      values.set(
+        periodStartMs,
+        bucket ? aggregateSamples(bucket, spec.aggregate) : null,
+      );
+    }
+    resolved.push({
+      spec,
+      color: colorForSeries(spec, config.palette),
+      values,
+      samples,
+    });
+  }
+  return resolved;
+}
+
+/** Splits a period-indexed value map into runs of periods with data. */
+function valueRuns(
+  periods: readonly number[],
+  values: ReadonlyMap<number, number | null>,
+): Array<Array<{ periodStartMs: number; value: number }>> {
+  const runs: Array<Array<{ periodStartMs: number; value: number }>> = [];
+  let current: Array<{ periodStartMs: number; value: number }> = [];
+  for (const periodStartMs of periods) {
+    const value = values.get(periodStartMs);
+    if (value === null || value === undefined) {
+      if (current.length > 0) runs.push(current);
+      current = [];
+      continue;
+    }
+    current.push({ periodStartMs, value });
+  }
+  if (current.length > 0) runs.push(current);
+  return runs;
+}
+
+/** Periods where both series have a value, split into contiguous runs. */
+function bandRuns(
+  periods: readonly number[],
+  lower: ReadonlyMap<number, number | null>,
+  upper: ReadonlyMap<number, number | null>,
+): Array<Array<{ periodStartMs: number; lower: number; upper: number }>> {
+  const runs: Array<Array<{ periodStartMs: number; lower: number; upper: number }>> = [];
+  let current: Array<{ periodStartMs: number; lower: number; upper: number }> = [];
+  for (const periodStartMs of periods) {
+    const low = lower.get(periodStartMs);
+    const high = upper.get(periodStartMs);
+    if (low === null || low === undefined || high === null || high === undefined) {
+      if (current.length > 0) runs.push(current);
+      current = [];
+      continue;
+    }
+    current.push({ periodStartMs, lower: low, upper: high });
+  }
+  if (current.length > 0) runs.push(current);
+  return runs;
 }
 
 interface MonthSegment {
@@ -282,8 +446,6 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
 
   const periods = periodStartsBetween(sceneFromMs, sceneToMs + periodMs, periodDays);
   const aggregateByCategory = new Map<string, Map<number, number>>();
-  let maxAggregate = 0;
-  let minAggregate = 0;
   for (const [category, series] of byPeriod) {
     const values = new Map<number, number>();
     let total = 0;
@@ -291,11 +453,42 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
       const value = aggregatePeriodValue(series.get(periodStartMs), config.aggregate);
       values.set(periodStartMs, value);
       total += value;
-      if (value > maxAggregate) maxAggregate = value;
-      if (value < minAggregate) minAggregate = value;
     }
     aggregateByCategory.set(category, values);
     categoryTotals.set(category, total);
+  }
+
+  // Configured series replace the classic category series. They read their own
+  // metric (or derived expression) and aggregation, and may be drawn as line,
+  // area, points or boxplot. Bands read the aggregated values of two series.
+  const customSeries = resolveSeries(config, visibleEvents, periods, periodDays);
+  const includePrimaryValues =
+    customSeries.length === 0 || config.showEventBars || config.pointMode !== 'none';
+  let maxAggregate = 0;
+  let minAggregate = 0;
+  if (includePrimaryValues) {
+    for (const values of aggregateByCategory.values()) {
+      for (const value of values.values()) {
+        if (value > maxAggregate) maxAggregate = value;
+        if (value < minAggregate) minAggregate = value;
+      }
+    }
+  }
+  for (const series of customSeries) {
+    for (const value of series.values.values()) {
+      if (value === null) continue;
+      if (value > maxAggregate) maxAggregate = value;
+      if (value < minAggregate) minAggregate = value;
+    }
+    // Only boxplots plot the raw distribution; line/area/point series are
+    // aggregated, so their raw extrema must not stretch the shared scale.
+    if (series.spec.mark !== 'box') continue;
+    for (const samples of series.samples.values()) {
+      for (const value of samples) {
+        if (value > maxAggregate) maxAggregate = value;
+        if (value < minAggregate) minAggregate = value;
+      }
+    }
   }
 
   // The auto domain covers the aggregated series of the visible categories.
@@ -325,6 +518,8 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   }
 
   const areaMarks: AreaMark[] = [];
+  const bandMarks: BandMark[] = [];
+  const boxMarks: BoxMark[] = [];
   const ruleMarks: RuleMark[] = [];
   const lineMarks: LineMark[] = [];
   const intervalMarks: IntervalMark[] = [];
@@ -357,6 +552,126 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     if (config.seriesOrder === 'name') return a.localeCompare(b, 'sv-SE');
     return (categoryTotals.get(b) ?? 0) - (categoryTotals.get(a) ?? 0);
   });
+
+  if (customSeries.length > 0) {
+    const seriesById = new Map(customSeries.map((series) => [series.spec.id, series]));
+    // Bands sit behind every line and mark so the two edge series stay legible.
+    for (const band of config.bands) {
+      const lower = seriesById.get(band.lowerSeriesId);
+      const upper = seriesById.get(band.upperSeriesId);
+      if (!lower || !upper) continue;
+      for (const run of bandRuns(periods, lower.values, upper.values)) {
+        if (run.length < 2) continue;
+        bandMarks.push({
+          kind: 'band',
+          upper: run.map((period) => ({
+            x: timeToX(frame, period.periodStartMs + periodMs / 2),
+            y: metricScale(period.upper),
+          })),
+          lower: run.map((period) => ({
+            x: timeToX(frame, period.periodStartMs + periodMs / 2),
+            y: metricScale(period.lower),
+          })),
+          fill: band.color ?? lower.color,
+          opacity: band.opacity,
+          stroke: band.color ?? lower.color,
+          strokeOpacity: 0.35,
+        });
+      }
+    }
+
+    for (const series of customSeries) {
+      const { spec, color, values, samples } = series;
+      if (spec.mark === 'box') {
+        for (const periodStartMs of periods) {
+          const bucket = samples.get(periodStartMs);
+          const stats = bucket ? computeBoxStats(bucket) : null;
+          if (!stats) continue;
+          const halfWidth = (config.boxWidth * periodMs) / 2;
+          const middle = periodStartMs + periodMs / 2;
+          boxMarks.push({
+            kind: 'box',
+            x0: timeToX(frame, middle - halfWidth),
+            x1: timeToX(frame, middle + halfWidth),
+            min: metricScale(stats.min),
+            q1: metricScale(stats.q1),
+            median: metricScale(stats.median),
+            q3: metricScale(stats.q3),
+            max: metricScale(stats.max),
+            count: stats.count,
+            stroke: color,
+            fill: color,
+            opacity: spec.fillOpacity ?? 0.22,
+            width: spec.lineWidth ?? 1.1,
+          });
+        }
+        continue;
+      }
+
+      for (const run of valueRuns(periods, values)) {
+        const seriesPoints = run.map((point) => ({
+          x: timeToX(frame, point.periodStartMs + periodMs / 2),
+          y: metricScale(point.value),
+        }));
+        if (spec.mark === 'points') {
+          for (const point of seriesPoints) {
+            points.push({
+              kind: 'point',
+              x: point.x,
+              y: point.y,
+              r: spec.pointRadius ?? config.pointRadius,
+              fill: color,
+              selected: false,
+            });
+          }
+          continue;
+        }
+        if (seriesPoints.length < 2) {
+          if (config.showPeriodPoints) {
+            const only = seriesPoints[0];
+            if (only) {
+              points.push({
+                kind: 'point',
+                x: only.x,
+                y: only.y,
+                r: spec.pointRadius ?? config.pointRadius,
+                fill: color,
+                selected: false,
+              });
+            }
+          }
+          continue;
+        }
+        lineMarks.push({
+          kind: 'line',
+          points: seriesPoints,
+          stroke: color,
+          width: spec.lineWidth ?? config.lineWidth,
+          opacity: 0.95,
+          strokeOpacity: 1,
+          dash: [],
+          fill: spec.mark === 'area' ? color : undefined,
+          fillOpacity: spec.fillOpacity ?? config.fillOpacity,
+          base: zeroY,
+          curve: spec.curve ?? config.curve,
+          selected: false,
+        });
+        if (config.showPeriodPoints) {
+          for (const point of seriesPoints) {
+            points.push({
+              kind: 'point',
+              x: point.x,
+              y: point.y,
+              r: spec.pointRadius ?? config.pointRadius,
+              fill: color,
+              selected: false,
+            });
+          }
+        }
+      }
+    }
+  }
+
   const filledCategories = new Set(
     config.fillMode === 'all'
       ? orderedCategories
@@ -364,47 +679,49 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
         ? orderedCategories.slice(0, 1)
         : [],
   );
-  orderedCategories.forEach((category) => {
-    const values = aggregateByCategory.get(category);
-    if (!values) return;
-    const color = seriesColorByCategory.get(category) ?? '#38bdf8';
-    const seriesPoints = periods.map((periodStartMs) => {
-      const middle = periodStartMs + periodMs / 2;
-      return {
-        x: timeToX(frame, middle),
-        y: metricScale(values.get(periodStartMs) ?? 0),
-      };
-    });
-    if (seriesPoints.length < 2) return;
-    const wantsFill = filledCategories.has(category);
-    if (!config.showSeriesLine && !wantsFill) return;
-    lineMarks.push({
-      kind: 'line',
-      points: seriesPoints,
-      stroke: color,
-      width: config.lineWidth,
-      opacity: config.showSeriesLine ? 0.95 : 0,
-      strokeOpacity: config.showSeriesLine ? 1 : 0,
-      dash: [],
-      fill: wantsFill ? color : undefined,
-      fillOpacity: config.fillOpacity,
-      base: zeroY,
-      curve: config.curve,
-      selected: false,
-    });
-    if (config.showPeriodPoints) {
-      for (const point of seriesPoints) {
-        points.push({
-          kind: 'point',
-          x: point.x,
-          y: point.y,
-          r: config.pointRadius,
-          fill: color,
-          selected: false,
-        });
+  if (customSeries.length === 0) {
+    orderedCategories.forEach((category) => {
+      const values = aggregateByCategory.get(category);
+      if (!values) return;
+      const color = seriesColorByCategory.get(category) ?? '#38bdf8';
+      const seriesPoints = periods.map((periodStartMs) => {
+        const middle = periodStartMs + periodMs / 2;
+        return {
+          x: timeToX(frame, middle),
+          y: metricScale(values.get(periodStartMs) ?? 0),
+        };
+      });
+      if (seriesPoints.length < 2) return;
+      const wantsFill = filledCategories.has(category);
+      if (!config.showSeriesLine && !wantsFill) return;
+      lineMarks.push({
+        kind: 'line',
+        points: seriesPoints,
+        stroke: color,
+        width: config.lineWidth,
+        opacity: config.showSeriesLine ? 0.95 : 0,
+        strokeOpacity: config.showSeriesLine ? 1 : 0,
+        dash: [],
+        fill: wantsFill ? color : undefined,
+        fillOpacity: config.fillOpacity,
+        base: zeroY,
+        curve: config.curve,
+        selected: false,
+      });
+      if (config.showPeriodPoints) {
+        for (const point of seriesPoints) {
+          points.push({
+            kind: 'point',
+            x: point.x,
+            y: point.y,
+            r: config.pointRadius,
+            fill: color,
+            selected: false,
+          });
+        }
       }
-    }
-  });
+    });
+  }
 
   const weekRuleStroke = '#273449';
   const nowRuleStroke = '#22d3ee';
@@ -660,11 +977,20 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
 
   const marks: GogMark[] = [
     ...areaMarks,
+    ...bandMarks,
     ...ruleMarks,
     ...lineMarks,
+    ...boxMarks,
     ...intervalMarks,
     ...points,
   ];
 
-  return { marks, intervals, labels, days, valueMin: metricDomain.min, valueMax: metricDomain.max };
+  return {
+    marks,
+    intervals,
+    labels,
+    days,
+    valueMin: metricDomain.min,
+    valueMax: metricDomain.max,
+  };
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PALETTE_IDS } from '../palette';
+import { isValidMetricExpression } from '../metric-expression';
 
 /**
  * User-facing configuration for the Grammar-of-Graphics view. Every option is
@@ -16,8 +17,105 @@ export const FillModeSchema = z.enum(['top', 'all', 'none']);
 export const PointModeSchema = z.enum(['selected', 'all', 'none']);
 export const YDomainModeSchema = z.enum(['auto', 'manual']);
 export const GraphCategorySchema = z.string().trim().min(1).max(60);
+export const GraphColorSchema = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/, 'Färgen måste vara #rrggbb');
+export const GraphMetricSchema = z.string().trim().min(1).max(40);
 
-export const GraphConfigSchema = z.object({
+/** How one configured data series is drawn. */
+export const GraphSeriesMarkSchema = z.enum(['line', 'area', 'points', 'box']);
+export type GraphSeriesMark = z.infer<typeof GraphSeriesMarkSchema>;
+
+/**
+ * A single, independent dataset in the shared plot. It can read one metric or
+ * a safe arithmetic expression over the event's metrics, optionally limited to
+ * one category, and is reduced per period with its own aggregation.
+ */
+export const GraphSeriesSchema = z
+  .object({
+    id: z.string().trim().min(1).max(40),
+    label: z.string().trim().min(1).max(60).optional(),
+    metric: GraphMetricSchema.optional().describe(
+      "Mätvärdesnyckel eller 'count'. Utelämna om expression används.",
+    ),
+    expression: z
+      .string()
+      .trim()
+      .min(1)
+      .max(160)
+      .optional()
+      .describe(
+        'Beräknat värde per händelse, t.ex. "weather_temp_max - weather_temp_min".',
+      ),
+    category: GraphCategorySchema.nullable().default(null).describe(
+      'Begränsa serien till en kategori. null = alla kategorier.',
+    ),
+    aggregate: PeriodAggregateSchema.default('sum').describe(
+      'Aggregering per period för den här serien.',
+    ),
+    mark: GraphSeriesMarkSchema.default('line').describe(
+      'Marktyp: line, area, points (endast periodpunkter) eller box (boxplot).',
+    ),
+    color: GraphColorSchema.optional().describe('Egen färg som #rrggbb.'),
+    curve: CurveSchema.optional().describe('Egen linjebrytning; annars global.'),
+    lineWidth: z.number().min(1).max(6).optional().describe('Egen linjebredd i px.'),
+    fillOpacity: z.number().min(0).max(1).optional().describe('Egen fyllnadsopacitet.'),
+    pointRadius: z.number().min(1).max(7).optional().describe('Egen punktradie i px.'),
+  })
+  .superRefine((series, context) => {
+    const hasMetric = series.metric !== undefined;
+    const hasExpression = series.expression !== undefined;
+    if (hasMetric === hasExpression) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'En serie måste ha antingen metric eller expression (inte båda).',
+        path: ['metric'],
+      });
+    }
+    if (hasExpression && !isValidMetricExpression(series.expression ?? '')) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Ogiltigt uttryck. Använd tal, mätvärdesnycklar, + - * / och parenteser.',
+        path: ['expression'],
+      });
+    }
+  });
+export type GraphSeries = z.infer<typeof GraphSeriesSchema>;
+
+/** A filled band between two configured series, e.g. min and max temperature. */
+export const GraphBandSchema = z.object({
+  id: z.string().trim().min(1).max(40),
+  label: z.string().trim().min(1).max(60).optional(),
+  lowerSeriesId: z.string().trim().min(1).max(40),
+  upperSeriesId: z.string().trim().min(1).max(40),
+  color: GraphColorSchema.optional(),
+  opacity: z.number().min(0).max(1).default(0.18),
+});
+export type GraphBand = z.infer<typeof GraphBandSchema>;
+
+const GraphConfigObjectSchema = z.object({
+  /**
+   * Configured data series. Empty keeps the classic mode: one series per
+   * category for the active metric, reduced with `aggregate`.
+   */
+  series: z
+    .array(GraphSeriesSchema)
+    .max(24)
+    .default([])
+    .describe(
+      'Egna dataserier. Tom lista = en serie per kategori för aktivt mätvärde.',
+    ),
+  bands: z
+    .array(GraphBandSchema)
+    .max(16)
+    .default([])
+    .describe('Fyllda band mellan två serier, t.ex. min–max.'),
+  boxWidth: z
+    .number()
+    .min(0.2)
+    .max(0.95)
+    .default(0.62)
+    .describe('Boxplotens bredd som andel av perioden (0,2–0,95).'),
   /** How event values are reduced into one value per category and period. */
   aggregate: PeriodAggregateSchema.default('sum').describe(
     'Aggregering per period: sum, mean, min, max eller count.',
@@ -99,10 +197,61 @@ export const GraphConfigSchema = z.object({
     .describe('Färgpalett: default, cool, warm eller mono.'),
 });
 
+/**
+ * The whole graph configuration. Validation is deliberately strict: duplicate
+ * series ids and bands pointing at missing series would otherwise fail silently
+ * in the scene builder.
+ */
+export const GraphConfigSchema = GraphConfigObjectSchema.superRefine((config, context) => {
+  const seriesIds = new Set<string>();
+  config.series.forEach((series, index) => {
+    if (seriesIds.has(series.id)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Serie-id:t "${series.id}" används mer än en gång.`,
+        path: ['series', index, 'id'],
+      });
+    }
+    seriesIds.add(series.id);
+  });
+  const bandIds = new Set<string>();
+  config.bands.forEach((band, index) => {
+    if (bandIds.has(band.id)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Band-id:t "${band.id}" används mer än en gång.`,
+        path: ['bands', index, 'id'],
+      });
+    }
+    bandIds.add(band.id);
+    if (band.lowerSeriesId === band.upperSeriesId) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Ett band måste spänna mellan två olika serier.',
+        path: ['bands', index, 'upperSeriesId'],
+      });
+    }
+    if (!seriesIds.has(band.lowerSeriesId)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Bandet pekar på en okänd serie: ${band.lowerSeriesId}.`,
+        path: ['bands', index, 'lowerSeriesId'],
+      });
+    }
+    if (!seriesIds.has(band.upperSeriesId)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Bandet pekar på en okänd serie: ${band.upperSeriesId}.`,
+        path: ['bands', index, 'upperSeriesId'],
+      });
+    }
+  });
+});
+
 export type GraphConfig = z.infer<typeof GraphConfigSchema>;
 
 /** A partial update, as used by the UI and the agent tool. */
-export const GraphConfigPatchSchema = GraphConfigSchema.partial();
+export const GraphConfigPatchSchema = GraphConfigObjectSchema.partial();
 export type GraphConfigPatch = z.infer<typeof GraphConfigPatchSchema>;
 
 export const DEFAULT_GRAPH_CONFIG: GraphConfig = GraphConfigSchema.parse({});
@@ -111,7 +260,20 @@ export function graphConfigWithPatch(
   current: GraphConfig,
   patch: GraphConfigPatch,
 ): GraphConfig {
-  const next = GraphConfigSchema.parse({ ...current, ...patch });
+  const merged = {
+    ...current,
+    ...patch,
+    // Replacing the series list without naming bands must not fail on bands
+    // that pointed at removed series; prune those instead of throwing.
+    bands:
+      patch.series !== undefined && patch.bands === undefined
+        ? current.bands.filter((band) => {
+            const ids = new Set(patch.series?.map((series) => series.id) ?? []);
+            return ids.has(band.lowerSeriesId) && ids.has(band.upperSeriesId);
+          })
+        : (patch.bands ?? current.bands),
+  };
+  const next = GraphConfigSchema.parse(merged);
   if (
     next.yDomainMode === 'manual' &&
     next.yMin !== null &&
@@ -130,4 +292,11 @@ export const AGGREGATE_LABELS: Record<PeriodAggregate, string> = {
   min: 'Min',
   max: 'Max',
   count: 'Antal',
+};
+
+export const SERIES_MARK_LABELS: Record<GraphSeriesMark, string> = {
+  line: 'Linje',
+  area: 'Yta',
+  points: 'Punkter',
+  box: 'Boxplot',
 };

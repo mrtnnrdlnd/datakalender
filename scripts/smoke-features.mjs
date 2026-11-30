@@ -193,9 +193,114 @@ try {
   }
   await page.screenshot({ path: resolve(outDir, 'smoke-negative-wheel.png') });
 
+  // --- Multiple metrics, a min/max band and a boxplot --------------------
+  const graphDialog = page.getByRole('dialog', { name: 'Grafinställningar' });
+  await page.getByRole('button', { name: 'Återställ zoom', exact: true }).click();
+  await page.waitForTimeout(400);
+  await page.locator('button[title="Grafinställningar"]').click();
+  await graphDialog.getByRole('button', { name: 'Serie', exact: true }).click();
+  await graphDialog.getByRole('button', { name: 'Serie', exact: true }).click();
+  const seriesMetricSelects = graphDialog.getByRole('combobox', {
+    name: /^Mätvärde för/,
+  });
+  await seriesMetricSelects.nth(0).selectOption('weather_temp_min');
+  await seriesMetricSelects.nth(1).selectOption('weather_temp_max');
+  await graphDialog.getByRole('textbox', { name: 'Serienamn 1' }).fill('Min');
+  await graphDialog.getByRole('textbox', { name: 'Serienamn 2' }).fill('Max');
+  await graphDialog
+    .getByRole('combobox', { name: 'Aggregering för Min', exact: true })
+    .selectOption('mean');
+  await graphDialog
+    .getByRole('combobox', { name: 'Aggregering för Max', exact: true })
+    .selectOption('mean');
+  await graphDialog.getByRole('button', { name: 'Band', exact: true }).click();
+  await graphDialog.getByRole('button', { name: 'Klar' }).click();
+  await page.waitForTimeout(700);
+
+  const seriesCount = Number(
+    (await page.locator('canvas').getAttribute('data-graph-series-count')) ?? 0,
+  );
+  const bandCount = Number(
+    (await page.locator('canvas').getAttribute('data-graph-band-count')) ?? 0,
+  );
+  const legendCount = Number(
+    (await page.locator('canvas').getAttribute('data-graph-legend-count')) ?? 0,
+  );
+  const seriesMin = Number(
+    (await page.locator('canvas').getAttribute('data-value-min')) ?? 0,
+  );
+  const seriesMax = Number(
+    (await page.locator('canvas').getAttribute('data-value-max')) ?? 0,
+  );
+  if (seriesCount !== 2 || bandCount !== 1 || legendCount !== 2) {
+    issues.push({
+      kind: 'assertion',
+      text: `Egna serier/band ritades inte: serier=${seriesCount}, band=${bandCount}, legend=${legendCount}.`,
+    });
+  }
+  if (!(seriesMin < 0 && seriesMax > 0)) {
+    issues.push({
+      kind: 'assertion',
+      text: `Min/max-serierna delar inte en Y-domän med negativa värden: ${seriesMin}–${seriesMax}.`,
+    });
+  }
+
+  await page.locator('button[title="Grafinställningar"]').click();
+  await graphDialog.getByRole('button', { name: 'Boxplot', exact: true }).click();
+  await graphDialog.getByRole('button', { name: 'Klar' }).click();
+  await page.waitForTimeout(700);
+  const boxSeriesCount = Number(
+    (await page.locator('canvas').getAttribute('data-graph-series-count')) ?? 0,
+  );
+  if (boxSeriesCount !== 3) {
+    issues.push({
+      kind: 'assertion',
+      text: `Boxplotten lades inte till som serie: ${boxSeriesCount}.`,
+    });
+  }
+
+  // A derived series computed from two metrics: max - min.
+  await page.locator('button[title="Grafinställningar"]').click();
+  await graphDialog.getByRole('button', { name: 'Serie', exact: true }).click();
+  await graphDialog
+    .getByRole('combobox', { name: /^Mätvärde för/ })
+    .last()
+    .selectOption('__expression');
+  const expressionInput = graphDialog.getByRole('textbox', { name: /^Uttryck för/ });
+  await expressionInput.fill('weather_temp_max - weather_temp_min');
+  await expressionInput.press('Enter');
+  await graphDialog.getByRole('button', { name: 'Klar' }).click();
+  await page.waitForTimeout(700);
+  const derivedSeriesCount = Number(
+    (await page.locator('canvas').getAttribute('data-graph-series-count')) ?? 0,
+  );
+  const derivedMax = Number(
+    (await page.locator('canvas').getAttribute('data-value-max')) ?? 0,
+  );
+  if (derivedSeriesCount !== 4 || !(derivedMax > 10)) {
+    issues.push({
+      kind: 'assertion',
+      text: `Beräknat uttryck ritades inte: serier=${derivedSeriesCount}, max=${derivedMax}.`,
+    });
+  }
+  await page.screenshot({ path: resolve(outDir, 'smoke-series-band-box.png') });
+
+  await page.locator('button[title="Grafinställningar"]').click();
+  await graphDialog.getByRole('button', { name: 'Återställ standard' }).click();
+  await graphDialog.getByRole('button', { name: 'Klar' }).click();
+  await page.waitForTimeout(500);
+  const resetSeriesCount = Number(
+    (await page.locator('canvas').getAttribute('data-graph-series-count')) ?? 0,
+  );
+  if (resetSeriesCount !== 0) {
+    issues.push({
+      kind: 'assertion',
+      text: `Återställ standard tog inte bort serierna: ${resetSeriesCount}.`,
+    });
+  }
+
   // --- Graph configuration UI --------------------------------------------
   await page.locator('button[title="Grafinställningar"]').click();
-  const graphDialog = page.getByRole('dialog', { name: 'Grafinställningar' });
   await graphDialog
     .getByRole('combobox', { name: 'Per period', exact: true })
     .selectOption('mean');

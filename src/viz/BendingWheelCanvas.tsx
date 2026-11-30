@@ -19,6 +19,7 @@ import {
   type ProjectionFrame,
 } from './gog/projection';
 import type { GraphConfig } from '../core/schema/graph.schema';
+import { colorForSeries } from '../core/palette';
 import type { GogScene } from './gog/schema';
 import { createMetricScale, createMetricTicks } from './gog/scales';
 import { buildWheelScene } from './gog/scene';
@@ -1185,6 +1186,29 @@ export function BendingWheelCanvas() {
     }
   };
 
+  const legendItems =
+    graphConfig.series.length > 0
+      ? graphConfig.series.map((series) => ({
+          key: series.id,
+          name: series.label ?? series.metric ?? series.expression ?? series.id,
+          color: colorForSeries(series, graphConfig.palette),
+          filteredOut:
+            series.category !== null &&
+            categoryFilters.length > 0 &&
+            !categoryFilters.includes(series.category),
+          graphHidden:
+            series.category !== null &&
+            graphConfig.hiddenCategories.includes(series.category),
+        }))
+      : categories.map((category) => ({
+          key: category.name,
+          name: category.name,
+          color: category.color,
+          filteredOut:
+            categoryFilters.length > 0 && !categoryFilters.includes(category.name),
+          graphHidden: graphConfig.hiddenCategories.includes(category.name),
+        }));
+
   return (
     <div ref={containerRef} className="absolute inset-0 overflow-hidden">
       <canvas
@@ -1205,6 +1229,9 @@ export function BendingWheelCanvas() {
         data-graph-fill={graphConfig.fillMode}
         data-graph-points={graphConfig.pointMode}
         data-graph-hidden-count={graphConfig.hiddenCategories.length}
+        data-graph-series-count={graphConfig.series.length}
+        data-graph-band-count={graphConfig.bands.length}
+        data-graph-legend-count={legendItems.length}
         data-calendar-days={scene.days.length}
         data-content-left={frame.contentLeft.toFixed(1)}
         data-baseline={frame.Yc.toFixed(1)}
@@ -1219,33 +1246,30 @@ export function BendingWheelCanvas() {
       <div className="pointer-events-none absolute left-4 top-2 z-10 hidden max-w-[calc(100%-2rem)] select-none sm:block">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
           <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">
-            Periodserier
+            {graphConfig.series.length > 0 ? 'Serier' : 'Periodserier'}
           </span>
-          {categories.length === 0 && <span className="text-slate-500">Inga kategorier än</span>}
-          {categories.map((category) => {
-            const graphHidden = graphConfig.hiddenCategories.includes(category.name);
-            const filteredOut =
-              categoryFilters.length > 0 && !categoryFilters.includes(category.name);
-            const dimmed = graphHidden || filteredOut;
+          {legendItems.length === 0 && <span className="text-slate-500">Inga serier än</span>}
+          {legendItems.map((item) => {
+            const dimmed = item.graphHidden || item.filteredOut;
             return (
               <span
-                key={category.name}
+                key={item.key}
                 className={`inline-flex items-center gap-1.5 ${
                   dimmed ? 'text-slate-600 line-through' : 'text-slate-400'
                 }`}
                 title={
-                  filteredOut
+                  item.filteredOut
                     ? 'Filtrerad bort'
-                    : graphHidden
+                    : item.graphHidden
                       ? 'Dold i grafen'
-                      : undefined
+                      : item.name
                 }
               >
                 <span
                   className="h-2 w-2 rounded-sm"
-                  style={{ backgroundColor: category.color }}
+                  style={{ backgroundColor: item.color }}
                 />
-                <span className="max-w-[8rem] truncate">{category.name}</span>
+                <span className="max-w-[8rem] truncate">{item.name}</span>
               </span>
             );
           })}

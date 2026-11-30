@@ -75,12 +75,44 @@ export const LineMarkSchema = z.object({
 });
 export type LineMark = z.infer<typeof LineMarkSchema>;
 
+/** A filled band between two data series, e.g. min and max temperature. */
+export const BandMarkSchema = z.object({
+  kind: z.literal('band'),
+  upper: z.array(z.object({ x: z.number(), y: z.number() })).min(2),
+  lower: z.array(z.object({ x: z.number(), y: z.number() })).min(2),
+  fill: z.string().min(1),
+  opacity: z.number().min(0).max(1).default(0.18),
+  stroke: z.string().min(1).optional(),
+  strokeOpacity: z.number().min(0).max(1).default(0),
+});
+export type BandMark = z.infer<typeof BandMarkSchema>;
+
+/** A boxplot for one series and period, in data coordinates. */
+export const BoxMarkSchema = z.object({
+  kind: z.literal('box'),
+  x0: z.number(),
+  x1: z.number(),
+  min: z.number(),
+  q1: z.number(),
+  median: z.number(),
+  q3: z.number(),
+  max: z.number(),
+  count: z.number().int().min(1).default(1),
+  stroke: z.string().min(1),
+  fill: z.string().min(1),
+  opacity: z.number().min(0).max(1).default(0.22),
+  width: z.number().min(0.5).default(1),
+});
+export type BoxMark = z.infer<typeof BoxMarkSchema>;
+
 export const GogMarkSchema = z.discriminatedUnion('kind', [
   IntervalMarkSchema,
   AreaMarkSchema,
   RuleMarkSchema,
   PointMarkSchema,
   LineMarkSchema,
+  BandMarkSchema,
+  BoxMarkSchema,
 ]);
 export type GogMark = z.infer<typeof GogMarkSchema>;
 

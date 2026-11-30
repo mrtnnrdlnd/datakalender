@@ -257,6 +257,95 @@ describe('agent tools', () => {
     expect(configureGraph).toHaveBeenCalledTimes(1);
   });
 
+  it('configures multiple series, a band and a derived expression', async () => {
+    const { tools } = createTools();
+    const result = await tools.configure_graph.execute(
+      {
+        series: [
+          {
+            id: 'min',
+            label: 'Min',
+            metric: 'focus',
+            category: 'Fokus',
+            aggregate: 'mean',
+            mark: 'line',
+          },
+          {
+            id: 'max',
+            label: 'Max',
+            metric: 'focus',
+            category: 'Fokus',
+            aggregate: 'max',
+            mark: 'box',
+          },
+          {
+            id: 'derived',
+            expression: 'focus * 2',
+            category: 'Fokus',
+            aggregate: 'mean',
+            mark: 'area',
+          },
+        ],
+        bands: [
+          { id: 'span', lowerSeriesId: 'min', upperSeriesId: 'max', opacity: 0.2 },
+        ],
+        boxWidth: 0.5,
+      },
+      OPTIONS,
+    );
+    if ('error' in result) throw new Error(result.error);
+    expect(result.config.series).toHaveLength(3);
+    expect(result.config.series.map((series) => series.mark)).toEqual([
+      'line',
+      'box',
+      'area',
+    ]);
+    expect(result.config.series[2]?.expression).toBe('focus * 2');
+    expect(result.config.bands[0]?.lowerSeriesId).toBe('min');
+    expect(result.config.boxWidth).toBe(0.5);
+    expect(result.changed).toEqual(
+      expect.arrayContaining(['series', 'bands', 'boxWidth']),
+    );
+  });
+
+  it('rejects series metrics and expressions the catalog does not know', async () => {
+    const { tools, configureGraph } = createTools();
+    const unknownMetric = await tools.configure_graph.execute(
+      {
+        series: [
+          {
+            id: 'bad',
+            metric: 'nope',
+            category: null,
+            aggregate: 'mean',
+            mark: 'line',
+          },
+        ],
+      },
+      OPTIONS,
+    );
+    if (!('error' in unknownMetric)) throw new Error('Okänt mätvärde accepterades.');
+    expect(unknownMetric.error).toContain('nope');
+
+    const unknownExpression = await tools.configure_graph.execute(
+      {
+        series: [
+          {
+            id: 'bad-expression',
+            expression: 'focus - missing',
+            category: null,
+            aggregate: 'mean',
+            mark: 'line',
+          },
+        ],
+      },
+      OPTIONS,
+    );
+    if (!('error' in unknownExpression)) throw new Error('Okänt uttryck accepterades.');
+    expect(unknownExpression.error).toContain('missing');
+    expect(configureGraph).not.toHaveBeenCalled();
+  });
+
   it('resets the graph config through configure_graph', async () => {
     const { tools, resetGraphConfig } = createTools();
     const configured = await tools.configure_graph.execute({ fillMode: 'none' }, OPTIONS);

@@ -77,3 +77,29 @@ export function colorForCategory(category: string, palette: PaletteId = 'default
   const colors = CATEGORY_PALETTES[palette] ?? CATEGORY_PALETTES.default;
   return colors[hashString(category) % colors.length] ?? METRIC_FALLBACK_COLOR;
 }
+
+/**
+ * Deterministic color for a configured series. The metric (not the editable
+ * label) is the key, so renaming a series does not change its color. Boxplots
+ * get their own color because the mark type is part of the key.
+ */
+export function colorForSeries(
+  series: {
+    id: string;
+    metric?: string;
+    expression?: string;
+    category?: string | null;
+    color?: string;
+    mark?: string;
+  },
+  palette: PaletteId = 'default',
+): string {
+  if (series.color) return series.color;
+  const source = series.metric
+    ? `metric:${series.metric}`
+    : series.expression
+      ? `expr:${series.expression}`
+      : `series:${series.id}`;
+  const key = `${source}:${series.category ?? '*'}:${series.mark ?? 'line'}`;
+  return colorForCategory(key, palette);
+}

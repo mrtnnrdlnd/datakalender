@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DAY_MS } from '../../core/time';
-import { DEFAULT_GRAPH_CONFIG } from '../../core/schema/graph.schema';
+import {
+  DEFAULT_GRAPH_CONFIG,
+  GraphConfigSchema,
+} from '../../core/schema/graph.schema';
 import { hitTestDays, hitTestIntervals } from './marks.canvas';
 import {
   computeProjection,
@@ -540,5 +543,289 @@ describe('wheel scene builder', () => {
     const eventDay = scene.days.find((day) => day.eventIds.includes('event-1'));
     expect(eventDay?.eventIds).toContain('event-1');
     expect(eventDay?.selected).toBe(true);
+  });
+
+  it('draws several metrics at once and a band between two series', () => {
+    const { frame, window } = flatFrame();
+    const weather = (id: string, day: number, tmin: number, tmax: number): VizEvent => ({
+      id,
+      title: id,
+      category: 'Väder',
+      startMs: CENTER + day * DAY_MS,
+      endMs: CENTER + day * DAY_MS + 3_600_000,
+      value: tmax,
+      color: '#38bdf8',
+      metrics: { weather_temp_min: tmin, weather_temp_max: tmax },
+    });
+    const config = GraphConfigSchema.parse({
+      ...DEFAULT_GRAPH_CONFIG,
+      series: [
+        {
+          id: 'min',
+          label: 'Min',
+          metric: 'weather_temp_min',
+          category: 'Väder',
+          aggregate: 'mean',
+          mark: 'line',
+        },
+        {
+          id: 'max',
+          label: 'Max',
+          metric: 'weather_temp_max',
+          category: 'Väder',
+          aggregate: 'mean',
+          mark: 'line',
+        },
+      ],
+      bands: [{ id: 'span', lowerSeriesId: 'min', upperSeriesId: 'max', opacity: 0.2 }],
+    });
+    const scene = buildWheelScene({
+      frame,
+      events: [weather('d1', 0, -8, 2), weather('d2', 8, -4, 4)],
+      window,
+      maxMetricValue: 4,
+      minMetricValue: -8,
+      config,
+      nowMs: CENTER,
+    });
+
+    const lines = scene.marks.filter((mark) => mark.kind === 'line');
+    expect(lines).toHaveLength(2);
+    expect(new Set(lines.map((line) => line.stroke)).size).toBe(2);
+    const band = scene.marks.find((mark) => mark.kind === 'band');
+    expect(band?.kind).toBe('band');
+    if (band?.kind === 'band') {
+      expect(band.upper).toHaveLength(2);
+      expect(band.lower).toHaveLength(2);
+      expect(Math.min(...band.upper.map((point) => point.y))).toBeGreaterThanOrEqual(
+        Math.max(...band.lower.map((point) => point.y)),
+      );
+    }
+    expect(scene.valueMin).toBeLessThan(0);
+    expect(scene.valueMax).toBeGreaterThan(0);
+    expect(() => GogSceneSchema.parse(scene)).not.toThrow();
+  });
+
+  it('summarizes a metric per period as a boxplot', () => {
+    const { frame, window } = flatFrame();
+    const events: VizEvent[] = [1, 2, 3, 4, 5].map((value, index) => ({
+      id: `box-${index}`,
+      title: `Dag ${index}`,
+      category: 'Väder',
+      startMs: CENTER,
+      endMs: CENTER + 3_600_000,
+      value,
+      color: '#38bdf8',
+      metrics: { temperature: value },
+    }));
+    const config = GraphConfigSchema.parse({
+      ...DEFAULT_GRAPH_CONFIG,
+      series: [
+        {
+          id: 'spread',
+          metric: 'temperature',
+          category: 'Väder',
+          mark: 'box',
+        },
+      ],
+    });
+    const scene = buildWheelScene({
+      frame,
+      events,
+      window,
+      maxMetricValue: 5,
+      config,
+      nowMs: CENTER,
+    });
+
+    const boxes = scene.marks.filter((mark) => mark.kind === 'box');
+    expect(boxes).toHaveLength(1);
+    const box = boxes[0];
+    if (box?.kind !== 'box') throw new Error('boxplot saknas');
+    const scale = createMetricScale(
+      { min: scene.valueMin, max: scene.valueMax },
+      frame.plotHeight,
+    );
+    expect(box.count).toBe(5);
+    expect(box.min).toBeCloseTo(scale(1), 5);
+    expect(box.q1).toBeCloseTo(scale(2), 5);
+    expect(box.median).toBeCloseTo(scale(3), 5);
+    expect(box.q3).toBeCloseTo(scale(4), 5);
+    expect(box.max).toBeCloseTo(scale(5), 5);
+    expect(() => GogSceneSchema.parse(scene)).not.toThrow();
+  });
+
+  it('computes derived metric expressions per event', () => {
+    const { frame, window } = flatFrame();
+    const events: VizEvent[] = [
+      {
+        id: 'a',
+        title: 'A',
+        category: 'Väder',
+        startMs: CENTER,
+        endMs: CENTER + 3_600_000,
+        value: 10,
+        color: '#38bdf8',
+        metrics: { low: 4, high: 10 },
+      },
+      {
+        id: 'b',
+        title: 'B',
+        category: 'Väder',
+        startMs: CENTER + 8 * DAY_MS,
+        endMs: CENTER + 8 * DAY_MS + 3_600_000,
+        value: 14,
+        color: '#38bdf8',
+        metrics: { low: 6, high: 14 },
+      },
+    ];
+    const config = GraphConfigSchema.parse({
+      ...DEFAULT_GRAPH_CONFIG,
+      series: [
+        {
+          id: 'range',
+          label: 'Dygnsspann',
+          expression: 'high - low',
+          category: 'Väder',
+          aggregate: 'mean',
+          mark: 'points',
+        },
+      ],
+    });
+    const scene = buildWheelScene({
+      frame,
+      events,
+      window,
+      maxMetricValue: 8,
+      config,
+      nowMs: CENTER,
+    });
+    const points = scene.marks.filter((mark) => mark.kind === 'point');
+    expect(points).toHaveLength(2);
+    const scale = createMetricScale(
+      { min: scene.valueMin, max: scene.valueMax },
+      frame.plotHeight,
+    );
+    const ys = points
+      .filter((mark) => mark.kind === 'point')
+      .map((mark) => mark.y)
+      .sort((a, b) => a - b);
+    expect(ys[0]).toBeCloseTo(scale(6), 5);
+    expect(ys[1]).toBeCloseTo(scale(8), 5);
+  });
+
+  it('breaks configured lines at periods without data instead of plotting zero', () => {
+    const { frame, window } = flatFrame();
+    const event = (id: string, day: number): VizEvent => ({
+      id,
+      title: id,
+      category: 'Väder',
+      startMs: CENTER + day * DAY_MS,
+      endMs: CENTER + day * DAY_MS + 3_600_000,
+      value: 5,
+      color: '#38bdf8',
+      metrics: { temperature: 5 },
+    });
+    const config = GraphConfigSchema.parse({
+      ...DEFAULT_GRAPH_CONFIG,
+      series: [
+        {
+          id: 'temp',
+          metric: 'temperature',
+          category: 'Väder',
+          aggregate: 'mean',
+          mark: 'line',
+        },
+      ],
+    });
+    const scene = buildWheelScene({
+      frame,
+      events: [event('a', 0), event('b', 8), event('c', 22), event('d', 30)],
+      window,
+      maxMetricValue: 5,
+      config,
+      nowMs: CENTER,
+    });
+    expect(scene.marks.filter((mark) => mark.kind === 'line')).toHaveLength(2);
+  });
+
+  it('does not let raw values of an aggregated line stretch the shared scale', () => {
+    const { frame, window } = flatFrame();
+    const sample = (id: string, day: number, value: number): VizEvent => ({
+      id,
+      title: id,
+      category: 'Väder',
+      startMs: CENTER + day * DAY_MS,
+      endMs: CENTER + day * DAY_MS + 3_600_000,
+      value,
+      color: '#38bdf8',
+      metrics: { sample: value },
+    });
+    const config = GraphConfigSchema.parse({
+      ...DEFAULT_GRAPH_CONFIG,
+      showEventBars: false,
+      pointMode: 'none',
+      series: [
+        {
+          id: 'mean',
+          metric: 'sample',
+          category: 'Väder',
+          aggregate: 'mean',
+          mark: 'line',
+        },
+      ],
+    });
+    const scene = buildWheelScene({
+      frame,
+      events: [
+        sample('a', 0, 0),
+        sample('b', 0, 100),
+        sample('c', 8, 20),
+        sample('d', 8, 40),
+      ],
+      window,
+      maxMetricValue: 100,
+      config,
+      nowMs: CENTER,
+    });
+    expect(scene.valueMax).toBe(50);
+    expect(scene.valueMin).toBe(0);
+  });
+
+  it('lets boxplot whiskers extend the scale to the raw extremes', () => {
+    const { frame, window } = flatFrame();
+    const sample = (id: string, value: number): VizEvent => ({
+      id,
+      title: id,
+      category: 'Väder',
+      startMs: CENTER,
+      endMs: CENTER + 3_600_000,
+      value,
+      color: '#38bdf8',
+      metrics: { sample: value },
+    });
+    const config = GraphConfigSchema.parse({
+      ...DEFAULT_GRAPH_CONFIG,
+      showEventBars: false,
+      pointMode: 'none',
+      series: [
+        {
+          id: 'box',
+          metric: 'sample',
+          category: 'Väder',
+          mark: 'box',
+        },
+      ],
+    });
+    const scene = buildWheelScene({
+      frame,
+      events: [sample('a', 0), sample('b', 100)],
+      window,
+      maxMetricValue: 100,
+      config,
+      nowMs: CENTER,
+    });
+    expect(scene.valueMax).toBe(100);
+    expect(scene.valueMin).toBe(0);
   });
 });

@@ -8,6 +8,8 @@ import {
 } from './projection';
 import type {
   AreaMark,
+  BandMark,
+  BoxMark,
   CalendarDayMark,
   GogMark,
   GogScene,
@@ -226,6 +228,104 @@ function drawLine(
   ctx.restore();
 }
 
+function drawBand(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectionFrame,
+  mark: BandMark,
+): void {
+  if (mark.upper.length < 2 || mark.lower.length < 2) return;
+  const upper = mark.upper.map((point) => projectPoint(frame, point.x, point.y));
+  const lower = mark.lower.map((point) => projectPoint(frame, point.x, point.y));
+  const first = upper[0];
+  if (!first) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(first.sx, first.sy);
+  for (let index = 1; index < upper.length; index += 1) {
+    const point = upper[index];
+    if (point) ctx.lineTo(point.sx, point.sy);
+  }
+  for (let index = lower.length - 1; index >= 0; index -= 1) {
+    const point = lower[index];
+    if (point) ctx.lineTo(point.sx, point.sy);
+  }
+  ctx.closePath();
+  ctx.globalAlpha = mark.opacity;
+  ctx.fillStyle = mark.fill;
+  ctx.fill();
+  if (mark.stroke && mark.strokeOpacity > 0) {
+    ctx.globalAlpha = mark.strokeOpacity;
+    ctx.strokeStyle = mark.stroke;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let index = 0; index < upper.length; index += 1) {
+      const point = upper[index];
+      if (!point) continue;
+      if (index === 0) ctx.moveTo(point.sx, point.sy);
+      else ctx.lineTo(point.sx, point.sy);
+    }
+    ctx.stroke();
+    ctx.beginPath();
+    for (let index = 0; index < lower.length; index += 1) {
+      const point = lower[index];
+      if (!point) continue;
+      if (index === 0) ctx.moveTo(point.sx, point.sy);
+      else ctx.lineTo(point.sx, point.sy);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Boxplot in data space. The body follows the local tangent so it stays a
+ * rounded rectangle in the flat timeline and a radial box in the wheel.
+ */
+function drawBox(ctx: CanvasRenderingContext2D, frame: ProjectionFrame, mark: BoxMark): void {
+  const xMid = (mark.x0 + mark.x1) / 2;
+  const center = projectPoint(frame, xMid, mark.median);
+  const left = projectPoint(frame, Math.min(mark.x0, mark.x1), mark.median);
+  const right = projectPoint(frame, Math.max(mark.x0, mark.x1), mark.median);
+  const width = Math.max(Math.hypot(right.sx - left.sx, right.sy - left.sy), 1.5);
+  const localY = (value: number) => mark.median - value;
+  const top = localY(mark.q3);
+  const bottom = localY(mark.q1);
+  const whisTop = localY(mark.max);
+  const whisBottom = localY(mark.min);
+  const bodyHeight = Math.max(Math.abs(bottom - top), 1);
+  const cap = Math.max(2, width * 0.28);
+
+  ctx.save();
+  ctx.translate(center.sx, center.sy);
+  ctx.rotate(tangentAngle(frame, xMid));
+  ctx.globalAlpha = mark.opacity;
+  ctx.fillStyle = mark.fill;
+  ctx.beginPath();
+  ctx.roundRect(-width / 2, Math.min(top, bottom), width, bodyHeight, Math.min(3, width * 0.14));
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = mark.stroke;
+  ctx.lineWidth = Math.max(0.8, mark.width);
+  ctx.beginPath();
+  ctx.moveTo(0, whisTop);
+  ctx.lineTo(0, whisBottom);
+  ctx.moveTo(-cap / 2, whisTop);
+  ctx.lineTo(cap / 2, whisTop);
+  ctx.moveTo(-cap / 2, whisBottom);
+  ctx.lineTo(cap / 2, whisBottom);
+  ctx.moveTo(-width / 2, bodyHeight > 1 ? Math.min(top, bottom) : 0);
+  ctx.lineTo(width / 2, bodyHeight > 1 ? Math.min(top, bottom) : 0);
+  ctx.moveTo(-width / 2, Math.min(top, bottom) + bodyHeight);
+  ctx.lineTo(width / 2, Math.min(top, bottom) + bodyHeight);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-width / 2, 0);
+  ctx.lineTo(width / 2, 0);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function drawMarks(
   ctx: CanvasRenderingContext2D,
   scene: GogScene,
@@ -249,6 +349,12 @@ export function drawMarks(
         break;
       case 'line':
         drawLine(ctx, frame, mark);
+        break;
+      case 'band':
+        drawBand(ctx, frame, mark);
+        break;
+      case 'box':
+        drawBox(ctx, frame, mark);
         break;
     }
   }

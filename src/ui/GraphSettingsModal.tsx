@@ -1,18 +1,22 @@
-import { useEffect, type ReactNode } from 'react';
-import { RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Plus, RotateCcw, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useStore } from '../state/store';
 import {
   AGGREGATE_LABELS,
   CurveSchema,
   FillModeSchema,
   PointModeSchema,
+  SERIES_MARK_LABELS,
   SeriesOrderSchema,
   YDomainModeSchema,
+  type GraphBand,
   type GraphConfigPatch,
+  type GraphSeries,
+  type GraphSeriesMark,
   type PeriodAggregate,
 } from '../core/schema/graph.schema';
 import type { z } from 'zod';
-import { colorForCategory, type PaletteId } from '../core/palette';
+import { colorForCategory, colorForSeries, type PaletteId } from '../core/palette';
 
 function FieldLabel({ children }: { children: ReactNode }) {
   return (
@@ -181,6 +185,52 @@ const Y_TICK_OPTIONS = Array.from({ length: 9 }, (_, index) => {
   return { value: String(value), label: String(value) };
 });
 
+const MARK_OPTIONS = (Object.keys(SERIES_MARK_LABELS) as GraphSeriesMark[]).map((value) => ({
+  value,
+  label: SERIES_MARK_LABELS[value],
+}));
+
+function uniqueSeriesId(taken: ReadonlySet<string>, prefix = 'serie'): string {
+  let index = taken.size + 1;
+  while (taken.has(`${prefix}-${index}`)) index += 1;
+  return `${prefix}-${index}`;
+}
+
+function seriesLabel(series: GraphSeries): string {
+  return series.label ?? series.metric ?? series.expression ?? series.id;
+}
+
+/**
+ * Expression input that only commits on blur/Enter, so intermediate states like
+ * "high - " do not fail validation while the user is still typing.
+ */
+function ExpressionField({
+  ariaLabel,
+  value,
+  onCommit,
+}: {
+  ariaLabel: string;
+  value: string;
+  onCommit: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <input
+      type="text"
+      value={draft}
+      aria-label={ariaLabel}
+      placeholder="t.ex. weather_temp_max - weather_temp_min"
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => onCommit(draft)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur();
+      }}
+      className={`${inputClass} font-mono text-[10px]`}
+    />
+  );
+}
+
 function formatPercent(value: number): string {
   return `${Math.round(value * 100)} %`;
 }
@@ -197,6 +247,9 @@ export function GraphSettingsModal() {
   const resetGraphConfig = useStore((state) => state.resetGraphConfig);
   const addToast = useStore((state) => state.addToast);
   const categories = useStore((state) => state.dbState.categories);
+  const metricKeys = useStore((state) => state.metricKeys);
+  const activeMetricKey = useStore((state) => state.metricKey);
+  const categoryFilters = useStore((state) => state.categoryFilters);
 
   useEffect(() => {
     if (!open) return;
@@ -224,10 +277,74 @@ export function GraphSettingsModal() {
     update({ hiddenCategories: [...hidden] });
   };
 
+  const updateSeries = (id: string, patch: Partial<GraphSeries>) => {
+    update({
+      series: config.series.map((series) =>
+        series.id === id ? { ...series, ...patch } : series,
+      ),
+    });
+  };
+
+  const removeSeries = (id: string) => {
+    update({
+      series: config.series.filter((series) => series.id !== id),
+      bands: config.bands.filter(
+        (band) => band.lowerSeriesId !== id && band.upperSeriesId !== id,
+      ),
+    });
+  };
+
+  const addSeries = (mark: GraphSeriesMark) => {
+    const taken = new Set(config.series.map((series) => series.id));
+    const metric =
+      activeMetricKey !== 'count' && metricKeys.includes(activeMetricKey)
+        ? activeMetricKey
+        : (metricKeys[0] ?? 'count');
+    const metricLabel = metric === 'count' ? 'Antal' : metric;
+    const series: GraphSeries = {
+      id: uniqueSeriesId(taken),
+      label: mark === 'box' ? `${metricLabel} (box)` : metricLabel,
+      metric,
+      category: categoryFilters.length === 1 ? (categoryFilters[0] ?? null) : null,
+      aggregate: config.aggregate,
+      mark,
+    };
+    update({ series: [...config.series, series] });
+  };
+
+  const updateBand = (id: string, patch: Partial<GraphBand>) => {
+    update({
+      bands: config.bands.map((band) => (band.id === id ? { ...band, ...patch } : band)),
+    });
+  };
+
+  const addBand = () => {
+    const lower = config.series[0];
+    const upper = config.series[1];
+    if (!lower || !upper) return;
+    const taken = new Set(config.bands.map((band) => band.id));
+    const band: GraphBand = {
+      id: uniqueSeriesId(taken, 'band'),
+      lowerSeriesId: lower.id,
+      upperSeriesId: upper.id,
+      opacity: 0.18,
+    };
+    update({ bands: [...config.bands, band] });
+  };
+
+  const removeBand = (id: string) => {
+    update({ bands: config.bands.filter((band) => band.id !== id) });
+  };
+
   const hidden = new Set(config.hiddenCategories);
   const visibleCategoryCount = categories.filter(
     (category) => !hidden.has(category),
   ).length;
+
+  const metricOptions = [
+    { value: 'count', label: 'Antal händelser' },
+    ...metricKeys.map((key) => ({ value: key, label: key })),
+  ];
 
   return (
     <div
@@ -266,6 +383,351 @@ export function GraphSettingsModal() {
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           <div className="space-y-3">
+            <Section title="Egna dataserier">
+              <p className="text-[9px] leading-relaxed text-slate-500">
+                Varje serie läser sitt eget mätvärde (eller ett beräknat uttryck) och ritas som
+                linje, yta, punkter eller boxplot. Ett band fyller mellan två serier. Utan egna
+                serier ritas en serie per kategori för det aktiva mätvärdet.
+              </p>
+
+              {config.series.length === 0 && (
+                <p className="rounded-lg border border-dashed border-white/[0.08] px-2.5 py-2 text-[10px] text-slate-500">
+                  Inga egna serier än. Lägg till en serie för att t.ex. visa min- och maxtemperatur
+                  samtidigt.
+                </p>
+              )}
+
+              <div className="space-y-2">
+                {config.series.map((series, index) => {
+                  const label = seriesLabel(series);
+                  const color = colorForSeries(series, config.palette);
+                  const expressionMode = series.expression !== undefined;
+                  const seriesMetric = series.metric;
+                  const metricOptionsForSeries =
+                    seriesMetric !== undefined &&
+                    !metricOptions.some((option) => option.value === seriesMetric)
+                      ? [
+                          ...metricOptions,
+                          { value: seriesMetric, label: `${seriesMetric} (saknas)` },
+                        ]
+                      : metricOptions;
+                  const categoryOptions =
+                    series.category !== null && !categories.includes(series.category)
+                      ? [series.category, ...categories]
+                      : categories;
+                  return (
+                    <div
+                      key={series.id}
+                      className="space-y-2 rounded-lg border border-white/[0.07] bg-[#0b1424] p-2.5"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: color }}
+                        />
+                        <input
+                          type="text"
+                          aria-label={`Serienamn ${index + 1}`}
+                          value={series.label ?? ''}
+                          placeholder={label}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            updateSeries(series.id, {
+                              label: value.trim().length > 0 ? value : undefined,
+                            });
+                          }}
+                          className={`${inputClass} flex-1`}
+                        />
+                        <input
+                          type="color"
+                          aria-label={`Färg för ${label}`}
+                          value={color}
+                          onChange={(event) =>
+                            updateSeries(series.id, { color: event.target.value })
+                          }
+                          className="h-7 w-8 shrink-0 cursor-pointer rounded border border-white/[0.08] bg-transparent p-0.5"
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Ta bort serien ${label}`}
+                          onClick={() => removeSeries(series.id)}
+                          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-500 transition hover:bg-rose-400/10 hover:text-rose-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <label>
+                          <FieldLabel>Mätvärde</FieldLabel>
+                          <select
+                            aria-label={`Mätvärde för ${label}`}
+                            value={expressionMode ? '__expression' : (series.metric ?? 'count')}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              if (value === '__expression') {
+                                const metricLabel =
+                                  series.metric === 'count' ? 'Antal' : series.metric;
+                                updateSeries(series.id, {
+                                  metric: undefined,
+                                  expression: series.expression ?? '1',
+                                  label:
+                                    series.label === metricLabel ? undefined : series.label,
+                                });
+                              } else {
+                                updateSeries(series.id, {
+                                  metric: value,
+                                  expression: undefined,
+                                });
+                              }
+                            }}
+                            className={inputClass}
+                          >
+                            {metricOptionsForSeries.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                            <option value="__expression">Eget uttryck…</option>
+                          </select>
+                        </label>
+                        <label>
+                          <FieldLabel>Aggregering</FieldLabel>
+                          <select
+                            aria-label={`Aggregering för ${label}`}
+                            value={series.aggregate}
+                            disabled={series.mark === 'box'}
+                            title={
+                              series.mark === 'box'
+                                ? 'Boxplot använder alla händelser i perioden'
+                                : undefined
+                            }
+                            onChange={(event) =>
+                              updateSeries(series.id, {
+                                aggregate: event.target.value as PeriodAggregate,
+                              })
+                            }
+                            className={`${inputClass} disabled:opacity-40`}
+                          >
+                            {AGGREGATE_OPTIONS.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
+                      {expressionMode && (
+                        <label>
+                          <FieldLabel>Beräknat uttryck</FieldLabel>
+                          <ExpressionField
+                            ariaLabel={`Uttryck för ${label}`}
+                            value={series.expression ?? '1'}
+                            onCommit={(value) => {
+                              const expression = value.trim();
+                              updateSeries(
+                                series.id,
+                                expression.length > 0
+                                  ? { metric: undefined, expression }
+                                  : { expression: undefined, metric: 'count' },
+                              );
+                            }}
+                          />
+                          <p className="mt-1 text-[9px] leading-relaxed text-slate-500">
+                            Beräknas per händelse: tal, mätvärdesnycklar, + − * /, parenteser och
+                            abs/min/max/round/floor/ceil/sqrt.
+                          </p>
+                        </label>
+                      )}
+
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <label>
+                          <FieldLabel>Kategori</FieldLabel>
+                          <select
+                            aria-label={`Kategori för ${label}`}
+                            value={series.category ?? ''}
+                            onChange={(event) =>
+                              updateSeries(series.id, {
+                                category: event.target.value === '' ? null : event.target.value,
+                              })
+                            }
+                            className={inputClass}
+                          >
+                            <option value="">Alla kategorier</option>
+                            {categoryOptions.map((category) => (
+                              <option key={category} value={category}>
+                                {category}
+                                {!categories.includes(category) ? ' (saknas)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          <FieldLabel>Marktyp</FieldLabel>
+                          <select
+                            aria-label={`Marktyp för ${label}`}
+                            value={series.mark}
+                            onChange={(event) =>
+                              updateSeries(series.id, {
+                                mark: event.target.value as GraphSeriesMark,
+                              })
+                            }
+                            className={inputClass}
+                          >
+                            {MARK_OPTIONS.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {config.bands.length > 0 && (
+                <div className="space-y-2">
+                  {config.bands.map((band) => {
+                    const lower = config.series.find(
+                      (series) => series.id === band.lowerSeriesId,
+                    );
+                    const upper = config.series.find(
+                      (series) => series.id === band.upperSeriesId,
+                    );
+                    if (!lower || !upper) return null;
+                    const color = band.color ?? colorForSeries(lower, config.palette);
+                    return (
+                      <div
+                        key={band.id}
+                        className="space-y-1.5 rounded-lg border border-cyan-400/15 bg-cyan-400/[0.03] p-2.5"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                            style={{ backgroundColor: color }}
+                          />
+                          <span className="flex-1 text-[10px] font-medium text-cyan-100/80">
+                            Band
+                          </span>
+                          <input
+                            type="color"
+                            aria-label="Bandfärg"
+                            value={color}
+                            onChange={(event) =>
+                              updateBand(band.id, { color: event.target.value })
+                            }
+                            className="h-7 w-8 shrink-0 cursor-pointer rounded border border-white/[0.08] bg-transparent p-0.5"
+                          />
+                          <button
+                            type="button"
+                            aria-label="Ta bort bandet"
+                            onClick={() => removeBand(band.id)}
+                            className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-500 transition hover:bg-rose-400/10 hover:text-rose-300"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <div className="grid items-end gap-1.5 sm:grid-cols-[1fr_auto_1fr]">
+                          <label>
+                            <FieldLabel>Undre serie</FieldLabel>
+                            <select
+                              aria-label="Bandets undre serie"
+                              value={band.lowerSeriesId}
+                              onChange={(event) =>
+                                updateBand(band.id, { lowerSeriesId: event.target.value })
+                              }
+                              className={inputClass}
+                            >
+                              {config.series
+                                .filter((series) => series.id !== band.upperSeriesId)
+                                .map((series) => (
+                                  <option key={series.id} value={series.id}>
+                                    {seriesLabel(series)}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                          <span className="pb-2 text-[11px] text-slate-500">–</span>
+                          <label>
+                            <FieldLabel>Övre serie</FieldLabel>
+                            <select
+                              aria-label="Bandets övre serie"
+                              value={band.upperSeriesId}
+                              onChange={(event) =>
+                                updateBand(band.id, { upperSeriesId: event.target.value })
+                              }
+                              className={inputClass}
+                            >
+                              {config.series
+                                .filter((series) => series.id !== band.lowerSeriesId)
+                                .map((series) => (
+                                  <option key={series.id} value={series.id}>
+                                    {seriesLabel(series)}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                        </div>
+                        <label className="flex items-center gap-2 text-[10px] text-slate-400">
+                          Opacitet
+                          <input
+                            type="range"
+                            min={0.05}
+                            max={0.6}
+                            step={0.01}
+                            value={band.opacity}
+                            aria-label="Bandets opacitet"
+                            onChange={(event) =>
+                              updateBand(band.id, { opacity: Number(event.target.value) })
+                            }
+                            className="w-24 accent-cyan-400"
+                          />
+                          <span className="tabular-nums text-slate-500">
+                            {Math.round(band.opacity * 100)} %
+                          </span>
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => addSeries('line')}
+                  disabled={config.series.length >= 24}
+                  className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/20 bg-cyan-400/[0.06] px-2 py-1 text-[10px] font-medium text-cyan-100 transition hover:bg-cyan-400/15 disabled:opacity-40"
+                >
+                  <Plus className="h-3 w-3" /> Serie
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addSeries('box')}
+                  disabled={config.series.length >= 24}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.02] px-2 py-1 text-[10px] font-medium text-slate-300 transition hover:bg-white/[0.06] disabled:opacity-40"
+                >
+                  <Plus className="h-3 w-3" /> Boxplot
+                </button>
+                <button
+                  type="button"
+                  onClick={addBand}
+                  disabled={config.series.length < 2 || config.bands.length >= 16}
+                  title={
+                    config.series.length < 2
+                      ? 'Lägg till minst två serier först'
+                      : 'Fyll mellan två serier'
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.02] px-2 py-1 text-[10px] font-medium text-slate-300 transition hover:bg-white/[0.06] disabled:opacity-40"
+                >
+                  <Plus className="h-3 w-3" /> Band
+                </button>
+              </div>
+            </Section>
+
             <Section title="Aggregering & ordning">
               <div className="grid gap-2 sm:grid-cols-2">
                 <SelectRow<PeriodAggregate>
@@ -282,15 +744,19 @@ export function GraphSettingsModal() {
                 />
               </div>
               <p className="text-[9px] leading-relaxed text-slate-500">
-                Aggregeringen gäller alla kategorier och styr både grafen och händelsestaplarnas
-                höjd. Antal räknar händelser i perioden.
+                Aggregeringen används för händelsestaplarna och för kategoriserierna när inga egna
+                serier är valda. Antal räknar händelser i perioden.
               </p>
             </Section>
 
             <Section title="Serier">
+              <p className="text-[9px] leading-relaxed text-slate-500">
+                Linjer och fyllning gäller kategoriserierna när inga egna serier är valda.
+                Bredd, brytning, punktradie och palett används som standard för egna serier.
+              </p>
               <ToggleRow
                 label="Linjer"
-                hint="Rita en linje per kategori."
+                hint="Rita en linje per kategori (klassiskt läge)."
                 checked={config.showSeriesLine}
                 onChange={(value) => update({ showSeriesLine: value })}
               />
