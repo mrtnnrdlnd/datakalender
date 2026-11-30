@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { pickPath, summarizePayload } from '../externalData';
+import {
+  describeFetchFailure,
+  pickPath,
+  readableBody,
+  summarizePayload,
+} from '../externalData';
 
 describe('pickPath', () => {
   it('går genom objekt och arrayindex i punktnotation', () => {
@@ -46,5 +51,48 @@ describe('summarizePayload', () => {
     expect(summary.format).toBe('text');
     expect(summary.text).toBe('hej');
     expect(summary.truncated).toBe(false);
+  });
+});
+
+describe('readableBody', () => {
+  it('gör HTML-felsidor läsbara', () => {
+    const body =
+      '<!doctype html><html><head><style>body{}</style></head><body><h1>Oops.. Request timeout</h1></body></html>';
+
+    expect(readableBody(body)).toBe('Oops.. Request timeout');
+  });
+
+  it('lämnar vanlig text i fred', () => {
+    expect(readableBody('Bad Gateway')).toBe('Bad Gateway');
+    expect(readableBody('   ')).toBe('');
+  });
+});
+
+describe('describeFetchFailure', () => {
+  it('förklarar en gateway-timeout med värd, status och serverns text', () => {
+    const message = describeFetchFailure(
+      504,
+      '<html><body>Oops.. Request timeout</body></html>',
+      'https://calendar.example.com/feed.ics'
+    );
+
+    expect(message).toContain('calendar.example.com');
+    expect(message).toContain('504');
+    expect(message).toContain('timeout');
+    expect(message).toContain('HTML-sida');
+    expect(message).toContain('Oops.. Request timeout');
+  });
+
+  it('förklarar 401 för en privat kalender', () => {
+    const message = describeFetchFailure(401, '', 'https://example.com/x.ics');
+
+    expect(message).toContain('401');
+    expect(message).toContain('inloggning');
+  });
+
+  it('kortar av långa svar', () => {
+    const message = describeFetchFailure(500, 'x'.repeat(1000), 'https://example.com');
+
+    expect(message.length).toBeLessThan(400);
   });
 });

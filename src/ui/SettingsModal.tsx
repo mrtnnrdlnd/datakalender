@@ -102,6 +102,14 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
 
   const reloadConnections = async () => setConnections(await getConnections());
 
+  const connectionHost = (url: string): string => {
+    try {
+      return new URL(url.trim().replace(/^webcals?:\/\//i, 'https://')).host;
+    } catch {
+      return url;
+    }
+  };
+
   const handleRunConnection = async (connection: DataConnection) => {
     setBusyConnectionId(connection.id);
     try {
@@ -317,20 +325,32 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-medium text-zinc-100">
+                        <p
+                          className="truncate text-xs font-medium text-zinc-100"
+                          title={connection.url}
+                        >
                           {connection.name}
                         </p>
                         <p className="truncate text-[11px] text-zinc-500">
-                          {connection.kind === 'ics' ? 'kalender' : 'API'} · {connection.stream} ·{' '}
-                          {connection.intervalMinutes > 0
-                            ? `var ${connection.intervalMinutes} min`
-                            : 'manuell'}
-                          {connection.lastRunAt
-                            ? ` · senast ${new Date(connection.lastRunAt).toLocaleString('sv-SE', {
-                                dateStyle: 'short',
-                                timeStyle: 'short',
-                              })}`
-                            : ''}
+                          {busyConnectionId === connection.id ? (
+                            <span className="text-sky-300">
+                              Hämtar från {connectionHost(connection.url)}…
+                            </span>
+                          ) : (
+                            <>
+                              {connection.kind === 'ics' ? 'kalender' : 'API'} ·{' '}
+                              {connection.stream} · {connectionHost(connection.url)} ·{' '}
+                              {connection.intervalMinutes > 0
+                                ? `var ${connection.intervalMinutes} min`
+                                : 'manuell'}
+                              {connection.lastRunAt
+                                ? ` · senast ${new Date(connection.lastRunAt).toLocaleString(
+                                    'sv-SE',
+                                    { dateStyle: 'short', timeStyle: 'short' }
+                                  )}`
+                                : ''}
+                            </>
+                          )}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
@@ -370,7 +390,9 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
                       </div>
                     </div>
                     {connection.lastError && (
-                      <p className="mt-1 text-[11px] text-red-400">{connection.lastError}</p>
+                      <p className="mt-1 whitespace-pre-line rounded-lg bg-red-500/10 px-2 py-1 text-[11px] text-red-300">
+                        {connection.lastError}
+                      </p>
                     )}
                   </li>
                 ))}
@@ -379,7 +401,11 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
           </div>
 
           {feedback && (
-            <p className={`text-xs ${feedback.ok ? 'text-emerald-400' : 'text-red-400'}`}>
+            <p
+              className={`whitespace-pre-line text-xs ${
+                feedback.ok ? 'text-emerald-400' : 'text-red-400'
+              }`}
+            >
               {feedback.text}
             </p>
           )}

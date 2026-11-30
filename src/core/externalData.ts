@@ -1,9 +1,75 @@
 import { FetchUrlInput } from './schema';
 
-const TIMEOUT_MS = 15_000;
+const TIMEOUT_MS = 20_000;
 const TEXT_PREVIEW_CHARS = 2_000;
 // Skydd mot att en enda förfrågan drar in ett orimligt stort svar i webbläsaren.
 const MAX_BODY_CHARS = 2_000_000;
+
+const HTTP_REASONS: Record<number, string> = {
+  400: 'Servern avvisade begäran.',
+  401: 'Servern kräver inloggning — API:et eller kalendern är inte publik.',
+  403: 'Åtkomst nekad — kontrollera nyckel eller behörighet.',
+  404: 'Adressen finns inte — kontrollera URL:en.',
+  408: 'Servern hann inte svara (timeout).',
+  410: 'Resursen är borttagen.',
+  429: 'För många anrop — vänta en stund och försök igen.',
+  500: 'Servern hade ett internt fel.',
+  502: 'En gateway eller proxy fick inget svar från servern.',
+  503: 'Tjänsten är tillfälligt otillgänglig.',
+  504: 'En gateway eller proxy fick timeout från servern.',
+};
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url.trim().replace(/^webcals?:\/\//i, 'https://')).host;
+  } catch {
+    return url;
+  }
+}
+
+function looksLikeHtml(body: string): boolean {
+  return /^\s*<!doctype html|^\s*<html[\s>]/i.test(body);
+}
+
+/** Gör en HTML-felsida läsbar i stället för att visa rå markup. */
+export function readableBody(body: string): string {
+  const trimmed = body.trim();
+  if (!trimmed) return '';
+
+  if (looksLikeHtml(trimmed)) {
+    const text = trimmed
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return text.slice(0, 200);
+  }
+
+  return trimmed.slice(0, 200);
+}
+
+/**
+ * Förklarar ett HTTP-fel från en extern källa: status, vad den brukar betyda
+ * och serverns egen text (HTML avkodas till läsbar text).
+ */
+export function describeFetchFailure(status: number, body: string, url: string): string {
+  const host = hostOf(url);
+  const reason =
+    HTTP_REASONS[status] ??
+    (status >= 500 ? 'Servern svarade med ett fel.' : 'Servern avvisade begäran.');
+  const readable = readableBody(body);
+
+  return [
+    `${host} svarade ${status}: ${reason}`,
+    looksLikeHtml(body)
+      ? 'Svaret var en HTML-sida, inte data — ofta en proxy-, gateway- eller inloggningssida.'
+      : null,
+    readable ? `Serverns text: "${readable}"` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 
 /** Sammanfattning av ett API-svar, nedkortad så att den ryms i en LLM-kontext. */
 export interface PayloadSummary {
@@ -150,7 +216,7 @@ async function requestText(
         ok: false,
         status: response.status,
         url: response.url,
-        error: text.slice(0, 300) || `HTTP ${response.status}`,
+        error: describeFetchFailure(response.status, text, response.url || target.toString()),
       };
     }
     if (text.length > MAX_BODY_CHARS) {
@@ -170,16 +236,17 @@ async function requestText(
       text,
     };
   } catch (err) {
+    const host = hostOf(url);
     const aborted = err instanceof DOMException && err.name === 'AbortError';
     return {
       ok: false,
       url,
       error: aborted
-        ? `API:et svarade inte inom ${TIMEOUT_MS / 1000} sekunder.`
-        : err instanceof Error
-          ? err.message
-          : String(err),
-      hint: 'Anropet går direkt från webbläsaren: kontrollera URL:en och att API:et tillåter CORS (Access-Control-Allow-Origin).',
+        ? `Anropet till ${host} tog mer än ${TIMEOUT_MS / 1000} sekunder och avbröts. Servern kan vara långsam — försök igen om en stund.`
+        : `Kunde inte nå ${host}: ${err instanceof Error ? err.message : String(err)}`,
+      hint: aborted
+        ? undefined
+        : 'Kontrollera URL:en, att du är online och att servern tillåter CORS (Access-Control-Allow-Origin).',
     };
   } finally {
     clearTimeout(timer);

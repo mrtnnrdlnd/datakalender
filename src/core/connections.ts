@@ -265,7 +265,7 @@ async function loadCalendarAtoms(
 }
 
 function withHint(error: string, hint?: string): string {
-  return hint ? `${error} (${hint})` : error;
+  return hint ? `${error}\n${hint}` : error;
 }
 
 /**

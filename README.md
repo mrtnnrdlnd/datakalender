@@ -99,4 +99,5 @@ Engångshämtningar går fortfarande bra: be agenten använda `fetch_url`.
 Två saker att känna till:
 
 - Anropet sker direkt från webbläsaren, så API:et måste tillåta CORS (`Access-Control-Allow-Origin`). Nekas anropet av webbläsaren får du en förklaring i chatten och i kopplingslistan.
+- Fel i kopplingslistan visas med värd, HTTP-status och vad statusen brukar betyda, plus serverns egen text — HTML-felsidor avkodas till läsbar text. Medan en hämtning pågår står det `Hämtar från <värd>…` i listan.
 - API:er som kräver nyckel kan få den som `headers` i kopplingen. Nyckeln sparas då lokalt, men skickas också till LLM-leverantören när agenten skapar kopplingen — använd helst nyckelfria API:er.
