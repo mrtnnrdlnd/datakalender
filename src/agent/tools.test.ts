@@ -221,6 +221,18 @@ describe('agent tools', () => {
     });
   });
 
+  it('selects multiple categories through focus_view', async () => {
+    const { tools, focusView } = createTools();
+    const result = await tools.focus_view.execute(
+      { categories: ['Fokus', 'Möte'] },
+      OPTIONS,
+    );
+    if ('error' in result) throw new Error(result.error);
+    expect(focusView).toHaveBeenCalledWith(
+      expect.objectContaining({ categories: ['Fokus', 'Möte'] }),
+    );
+  });
+
   it('configures the graph and reports the effective config', async () => {
     const { tools, configureGraph } = createTools();
     const result = await tools.configure_graph.execute(

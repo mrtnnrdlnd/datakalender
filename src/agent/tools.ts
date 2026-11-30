@@ -53,6 +53,7 @@ export interface AgentToolDeps {
     from?: string;
     to?: string;
     category?: string;
+    categories?: string[];
     metric?: string;
     zoom?: 'year' | 'quarter' | 'month' | 'week';
   }) => { ok: true; message: string } | { error: string };
@@ -327,7 +328,7 @@ export function createAgentTools(deps: AgentToolDeps) {
 
   const focusViewTool = tool({
     description:
-      'Flytta tidsfönstret och zooma tidslinjen eller det böjda årshjulet, samt byt kategori eller mätvärde. Ändrar ingen data.',
+      'Flytta tidsfönstret och zooma tidslinjen eller det böjda årshjulet, samt byt kategori(er) eller mätvärde. Använd categories för flerval; en tom lista visar alla kategorier. Ändrar ingen data.',
     parameters: FocusViewInputSchema,
     execute: async (input) =>
       runSafely(async () => {
@@ -335,6 +336,7 @@ export function createAgentTools(deps: AgentToolDeps) {
           from: input.from ? toIso(input.from) : undefined,
           to: input.to ? toIso(input.to) : undefined,
           category: input.category,
+          categories: input.categories,
           metric: input.metric,
           zoom: input.zoom,
         });

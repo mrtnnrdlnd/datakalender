@@ -53,7 +53,7 @@ export function EventFormModal() {
   );
   const categories = useStore((state) => state.dbState.categories);
   const metricKeys = useStore((state) => state.dbState.metricKeys);
-  const categoryFilter = useStore((state) => state.categoryFilter);
+  const categoryFilters = useStore((state) => state.categoryFilters);
   const saving = useStore((state) => state.eventSaving);
   const closeEventForm = useStore((state) => state.closeEventForm);
   const saveEvent = useStore((state) => state.saveEvent);
@@ -91,11 +91,11 @@ export function EventFormModal() {
       setDate(dateInputValue(new Date().toISOString()));
       setStartTime('09:00');
       setEndTime('10:00');
-      setCategory(categoryFilter ?? 'Allmänt');
+      setCategory(categoryFilters.length === 1 ? (categoryFilters[0] ?? 'Allmänt') : 'Allmänt');
       setTags('');
       setMetrics([]);
     }
-  }, [open, event, categoryFilter]);
+  }, [open, event, categoryFilters]);
 
   useEffect(() => {
     if (!open) return;

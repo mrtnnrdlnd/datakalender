@@ -168,6 +168,11 @@ export const FocusViewInputSchema = z.object({
   from: OptionalInstantSchema.describe('Valfri ny start för tidsfönstret.'),
   to: OptionalInstantSchema.describe('Valfritt nytt slut (exklusivt) för tidsfönstret.'),
   category: z.string().min(1).max(60).optional().describe('Filtrera på en kategori.'),
+  categories: z
+    .array(z.string().min(1).max(60))
+    .max(30)
+    .optional()
+    .describe('Filtrera på flera kategorier. Tom lista visar alla kategorier.'),
   metric: z.string().min(1).max(40).optional().describe('Byt aktivt mätvärde.'),
   zoom: z
     .enum(['year', 'quarter', 'month', 'week'])

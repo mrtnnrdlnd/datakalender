@@ -97,6 +97,8 @@ export const CalendarDayMarkSchema = z.object({
   selected: z.boolean().default(false),
   isSunday: z.boolean().default(false),
   firstEventId: z.string().min(1).optional(),
+  /** Every event on the day, in start order, used by additive day selection. */
+  eventIds: z.array(z.string().min(1)).default([]),
 });
 export type CalendarDayMark = z.infer<typeof CalendarDayMarkSchema>;
 

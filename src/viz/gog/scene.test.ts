@@ -520,4 +520,25 @@ describe('wheel scene builder', () => {
     expect(scene.valueMin).toBe(-5);
     expect(scene.valueMax).toBe(10);
   });
+
+  it('highlights every selected event and its calendar day', () => {
+    const { frame, window } = flatFrame();
+    const scene = buildWheelScene({
+      frame,
+      events: EVENTS,
+      window,
+      maxMetricValue: 8,
+      selectedEventIds: ['event-1', 'event-2'],
+      config: { ...DEFAULT_GRAPH_CONFIG, pointMode: 'all' },
+      nowMs: CENTER,
+    });
+    expect(scene.intervals.filter((mark) => mark.selected)).toHaveLength(2);
+    expect(
+      scene.marks.filter((mark) => mark.kind === 'point' && mark.selected),
+    ).toHaveLength(2);
+    expect(scene.days.filter((day) => day.selected)).toHaveLength(2);
+    const eventDay = scene.days.find((day) => day.eventIds.includes('event-1'));
+    expect(eventDay?.eventIds).toContain('event-1');
+    expect(eventDay?.selected).toBe(true);
+  });
 });

@@ -273,6 +273,77 @@ try {
     });
   }
 
+  // --- Category multi-select and multi-event selection -------------------
+  const canvas = page.locator('canvas');
+  await page.getByRole('button', { name: /^Kategorifilter:/ }).click();
+  await page.getByRole('button', { name: 'Test', exact: true }).click();
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const categoryFilterCount = Number(
+    (await canvas.getAttribute('data-category-filter-count')) ?? 0,
+  );
+  if (categoryFilterCount !== 2) {
+    issues.push({
+      kind: 'assertion',
+      text: `Flerval av kategorier fungerade inte: ${categoryFilterCount} filter, förväntade 2.`,
+    });
+  }
+
+  await page.getByRole('button', { name: 'Flerval av händelser' }).click();
+  const canvasBox = await canvas.boundingBox();
+  if (canvasBox) {
+    const baseline = Number(await canvas.getAttribute('data-baseline'));
+    const cell = Number(await canvas.getAttribute('data-cell'));
+    const columnX = canvasBox.x + canvasBox.width / 2 + 20;
+    const rowY = (row) => canvasBox.y + baseline + 18 + (row + 0.5) * cell;
+    // The custom events are Wednesday 2 Dec and Thursday 3 Dec in the period
+    // column that starts on Monday 30 Nov.
+    await page.mouse.click(columnX, rowY(2));
+    await page.mouse.click(columnX, rowY(3));
+    await page.waitForTimeout(400);
+    const selectedCount = Number(
+      (await canvas.getAttribute('data-selected-count')) ?? 0,
+    );
+    if (selectedCount !== 2) {
+      issues.push({
+        kind: 'assertion',
+        text: `Flerval av händelser fungerade inte: ${selectedCount} valda, förväntade 2.`,
+      });
+    }
+    await page.getByRole('heading', { name: '2 händelser valda' }).waitFor({ timeout: 10_000 });
+
+    // Removing the Import category must prune the selected Import event, and
+    // the now-filtered day must not be selectable.
+    await page.getByRole('button', { name: /^Kategorifilter:/ }).click();
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+    const prunedCount = Number((await canvas.getAttribute('data-selected-count')) ?? 0);
+    if (prunedCount !== 1) {
+      issues.push({
+        kind: 'assertion',
+        text: `Kategorifiltret rensade inte urvalet: ${prunedCount} valda, förväntade 1.`,
+      });
+    }
+    await page.mouse.click(columnX, rowY(3));
+    await page.waitForTimeout(300);
+    const blockedCount = Number((await canvas.getAttribute('data-selected-count')) ?? 0);
+    if (blockedCount !== 1) {
+      issues.push({
+        kind: 'assertion',
+        text: `En händelse utanför kategorifiltret kunde väljas: ${blockedCount} valda.`,
+      });
+    }
+
+    await page.getByRole('button', { name: /^Kategorifilter:/ }).click();
+    await page.getByRole('button', { name: 'Alla kategorier', exact: true }).click();
+    await page.keyboard.press('Escape');
+  }
+  await page.getByRole('button', { name: 'Flerval av händelser' }).click();
+  const closeSelection = page.getByRole('button', { name: 'Stäng detaljvyn' });
+  if (await closeSelection.isVisible().catch(() => false)) await closeSelection.click();
+  await page.waitForTimeout(300);
+
   // --- Clear everything ---------------------------------------------------
   await page.locator('button[title="Inställningar"]').click();
   await settingsDialog.getByRole('button', { name: 'Data', exact: true }).click();

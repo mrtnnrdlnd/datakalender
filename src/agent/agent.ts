@@ -22,6 +22,8 @@ export interface AgentContext {
   partitionCount: number;
   window: { from: string; to: string };
   graphConfig: GraphConfig;
+  categoryFilters?: string[];
+  selectedEventIds?: string[];
   zoom?: AgentZoomContext;
 }
 
@@ -73,6 +75,17 @@ export function buildSystemPrompt(context: AgentContext): string {
       )} % (${context.zoom.bend > 0.98 ? 'slutet årshjul' : 'tidslinje'})`
     : 'okänd';
   const graphConfig = JSON.stringify(context.graphConfig);
+  const activeCategories =
+    context.categoryFilters && context.categoryFilters.length > 0
+      ? context.categoryFilters.join(', ')
+      : '(alla)';
+  const selectedList = context.selectedEventIds ?? [];
+  const selectedEvents =
+    selectedList.length > 20
+      ? `${selectedList.slice(0, 20).join(', ')} … (${selectedList.length} totalt)`
+      : selectedList.length > 0
+        ? selectedList.join(', ')
+        : '(inga)';
 
   return `Du är Kalenderagenten, en noggrann assistent inbyggd i en lokal-först datakalender med en veckokalender och ett böjbart årshjul i samma grafyta.
 
@@ -85,6 +98,8 @@ export function buildSystemPrompt(context: AgentContext): string {
 - Händelser i databasen: ${context.eventCount} (${context.partitionCount} partitioner)
 - Tillgängliga mätvärden: ${metrics}
 - Kategorier: ${categories}
+- Aktiva kategorifilter: ${activeCategories}
+- Valda händelser (id): ${selectedEvents}
 - Aktiv grafkonfiguration (JSON): ${graphConfig}
 
 ## Verktyg

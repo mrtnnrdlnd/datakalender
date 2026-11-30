@@ -1,13 +1,16 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CalendarDays,
+  Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleDot,
   CloudUpload,
   Info,
+  ListChecks,
   Loader2,
   MessageSquare,
   Minus,
@@ -26,6 +29,7 @@ import { EventFormModal } from './ui/EventFormModal';
 import { GraphSettingsModal } from './ui/GraphSettingsModal';
 import { SettingsModal } from './ui/SettingsModal';
 import { EVENT_CACHE_LIMIT, useStore } from './state/store';
+import { colorForCategory } from './core/palette';
 import { dateInputValue, formatRangeLabel } from './core/time';
 import { MAX_PIXELS_PER_DAY, maxFlatPixelsPerDay, wheelGeometry } from './viz/gog/projection';
 
@@ -122,7 +126,8 @@ function TimeControls() {
       </div>
 
       <MetricSelect />
-      <CategorySelect />
+      <CategoryMultiSelect />
+      <MultiSelectToggle />
       <WheelZoomControl />
     </div>
   );
@@ -229,32 +234,135 @@ function MetricSelect() {
   );
 }
 
-function CategorySelect() {
+function CategoryMultiSelect() {
   const categories = useStore((state) => state.dbState.categories);
-  const categoryFilter = useStore((state) => state.categoryFilter);
-  const setCategoryFilter = useStore((state) => state.setCategoryFilter);
-  const options = categoryFilter && !categories.includes(categoryFilter)
-    ? [...categories, categoryFilter]
-    : categories;
+  const categoryFilters = useStore((state) => state.categoryFilters);
+  const setCategoryFilters = useStore((state) => state.setCategoryFilters);
+  const toggleCategoryFilter = useStore((state) => state.toggleCategoryFilter);
+  const palette = useStore((state) => state.graphConfig.palette);
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const label =
+    categoryFilters.length === 0
+      ? 'Alla kategorier'
+      : categoryFilters.length === 1
+        ? (categoryFilters[0] ?? '1 kategori')
+        : `${categoryFilters.length} kategorier`;
 
   return (
-    <label className="relative">
-      <span className="sr-only">Kategorifilter</span>
-      <select
-        value={categoryFilter ?? ''}
-        onChange={(event) => setCategoryFilter(event.target.value || null)}
-        className="h-8 max-w-[11rem] appearance-none rounded-xl border border-white/[0.07] bg-white/[0.03] pl-2.5 pr-7 text-[11px] font-medium text-slate-300 outline-none transition hover:bg-white/[0.05] focus:border-cyan-400/40"
-        title="Filtrera på kategori"
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((current) => !current)}
+        aria-haspopup="true"
+        aria-expanded={open}
+        className={`inline-flex h-8 max-w-[11rem] items-center gap-1 rounded-xl border px-2.5 text-[11px] font-medium transition ${
+          categoryFilters.length > 0
+            ? 'border-cyan-400/30 bg-cyan-400/10 text-cyan-100'
+            : 'border-white/[0.07] bg-white/[0.03] text-slate-300 hover:bg-white/[0.05]'
+        }`}
+        title="Filtrera på en eller flera kategorier"
+        aria-label={`Kategorifilter: ${label}`}
       >
-        <option value="">Alla kategorier</option>
-        {options.map((category) => (
-          <option key={category} value={category}>
-            {category}
-          </option>
-        ))}
-      </select>
-      <ChevronRight className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 rotate-90 text-slate-500" />
-    </label>
+        <span className="truncate">{label}</span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 top-full z-50 mt-1 w-64 overflow-hidden rounded-xl border border-white/[0.09] bg-[#0b1424]/98 shadow-2xl shadow-black/50 backdrop-blur-xl animate-fade-up">
+          <button
+            type="button"
+            onClick={() => setCategoryFilters([])}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-[11px] text-slate-200 transition hover:bg-white/[0.05]"
+          >
+            <span className="flex-1">Alla kategorier</span>
+            {categoryFilters.length === 0 && <Check className="h-3.5 w-3.5 text-cyan-300" />}
+          </button>
+          <div className="max-h-64 overflow-y-auto border-t border-white/[0.05] p-1">
+            {categories.length === 0 ? (
+              <p className="px-2 py-2 text-[10px] text-slate-500">Inga kategorier i databasen.</p>
+            ) : (
+              categories.map((category) => {
+                const active = categoryFilters.includes(category);
+                return (
+                  <button
+                    key={category}
+                    type="button"
+                    onClick={() => toggleCategoryFilter(category)}
+                    aria-pressed={active}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] transition ${
+                      active
+                        ? 'bg-cyan-400/10 text-cyan-100'
+                        : 'text-slate-300 hover:bg-white/[0.04] hover:text-slate-100'
+                    }`}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: colorForCategory(category, palette) }}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{category}</span>
+                    {active && <Check className="h-3.5 w-3.5 shrink-0 text-cyan-300" />}
+                  </button>
+                );
+              })
+            )}
+          </div>
+          {categoryFilters.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setCategoryFilters([])}
+              className="w-full border-t border-white/[0.06] px-3 py-2 text-left text-[10px] font-medium text-cyan-300 transition hover:bg-cyan-400/10"
+            >
+              Rensa kategorifilter
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MultiSelectToggle() {
+  const multiSelect = useStore((state) => state.multiSelect);
+  const setMultiSelect = useStore((state) => state.setMultiSelect);
+
+  return (
+    <button
+      type="button"
+      onClick={() => setMultiSelect(!multiSelect)}
+      aria-pressed={multiSelect}
+      aria-label="Flerval av händelser"
+      title="Flerval: klicka på flera händelser i grafen eller kalendern"
+      className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2 text-[10px] font-medium transition ${
+        multiSelect
+          ? 'border-cyan-400/30 bg-cyan-400/15 text-cyan-100'
+          : 'border-white/[0.07] bg-white/[0.03] text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
+      }`}
+    >
+      <ListChecks className="h-3.5 w-3.5" />
+      <span className="hidden lg:inline">Multi</span>
+    </button>
   );
 }
 
@@ -387,7 +495,9 @@ function TopBar() {
 function WheelStats() {
   const rangeLabel = useStore((state) => formatRangeLabel(state.window.from, state.window.to));
   const windowEventCount = useStore((state) => state.windowEvents.length);
-  const categoryCount = useStore((state) => state.categories.length);
+  const categoryCount = useStore(
+    (state) => state.categories.filter((category) => category.count > 0).length,
+  );
   const windowMetricTotal = useStore((state) => state.windowMetricTotal);
   const visibleDays = useStore((state) => state.visibleDays);
   const truncated = useStore((state) => state.calendarTruncated);
@@ -420,8 +530,8 @@ function EmptyState() {
   const refreshing = useStore((state) => state.refreshing);
   const windowEventCount = useStore((state) => state.windowEvents.length);
   const dbEventCount = useStore((state) => state.dbState.eventCount);
-  const categoryFilter = useStore((state) => state.categoryFilter);
-  const setCategoryFilter = useStore((state) => state.setCategoryFilter);
+  const categoryFilters = useStore((state) => state.categoryFilters);
+  const setCategoryFilters = useStore((state) => state.setCategoryFilters);
   const goToToday = useStore((state) => state.goToToday);
   const loadDemoData = useStore((state) => state.loadDemoData);
   const demoLoading = useStore((state) => state.demoLoading);
@@ -445,15 +555,15 @@ function EmptyState() {
         <p className="mt-2 text-sm leading-relaxed text-slate-400">
           {emptyDatabase
             ? 'Skapa din första händelse, ladda exempeldata för att se tidslinjen och det böjbara årshjulet, eller importera väder under Inställningar → API-data.'
-            : categoryFilter
-              ? `Inga händelser i kategorin "${categoryFilter}" i det här tidsfönstret.`
+            : categoryFilters.length > 0
+              ? `Inga händelser i de valda kategorierna (${categoryFilters.join(', ')}) i det här tidsfönstret.`
               : 'Dra i tidslinjen, klicka på en dag i veckokalendern eller zooma ut mot årshjulet.'}
         </p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-          {categoryFilter && (
+          {categoryFilters.length > 0 && (
             <button
               type="button"
-              onClick={() => setCategoryFilter(null)}
+              onClick={() => setCategoryFilters([])}
               className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/[0.08]"
             >
               Rensa filter

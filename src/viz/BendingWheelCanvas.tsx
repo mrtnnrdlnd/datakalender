@@ -636,7 +636,8 @@ export function BendingWheelCanvas() {
   const maxMetricValue = useStore((state) => state.maxMetricValue);
   const minMetricValue = useStore((state) => state.minMetricValue);
   const graphConfig = useStore((state) => state.graphConfig);
-  const selectedEventId = useStore((state) => state.selectedEventId);
+  const selectedEventIds = useStore((state) => state.selectedEventIds);
+  const categoryFilters = useStore((state) => state.categoryFilters);
   const centerMs = useStore((state) => state.centerMs);
   const pixelsPerDay = useStore((state) => state.pixelsPerDay);
   const periodDays = useStore((state) => state.periodDays);
@@ -646,6 +647,7 @@ export function BendingWheelCanvas() {
   const setView = useStore((state) => state.setView);
   const setPeriodDays = useStore((state) => state.setPeriodDays);
   const selectEvent = useStore((state) => state.selectEvent);
+  const toggleEvents = useStore((state) => state.toggleEvents);
 
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -696,7 +698,7 @@ export function BendingWheelCanvas() {
         maxMetricValue,
         minMetricValue,
         config: graphConfig,
-        selectedEventId,
+        selectedEventIds,
         nowMs,
       }),
     [
@@ -706,7 +708,7 @@ export function BendingWheelCanvas() {
       maxMetricValue,
       minMetricValue,
       graphConfig,
-      selectedEventId,
+      selectedEventIds,
       nowMs,
     ],
   );
@@ -737,22 +739,30 @@ export function BendingWheelCanvas() {
   }, []);
 
   const selectAt = useCallback(
-    (point: Coordinate) => {
+    (point: Coordinate, additive: boolean) => {
       const data = invertPoint(frame, point.x, point.y);
       if (data.y < 0) {
         const day = hitTestDays(scene.days, data.x, data.y);
-        selectEvent(day?.firstEventId ?? null);
+        if (!day) {
+          selectEvent(null, additive);
+          return;
+        }
+        if (additive && day.eventIds.length > 0) {
+          toggleEvents(day.eventIds);
+          return;
+        }
+        selectEvent(day.firstEventId ?? null, additive);
         return;
       }
       const eventPoint = hitTestPoints(scene.marks, data.x, data.y);
       if (eventPoint?.id) {
-        selectEvent(eventPoint.id);
+        selectEvent(eventPoint.id, additive);
         return;
       }
       const hit = hitTestIntervals(scene.intervals, data.x, data.y);
-      selectEvent(hit?.id ?? null);
+      selectEvent(hit?.id ?? null, additive);
     },
-    [frame, scene.days, scene.intervals, scene.marks, selectEvent],
+    [frame, scene.days, scene.intervals, scene.marks, selectEvent, toggleEvents],
   );
 
   const zoomAbout = useCallback(
@@ -860,7 +870,12 @@ export function BendingWheelCanvas() {
       const data = invertPoint(frame, point.x, point.y);
       const strip = Math.max(frame.calendarHeader, 10);
       if (data.y <= 0 && data.y >= -strip) return;
-      selectAt(point);
+      const additive =
+        useStore.getState().multiSelect ||
+        event.shiftKey ||
+        event.metaKey ||
+        event.ctrlKey;
+      selectAt(point, additive);
     };
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('click', onClick);
@@ -1182,6 +1197,8 @@ export function BendingWheelCanvas() {
         data-days={Math.round(visibleDays)}
         data-center={new Date(centerMs).toISOString()}
         data-event-count={timelineEventCount}
+        data-selected-count={selectedEventIds.length}
+        data-category-filter-count={categoryFilters.length}
         data-value-min={scene.valueMin}
         data-value-max={scene.valueMax}
         data-graph-aggregate={graphConfig.aggregate}
@@ -1207,13 +1224,22 @@ export function BendingWheelCanvas() {
           {categories.length === 0 && <span className="text-slate-500">Inga kategorier än</span>}
           {categories.map((category) => {
             const graphHidden = graphConfig.hiddenCategories.includes(category.name);
+            const filteredOut =
+              categoryFilters.length > 0 && !categoryFilters.includes(category.name);
+            const dimmed = graphHidden || filteredOut;
             return (
               <span
                 key={category.name}
                 className={`inline-flex items-center gap-1.5 ${
-                  graphHidden ? 'text-slate-600 line-through' : 'text-slate-400'
+                  dimmed ? 'text-slate-600 line-through' : 'text-slate-400'
                 }`}
-                title={graphHidden ? 'Dold i grafen' : undefined}
+                title={
+                  filteredOut
+                    ? 'Filtrerad bort'
+                    : graphHidden
+                      ? 'Dold i grafen'
+                      : undefined
+                }
               >
                 <span
                   className="h-2 w-2 rounded-sm"

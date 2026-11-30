@@ -171,7 +171,7 @@ interface CalendarStore {
   calendarLoading: boolean;
   calendarTruncated: boolean;
   metricKey: string;
-  categoryFilter: string | null;
+  categoryFilters: string[];
   centerMs: number;
   pixelsPerDay: number;
   /** Calendar period length in days (1–10). */
@@ -192,7 +192,8 @@ interface CalendarStore {
 
   graphConfig: GraphConfig;
 
-  selectedEventId: string | null;
+  selectedEventIds: string[];
+  multiSelect: boolean;
 
   settings: AppSettings;
   secretPresence: Record<SecretId, boolean>;
@@ -234,15 +235,22 @@ interface CalendarStore {
   jumpToDate: (value: string) => void;
   refreshCatalogAndTimeline: () => Promise<void>;
   setMetricKey: (metric: string) => void;
-  setCategoryFilter: (category: string | null) => void;
+  setCategoryFilters: (categories: string[]) => void;
+  toggleCategoryFilter: (category: string) => void;
   updateGraphConfig: (patch: GraphConfigPatch) => GraphConfig;
   resetGraphConfig: () => void;
-  selectEvent: (id: string | null) => void;
+  setSelectedEventIds: (ids: string[]) => void;
+  selectEvent: (id: string | null, additive?: boolean) => void;
+  toggleEvents: (ids: readonly string[]) => void;
+  clearEventSelection: () => void;
+  setMultiSelect: (enabled: boolean) => void;
   getSelectedEvent: () => CalendarEvent | null;
+  getSelectedEvents: () => CalendarEvent[];
   focusView: (target: {
     from?: string;
     to?: string;
     category?: string;
+    categories?: string[];
     metric?: string;
     zoom?: ZoomPreset;
   }) => { ok: true; message: string } | { error: string };
@@ -251,6 +259,7 @@ interface CalendarStore {
   confirmMutation: (id: string) => Promise<void>;
   cancelMutation: (id: string) => void;
   deleteEvent: (id: string) => Promise<void>;
+  deleteEvents: (ids: string[]) => Promise<void>;
   openEventForm: (eventId?: string | null) => void;
   closeEventForm: () => void;
   saveEvent: (input: NewEventInput, eventId?: string | null) => Promise<boolean>;
@@ -423,6 +432,7 @@ function mergeCategories(
   timelineEvents: readonly TimelineEvent[],
   allCategories: readonly string[],
   previous: TimelineCategory[],
+  palette: PaletteId,
 ): TimelineCategory[] {
   const counts = new Map<string, number>();
   for (const event of timelineEvents) {
@@ -434,7 +444,7 @@ function mergeCategories(
       : [...counts.keys()].sort((a, b) => a.localeCompare(b, 'sv'));
   const next = names.map((name) => ({
     name,
-    color: colorForCategory(name),
+    color: colorForCategory(name, palette),
     count: counts.get(name) ?? 0,
   }));
   const unchanged =
@@ -540,7 +550,7 @@ export const useStore = create<CalendarStore>((set, get) => {
     calendarLoading: false,
     calendarTruncated: false,
     metricKey: 'count',
-    categoryFilter: null,
+    categoryFilters: [],
     centerMs: initialView.centerMs,
     pixelsPerDay: initialView.pixelsPerDay,
     periodDays: initialView.periodDays,
@@ -560,7 +570,8 @@ export const useStore = create<CalendarStore>((set, get) => {
 
     graphConfig: DEFAULT_GRAPH_CONFIG,
 
-    selectedEventId: null,
+    selectedEventIds: [],
+    multiSelect: false,
 
     settings: DEFAULT_SETTINGS,
     secretPresence: { openai: false, anthropic: false, google: false, github: false },
@@ -707,11 +718,13 @@ export const useStore = create<CalendarStore>((set, get) => {
         nextMetric,
         state.graphConfig.palette,
       );
+      const matchesCategory = (category: string): boolean =>
+        state.categoryFilters.length === 0 || state.categoryFilters.includes(category);
       const timelineEvents = mapped.filter(
         (event) =>
           event.startMs >= from &&
           event.startMs < to &&
-          (!state.categoryFilter || event.category === state.categoryFilter),
+          matchesCategory(event.category),
       );
       const overscanDays = Math.max(
         0,
@@ -723,12 +736,13 @@ export const useStore = create<CalendarStore>((set, get) => {
         (event) =>
           event.startMs >= sceneFrom &&
           event.startMs < sceneTo &&
-          (!state.categoryFilter || event.category === state.categoryFilter),
+          matchesCategory(event.category),
       );
       const categories = mergeCategories(
         timelineEvents,
         catalog.categories,
         state.categories,
+        state.graphConfig.palette,
       );
       let maxMetricValue = 0;
       let minMetricValue = 0;
@@ -740,11 +754,13 @@ export const useStore = create<CalendarStore>((set, get) => {
       for (const event of timelineEvents) {
         windowMetricTotal += event.value;
       }
-      const selectedStillExists =
-        state.selectedEventId !== null &&
-        timelineEvents.some((event) => event.id === state.selectedEventId);
+      const selectedEventIds = state.selectedEventIds.filter((id) =>
+        timelineEvents.some((event) => event.id === id),
+      );
       set({
-        windowEvents: eventsInWindow(state.calendarEvents, state.window),
+        windowEvents: eventsInWindow(state.calendarEvents, state.window).filter((event) =>
+          matchesCategory(event.category),
+        ),
         timelineEvents,
         sceneEvents,
         categories,
@@ -754,7 +770,7 @@ export const useStore = create<CalendarStore>((set, get) => {
         metricKeys: catalog.metricKeys,
         dbState: catalog,
         metricKey: nextMetric,
-        selectedEventId: selectedStillExists ? state.selectedEventId : null,
+        selectedEventIds,
       });
     },
 
@@ -868,9 +884,23 @@ export const useStore = create<CalendarStore>((set, get) => {
       get().deriveTimeline();
     },
 
-    setCategoryFilter(category) {
-      set({ categoryFilter: category });
+    setCategoryFilters(categories) {
+      const filters = [...new Set(categories.map((category) => category.trim()).filter(Boolean))];
+      const selectedEventIds = get().selectedEventIds.filter((id) => {
+        const event = get().calendarEvents.find((item) => item.id === id);
+        return event ? filters.length === 0 || filters.includes(event.category) : false;
+      });
+      set({ categoryFilters: filters, selectedEventIds });
       get().deriveTimeline();
+    },
+
+    toggleCategoryFilter(category) {
+      const current = get().categoryFilters;
+      get().setCategoryFilters(
+        current.includes(category)
+          ? current.filter((item) => item !== category)
+          : [...current, category],
+      );
     },
 
     updateGraphConfig(patch) {
@@ -889,14 +919,59 @@ export const useStore = create<CalendarStore>((set, get) => {
       void saveGraphConfig(DEFAULT_GRAPH_CONFIG);
     },
 
-    selectEvent(id) {
-      set({ selectedEventId: id });
+    setSelectedEventIds(ids) {
+      const selectable = new Set(get().sceneEvents.map((event) => event.id));
+      set({
+        selectedEventIds: [...new Set(ids)].filter((id) => selectable.has(id)),
+      });
+    },
+
+    selectEvent(id, additive = false) {
+      if (id === null) {
+        if (!additive) set({ selectedEventIds: [] });
+        return;
+      }
+      if (!get().sceneEvents.some((event) => event.id === id)) return;
+      if (additive) {
+        const current = get().selectedEventIds;
+        set({
+          selectedEventIds: current.includes(id)
+            ? current.filter((item) => item !== id)
+            : [...current, id],
+        });
+        return;
+      }
+      set({ selectedEventIds: [id] });
+    },
+
+    toggleEvents(ids) {
+      const selectable = new Set(get().sceneEvents.map((event) => event.id));
+      const selected = new Set(get().selectedEventIds);
+      for (const id of ids) {
+        if (!selectable.has(id)) continue;
+        if (selected.has(id)) selected.delete(id);
+        else selected.add(id);
+      }
+      set({ selectedEventIds: [...selected] });
+    },
+
+    clearEventSelection() {
+      set({ selectedEventIds: [] });
+    },
+
+    setMultiSelect(enabled) {
+      set({ multiSelect: enabled });
     },
 
     getSelectedEvent() {
-      const id = get().selectedEventId;
+      const id = get().selectedEventIds[0];
       if (!id) return null;
       return get().windowEvents.find((event) => event.id === id) ?? null;
+    },
+
+    getSelectedEvents() {
+      const ids = new Set(get().selectedEventIds);
+      return get().windowEvents.filter((event) => ids.has(event.id));
     },
 
     focusView(target) {
@@ -913,9 +988,20 @@ export const useStore = create<CalendarStore>((set, get) => {
           }.`,
         };
       }
-      if (target.category && !catalog.categories.includes(target.category)) {
+      const requestedCategories =
+        target.categories !== undefined
+          ? [...new Set(target.categories)]
+          : target.category !== undefined
+            ? target.category
+              ? [target.category]
+              : []
+            : null;
+      const missingCategory = requestedCategories?.find(
+        (category) => !catalog.categories.includes(category),
+      );
+      if (missingCategory) {
         return {
-          error: `Kategorin "${target.category}" finns inte. Tillgängliga: ${
+          error: `Kategorin "${missingCategory}" finns inte. Tillgängliga: ${
             catalog.categories.length > 0 ? catalog.categories.join(', ') : '(inga)'
           }.`,
         };
@@ -949,7 +1035,7 @@ export const useStore = create<CalendarStore>((set, get) => {
       }
 
       if (target.metric) get().setMetricKey(target.metric);
-      if (target.category !== undefined) get().setCategoryFilter(target.category);
+      if (requestedCategories !== null) get().setCategoryFilters(requestedCategories);
 
       if (target.zoom) {
         const geometry = wheelGeometry(state.viewport.width, state.viewport.height);
@@ -973,7 +1059,9 @@ export const useStore = create<CalendarStore>((set, get) => {
       return {
         ok: true,
         message: `Vyn visar ${formatRangeLabel(view.window.from, view.window.to)}. ${bendText}${
-          target.category ? `, kategori ${target.category}` : ''
+          view.categoryFilters.length > 0
+            ? `, kategorier ${view.categoryFilters.join(', ')}`
+            : ''
         }${target.metric ? `, mätvärde ${target.metric}` : ''}.`,
       };
     },
@@ -1032,7 +1120,7 @@ export const useStore = create<CalendarStore>((set, get) => {
               toolCalls: [],
             },
           ],
-          selectedEventId: null,
+          selectedEventIds: [],
         }));
         get().addToast('success', doneText);
         const state = get();
@@ -1059,20 +1147,34 @@ export const useStore = create<CalendarStore>((set, get) => {
     },
 
     async deleteEvent(id) {
+      await get().deleteEvents([id]);
+    },
+
+    async deleteEvents(ids) {
+      const uniqueIds = [...new Set(ids)];
+      if (uniqueIds.length === 0) return;
       try {
-        const plan = await planDeleteEvents([id]);
+        const plan = await planDeleteEvents(uniqueIds);
         await commitMutation(plan);
         await get().refreshCatalogAndTimeline();
-        set({ selectedEventId: null });
-        get().addToast('success', 'Händelsen togs bort.');
+        set({ selectedEventIds: [] });
+        const count = plan.events.length;
+        get().addToast(
+          'success',
+          `${count} ${count === 1 ? 'händelse' : 'händelser'} togs bort.`,
+        );
         const state = get();
         if (autoSyncTarget(state.settings, state.secretPresence)) {
-          await get().runSync('ui: ta bort händelse');
+          await get().runSync(
+            count === 1 ? 'ui: ta bort händelse' : 'ui: ta bort händelser',
+          );
         }
       } catch (error) {
         get().addToast(
           'error',
-          `Kunde inte ta bort händelsen: ${error instanceof Error ? error.message : String(error)}`,
+          `Kunde inte ta bort händelserna: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
         );
       }
     },
@@ -1098,7 +1200,7 @@ export const useStore = create<CalendarStore>((set, get) => {
         set({
           eventFormOpen: false,
           eventFormEventId: null,
-          selectedEventId: saved?.id ?? null,
+          selectedEventIds: saved ? [saved.id] : [],
         });
         if (!eventId && saved) get().jumpToDate(dateInputValue(saved.start));
         get().addToast('success', eventId ? 'Händelsen uppdaterades.' : 'Händelsen skapades.');
@@ -1136,7 +1238,7 @@ export const useStore = create<CalendarStore>((set, get) => {
         const plan = await planDeleteEvents(ids);
         await commitMutation(plan);
         await get().refreshCatalogAndTimeline();
-        set({ selectedEventId: null });
+        set({ selectedEventIds: [] });
         get().addToast(
           'success',
           `${ids.length} ${ids.length === 1 ? 'exempelhändelse' : 'exempelhändelser'} togs bort.`,
@@ -1168,7 +1270,7 @@ export const useStore = create<CalendarStore>((set, get) => {
         const plan = await planDeleteEvents(ids);
         await commitMutation(plan);
         await get().refreshCatalogAndTimeline();
-        set({ selectedEventId: null, eventFormOpen: false, eventFormEventId: null });
+        set({ selectedEventIds: [], eventFormOpen: false, eventFormEventId: null });
         get().addToast(
           'success',
           `Alla ${ids.length} ${ids.length === 1 ? 'händelse' : 'händelser'} togs bort.`,
@@ -1256,7 +1358,7 @@ export const useStore = create<CalendarStore>((set, get) => {
         const plan = await planDeleteEvents(ids);
         await commitMutation(plan);
         await get().refreshCatalogAndTimeline();
-        set({ selectedEventId: null });
+        set({ selectedEventIds: [] });
         get().addToast(
           'success',
           `${ids.length} ${ids.length === 1 ? 'väderhändelse' : 'väderhändelser'} togs bort.`,
@@ -1517,6 +1619,8 @@ export const useStore = create<CalendarStore>((set, get) => {
             partitionCount: dbState.partitionCount,
             window: get().window,
             graphConfig: get().graphConfig,
+            categoryFilters: get().categoryFilters,
+            selectedEventIds: get().selectedEventIds,
             zoom: {
               pixelsPerDay: get().pixelsPerDay,
               bend: get().bend,

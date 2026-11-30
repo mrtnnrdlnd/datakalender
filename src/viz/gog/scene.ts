@@ -49,7 +49,9 @@ export interface BuildSceneInput {
   minMetricValue?: number;
   /** Graph configuration; defaults preserve the original overlay scene. */
   config?: GraphConfig;
-  selectedEventId: string | null;
+  selectedEventId?: string | null;
+  /** All selected event ids; falls back to selectedEventId for older callers. */
+  selectedEventIds?: readonly string[];
   nowMs: number;
 }
 
@@ -65,6 +67,7 @@ interface DayStats {
   firstEventId: string;
   firstStartMs: number;
   categories: Map<string, number>;
+  eventIds: string[];
 }
 
 interface PeriodStats {
@@ -174,10 +177,12 @@ function collectDayStats(events: readonly VizEvent[]): Map<string, DayStats> {
         firstEventId: event.id,
         firstStartMs: event.startMs,
         categories: new Map(),
+        eventIds: [],
       };
       stats.set(key, day);
     }
     day.count += 1;
+    day.eventIds.push(event.id);
     day.categories.set(event.category, (day.categories.get(event.category) ?? 0) + 1);
     if (event.startMs < day.firstStartMs) {
       day.firstEventId = event.id;
@@ -201,8 +206,11 @@ function dominantCategory(day: DayStats): string | null {
 
 /** Builds the GoG scene in data space. Rendering and hit-testing stay separate. */
 export function buildWheelScene(input: BuildSceneInput): GogScene {
-  const { frame, events, window, selectedEventId } = input;
+  const { frame, events, window } = input;
   const config = input.config ?? DEFAULT_GRAPH_CONFIG;
+  const selectedIds = new Set(
+    input.selectedEventIds ?? (input.selectedEventId ? [input.selectedEventId] : []),
+  );
   const hidden = new Set(config.hiddenCategories);
   const visibleEvents = events.filter((event) => !hidden.has(event.category));
   // Events without the selected metric have no encoded value and must not
@@ -241,10 +249,11 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   let maxDayCount = 1;
   for (const day of dayStats.values()) maxDayCount = Math.max(maxDayCount, day.count);
   const todayKey = localDayKey(new Date(input.nowMs));
-  const selectedEvent = events.find((event) => event.id === selectedEventId);
-  const selectedDayKey = selectedEvent
-    ? localDayKey(new Date(selectedEvent.startMs))
-    : null;
+  const selectedDayKeys = new Set(
+    events
+      .filter((event) => selectedIds.has(event.id))
+      .map((event) => localDayKey(new Date(event.startMs))),
+  );
 
   const periodDays = clampPeriodDays(frame.periodDays);
   const periodMs = periodDays * DAY_MS;
@@ -446,7 +455,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
         fill = TODAY_DAY_FILL;
         opacity = 1;
       }
-      if (key === selectedDayKey) {
+      if (selectedDayKeys.has(key)) {
         fill = SELECTED_DAY_FILL;
         opacity = 1;
       }
@@ -470,9 +479,10 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
         color: fill,
         count,
         isToday: key === todayKey,
-        selected: key === selectedDayKey,
+        selected: selectedDayKeys.has(key),
         isSunday: dayDate.getDay() === 0,
         firstEventId: stats?.firstEventId,
+        eventIds: stats?.eventIds ?? [],
       });
     }
   }
@@ -610,7 +620,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     const end = Math.max(rawEnd, start + Math.max(4, frame.pixelsPerDay * 0.5));
     const seriesValue = eventSeriesValue.get(event.id) ?? 0;
     const seriesY = metricScale(seriesValue);
-    const selected = event.id === selectedEventId;
+    const selected = selectedIds.has(event.id);
     if (config.showEventBars) {
       // Keep very small bars visible without letting the minimum-height rule
       // push a negative value above the zero line (or vice versa).
