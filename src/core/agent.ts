@@ -3,21 +3,47 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { z } from 'zod';
-import { AtomMutationSchema, AtomSchema, ViewSpecSchema, ViewSpec } from './schema';
+import {
+  AtomMutationSchema,
+  AtomSchema,
+  DEFAULT_MODELS,
+  FetchUrlInputSchema,
+  RunConnectionInputSchema,
+  SaveConnectionInputSchema,
+  ViewSpecSchema,
+  ViewSpec,
+} from './schema';
 import { appendAtoms, getConfig, syncWithGithub } from './storage';
 import { querySql, refreshDb } from './db';
+import { fetchExternalData } from './externalData';
+import {
+  deleteConnection,
+  getConnections,
+  runConnection,
+  upsertConnection,
+} from './connections';
 
 function resolveModel(cfg: NonNullable<Awaited<ReturnType<typeof getConfig>>>) {
   switch (cfg.provider) {
     case 'openai':
-      return createOpenAI({ apiKey: cfg.apiKey })(cfg.model || 'gpt-4o');
+      return createOpenAI({ apiKey: cfg.apiKey })(cfg.model || DEFAULT_MODELS.openai);
     case 'anthropic':
       return createAnthropic({
         apiKey: cfg.apiKey,
         headers: { 'anthropic-dangerous-direct-browser-access': 'true' },
-      })(cfg.model || 'claude-sonnet-4-20250514');
+      })(cfg.model || DEFAULT_MODELS.anthropic);
     case 'google':
-      return createGoogleGenerativeAI({ apiKey: cfg.apiKey })(cfg.model || 'gemini-2.5-pro');
+      return createGoogleGenerativeAI({ apiKey: cfg.apiKey })(
+        cfg.model || DEFAULT_MODELS.google
+      );
+    case 'deepseek':
+      // DeepSeek är OpenAI-kompatibelt: samma klient, men annan baseURL.
+      // Standardläget 'compatible' låter bli OpenAI-specifika fält som DeepSeek inte känner igen.
+      return createOpenAI({
+        apiKey: cfg.apiKey,
+        baseURL: 'https://api.deepseek.com/v1',
+        name: 'deepseek',
+      })(cfg.model || DEFAULT_MODELS.deepseek);
   }
 }
 
@@ -46,6 +72,11 @@ export async function runAgentTurn(
     `   plot är en serialiserbar Plot-spec som skickas nästan direkt till @observablehq/plot: { options: { scales, axes, legend, facet, ... }, marks: [{ type: 'barY', data: [...], options: { x, y, fill, ... } }] }.`, 
     `   wheel styr årshjulet: { tracks: [{ mark, stream, metric, color, yTrack }], calendar: { columnUnit: 'week' | 'day' | 'hour' }, zoom, focusStart, focusEnd }.`,
     `   calendar.columnUnit: week = 7 dygnsringar per veckokolumn, day = 1 ring per dygnskolumn, hour = 1 ring per timkolumn.`,
+    `4. Extern data: använd fetch_url för att hämta JSON från öppna API:er (väder, aktier, valutor, statistik …) när det gäller en engångshämtning eller för att prova URL:en. Anropet sker i webbläsaren och kräver att API:et tillåter CORS — misslyckas det, föreslå ett annat API i stället för att gissa värden.`,
+    `5. Återkommande data: när användaren vill ha data löpande (väder varje timme, kurser varje dag …) sätter du upp en sparad koppling med save_connection i stället för att hämta manuellt. Användaren ska inte behöva be dig ladda in samma data igen.`, 
+    `   En koppling anger url, path, layout ('rows' = array av poster, 'columns' = parallella arrayer som i Open-Meteos hourly), timeField, timeFormat, valueFields (API-fält → metriknamn) och intervalMinutes (0 = bara manuellt). Kör run_connection direkt efteråt för att verifiera.`,
+    `6. Skriv extern data som Atom-rader med mutate_atoms eller via en koppling: stream = datakällans namn (t.ex. "weather" eller "stock:AAPL"), start = ISO 8601 med offset, values = numeriska fält med enhet i namnet (t.ex. { temp_c: 4.2 }).`, 
+    `7. Skicka aldrig användarens kalenderinnehåll eller poster till ett externt API utan att användaren uttryckligen bett om det.`,
   ].join('\n');
 
   return generateText({
@@ -109,6 +140,54 @@ export async function runAgentTurn(
           onViewChange?.(spec);
           return { status: 'updated', applied: spec };
         },
+      }),
+
+      fetch_url: tool({
+        description:
+          'Hämtar extern data (väder, aktier, valutor, statistik …) med en GET direkt från webbläsaren. Svaret samplas: limit första poster, och path pekar ut listan i svaret. Används för engångshämtningar och för att prova en URL innan en koppling sparas.',
+        parameters: FetchUrlInputSchema,
+        execute: async (input) => fetchExternalData(input),
+      }),
+
+      save_connection: tool({
+        description:
+          'Skapar eller uppdaterar en sparad datakoppling som appen sedan hämtar själv enligt intervalMinutes. Kopplingen beskriver hur API-svaret blir Atom-rader (layout, path, timeField, valueFields).',
+        parameters: SaveConnectionInputSchema,
+        execute: async (input) => {
+          const connection = await upsertConnection(input);
+          return {
+            status: 'saved',
+            connection,
+            instruction:
+              'Kör run_connection med samma id för att verifiera att raderna skrivs, och berätta för användaren vilken stream och vilket intervall kopplingen fick.',
+          };
+        },
+      }),
+
+      list_connections: tool({
+        description: 'Listar sparade datakopplingar med intervall, senaste körning och eventuellt fel.',
+        parameters: z.object({}),
+        execute: async () => ({ connections: await getConnections() }),
+      }),
+
+      run_connection: tool({
+        description:
+          'Kör en sparad koppling nu: hämtar API:et och skriver Atom-rader. Använd direkt efter save_connection för att verifiera.',
+        parameters: RunConnectionInputSchema,
+        execute: async ({ id, limit }) => {
+          const connection = (await getConnections()).find((c) => c.id === id);
+          if (!connection) return { ok: false, error: `Ingen koppling med id "${id}".` };
+          const result = await runConnection(connection, limit);
+          if (result.ok) await onDataChanged?.();
+          return result;
+        },
+      }),
+
+      delete_connection: tool({
+        description:
+          'Tar bort en sparad datakoppling. Atom-raderna som redan skrivits ligger kvar i kalendern.',
+        parameters: z.object({ id: z.string().describe('Kopplingens id.') }),
+        execute: async ({ id }) => ({ removed: await deleteConnection(id) }),
       }),
     },
   });

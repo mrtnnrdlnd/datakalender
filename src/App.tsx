@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, Settings, RotateCcw, Database } from 'lucide-react';
 import { useAppStore } from './state/store';
+import { refreshDueConnections } from './core/connections';
 import { BendingWheelCanvas } from './viz/BendingWheelCanvas';
 import { EventInspector } from './ui/EventInspector';
 import { ChatDrawer } from './ui/ChatDrawer';
@@ -18,10 +19,39 @@ export const App: React.FC = () => {
   const triggerSync = useAppStore((s) => s.triggerSync);
   const isSyncing = useAppStore((s) => s.isSyncing);
   const statusMessage = useAppStore((s) => s.statusMessage);
+  const reloadAtoms = useAppStore((s) => s.reloadAtoms);
 
   useEffect(() => {
     initialize();
   }, [initialize]);
+
+  // Hämtar data för kopplingar vars intervall passerat — appen sköter det själv,
+  // utan att agenten behöver köras. Bara medan fliken är öppen.
+  useEffect(() => {
+    let cancelled = false;
+
+    const tick = async () => {
+      try {
+        const { written } = await refreshDueConnections();
+        if (!cancelled && written > 0) await reloadAtoms();
+      } catch {
+        // Databasen kanske inte är initierad än; nästa kontroll försöker igen.
+      }
+    };
+
+    void tick();
+    const timer = window.setInterval(tick, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [reloadAtoms]);
 
   return (
     <div className="relative w-full h-full bg-[#060b14] overflow-hidden">

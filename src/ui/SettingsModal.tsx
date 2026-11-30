@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { X, Database, Save } from 'lucide-react';
-import { AppConfig, CalendarColumnUnit } from '../core/schema';
+import { X, Database, Save, RefreshCw, Trash2 } from 'lucide-react';
+import { AppConfig, CalendarColumnUnit, DEFAULT_MODELS, DataConnection } from '../core/schema';
 import { getConfig, saveConfig } from '../core/storage';
+import {
+  deleteConnection,
+  getConnections,
+  runConnection,
+  setConnectionEnabled,
+} from '../core/connections';
 import { useAppStore } from '../state/store';
 
 export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
@@ -11,14 +17,17 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
   const [form, setForm] = useState<AppConfig>({
     provider: 'openai',
     apiKey: '',
-    model: 'gpt-4o',
+    model: DEFAULT_MODELS.openai,
     githubToken: '',
     githubOwner: '',
     githubRepo: '',
     githubBranch: 'main',
   });
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [connections, setConnections] = useState<DataConnection[]>([]);
+  const [busyConnectionId, setBusyConnectionId] = useState<string | null>(null);
   const loadDemoData = useAppStore((s) => s.loadDemoData);
+  const reloadAtoms = useAppStore((s) => s.reloadAtoms);
   const calendar = useAppStore((s) => s.calendar);
   const setCalendar = useAppStore((s) => s.setCalendar);
 
@@ -27,6 +36,7 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
     getConfig().then((cfg) => {
       if (cfg) setForm((prev) => ({ ...prev, ...cfg }));
     });
+    getConnections().then(setConnections);
   }, [open]);
 
   if (!open) return null;
@@ -55,9 +65,66 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
     setTimeout(() => setFeedback(null), 2500);
   };
 
+  const reloadConnections = async () => setConnections(await getConnections());
+
+  const handleRunConnection = async (connection: DataConnection) => {
+    setBusyConnectionId(connection.id);
+    try {
+      const result = await runConnection(connection);
+      await reloadAtoms();
+      setFeedback({
+        ok: result.ok,
+        text: result.ok
+          ? `${connection.name}: ${result.count} rader uppdaterade`
+          : `${connection.name}: ${result.message ?? 'körningen misslyckades'}`,
+      });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Kunde inte köra kopplingen.',
+      });
+    } finally {
+      setBusyConnectionId(null);
+      await reloadConnections();
+      setTimeout(() => setFeedback(null), 3500);
+    }
+  };
+
+  const handleRunAllConnections = async () => {
+    setBusyConnectionId('all');
+    let written = 0;
+    let failed = 0;
+    try {
+      for (const connection of connections) {
+        const result = await runConnection(connection);
+        if (result.ok) written += result.count ?? 0;
+        else failed += 1;
+      }
+      await reloadAtoms();
+      setFeedback({
+        ok: failed === 0,
+        text: `${written} rader uppdaterade${failed > 0 ? `, ${failed} koppling(ar) misslyckades` : ''}`,
+      });
+    } finally {
+      setBusyConnectionId(null);
+      await reloadConnections();
+      setTimeout(() => setFeedback(null), 3500);
+    }
+  };
+
+  const handleDeleteConnection = async (connection: DataConnection) => {
+    await deleteConnection(connection.id);
+    await reloadConnections();
+  };
+
+  const handleToggleConnection = async (connection: DataConnection) => {
+    await setConnectionEnabled(connection.id, !connection.enabled);
+    await reloadConnections();
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl">
+      <div className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-base font-semibold text-zinc-100">Inställningar</h2>
           <button onClick={onClose} className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800">
@@ -70,14 +137,23 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
             <label className="block text-xs text-zinc-400 mb-1">LLM-leverantör</label>
             <select
               value={form.provider}
-              onChange={(e) =>
-                setForm({ ...form, provider: e.target.value as AppConfig['provider'] })
-              }
+              onChange={(e) => {
+                const provider = e.target.value as AppConfig['provider'];
+                // Byt bara modell om fältet står på en känd standardmodell, så att
+                // en egen modellbeteckning inte skrivs över.
+                const isDefault = Object.values(DEFAULT_MODELS).includes(form.model);
+                setForm({
+                  ...form,
+                  provider,
+                  model: isDefault ? DEFAULT_MODELS[provider] : form.model,
+                });
+              }}
               className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-100"
             >
               <option value="openai">OpenAI</option>
               <option value="anthropic">Anthropic (Claude)</option>
               <option value="google">Google (Gemini)</option>
+              <option value="deepseek">DeepSeek</option>
             </select>
           </div>
 
@@ -97,9 +173,14 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
             <input
               value={form.model}
               onChange={(e) => setForm({ ...form, model: e.target.value })}
-              placeholder="gpt-4o / claude-sonnet-4-20250514 / gemini-2.5-pro"
+              placeholder={DEFAULT_MODELS[form.provider]}
               className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-100"
             />
+            <p className="mt-1 text-[11px] text-zinc-500">
+              DeepSeek använder OpenAI-kompatibelt API (<code>deepseek-chat</code> eller{' '}
+              <code>deepseek-reasoner</code>). Agenten kan även hämta extern data från API:er — väder,
+              aktier eller annat — med verktyget <code>fetch_url</code>.
+            </p>
           </div>
 
           <div>
@@ -152,6 +233,99 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
               placeholder="ghp_..."
               className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-100"
             />
+          </div>
+
+          <hr className="border-zinc-800 my-2" />
+
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-xs text-zinc-400">Datakopplingar</span>
+              <button
+                type="button"
+                onClick={handleRunAllConnections}
+                disabled={connections.length === 0 || busyConnectionId !== null}
+                className="flex items-center gap-1 rounded-lg border border-zinc-700 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${busyConnectionId === 'all' ? 'animate-spin' : ''}`}
+                />
+                <span>Uppdatera alla</span>
+              </button>
+            </div>
+
+            {connections.length === 0 ? (
+              <p className="text-[11px] text-zinc-500">
+                Inga kopplingar än. Be agenten sätta upp en, t.ex. ”sätt upp en koppling mot
+                Open-Meteo för dygnstemperatur i Stockholm som uppdateras varje timme”.
+              </p>
+            ) : (
+              <ul className="space-y-1.5">
+                {connections.map((connection) => (
+                  <li
+                    key={connection.id}
+                    className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-medium text-zinc-100">
+                          {connection.name}
+                        </p>
+                        <p className="truncate text-[11px] text-zinc-500">
+                          {connection.stream} ·{' '}
+                          {connection.intervalMinutes > 0
+                            ? `var ${connection.intervalMinutes} min`
+                            : 'manuell'}
+                          {connection.lastRunAt
+                            ? ` · senast ${new Date(connection.lastRunAt).toLocaleString('sv-SE', {
+                                dateStyle: 'short',
+                                timeStyle: 'short',
+                              })}`
+                            : ''}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleConnection(connection)}
+                          title={connection.enabled ? 'Pausa kopplingen' : 'Aktivera kopplingen'}
+                          className={`rounded-lg border px-1.5 py-0.5 text-[10px] font-medium ${
+                            connection.enabled
+                              ? 'border-emerald-500/40 text-emerald-300'
+                              : 'border-zinc-700 text-zinc-500'
+                          }`}
+                        >
+                          {connection.enabled ? 'På' : 'Av'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRunConnection(connection)}
+                          disabled={busyConnectionId !== null}
+                          title="Uppdatera nu"
+                          className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 disabled:opacity-50"
+                        >
+                          <RefreshCw
+                            className={`h-3.5 w-3.5 ${
+                              busyConnectionId === connection.id ? 'animate-spin' : ''
+                            }`}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteConnection(connection)}
+                          title="Ta bort kopplingen"
+                          className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    {connection.lastError && (
+                      <p className="mt-1 text-[11px] text-red-400">{connection.lastError}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           {feedback && (
