@@ -96,7 +96,7 @@ export const AppViewSchema = z.object({
 
 export type AppView = z.infer<typeof AppViewSchema>;
 
-export type ReasoningLevel = 'auto' | 'low' | 'medium' | 'high';
+export type ReasoningLevel = 'auto' | 'none' | 'low' | 'medium' | 'high';
 
 export interface AppConfig {
   provider: 'openai' | 'anthropic' | 'google' | 'deepseek';

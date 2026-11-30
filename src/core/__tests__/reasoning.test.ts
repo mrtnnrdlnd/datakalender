@@ -52,4 +52,29 @@ describe('getReasoningRequest', () => {
       getReasoningRequest({ provider: 'google', model: 'gemini-2.5-pro', reasoning: 'low' })
     ).toEqual({ googleBudget: 1024 });
   });
+
+  it('stänger av resonemang där leverantören tillåter det', () => {
+    expect(
+      getReasoningRequest({
+        provider: 'anthropic',
+        model: 'claude-sonnet-4-20250514',
+        reasoning: 'none',
+      })
+    ).toEqual({ anthropicDisabled: true });
+
+    expect(
+      getReasoningRequest({ provider: 'google', model: 'gemini-2.5-flash', reasoning: 'none' })
+    ).toEqual({ googleBudget: 0 });
+
+    // Pro och OpenAI:s resonemangsmodeller kan inte stängas av med en nivå.
+    expect(
+      getReasoningRequest({ provider: 'google', model: 'gemini-2.5-pro', reasoning: 'none' })
+    ).toEqual({});
+    expect(
+      getReasoningRequest({ provider: 'openai', model: 'o3-mini', reasoning: 'none' })
+    ).toEqual({});
+    expect(
+      getReasoningRequest({ provider: 'deepseek', model: 'deepseek-reasoner', reasoning: 'none' })
+    ).toEqual({});
+  });
 });

@@ -277,8 +277,8 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
             </select>
             <p className="mt-1 text-[11px] text-zinc-500">
               {form.provider === 'deepseek'
-                ? 'DeepSeek styr resonemang med modellvalet: använd deepseek-reasoner i modellfältet. Nivån här påverkar inte DeepSeek.'
-                : 'Gäller modeller som stöder resonemang: OpenAI o-serien/GPT-5, Claude 3.7/4 och Gemini 2.5. Automatisk lämnar valet till leverantören.'}
+                ? 'DeepSeek styr resonemang med modellvalet: deepseek-reasoner resonerar alltid, deepseek-chat gör det inte. Nivåerna ovan påverkar inte DeepSeek.'
+                : 'Ingen stänger av resonemang där modellen tillåter det (Claude 3.7/4 och Gemini Flash). OpenAI:s resonemangsmodeller (o-serien/GPT-5) och Gemini Pro kan inte stängas av – välj då en modell utan resonemang, t.ex. gpt-4o. Automatisk lämnar valet till leverantören.'}
             </p>
           </div>
 

@@ -2,13 +2,14 @@ import { AppConfig, ReasoningLevel } from './schema';
 
 export const REASONING_LABELS: Record<ReasoningLevel, string> = {
   auto: 'Automatisk (leverantörens standard)',
+  none: 'Ingen (stäng av där det stöds)',
   low: 'Låg',
   medium: 'Medel',
   high: 'Hög',
 };
 
 /** Tokenbudget för leverantörer som styr resonemang med ett antal tokens. */
-const BUDGETS: Record<Exclude<ReasoningLevel, 'auto'>, number> = {
+const BUDGETS: Record<Exclude<ReasoningLevel, 'auto' | 'none'>, number> = {
   low: 1024,
   medium: 4096,
   high: 8192,
@@ -19,6 +20,8 @@ export interface ReasoningRequest {
   openaiEffort?: 'low' | 'medium' | 'high';
   /** Anthropic extended thinking, skickas som providerOptions.anthropic.thinking. */
   anthropicBudget?: number;
+  /** Anthropic utan extended thinking. */
+  anthropicDisabled?: boolean;
   /** Gemini thinkingConfig.thinkingBudget, skickas som providerOptions.google. */
   googleBudget?: number;
   /** Anthropic kräver maxTokens > thinking-budget. */
@@ -38,6 +41,25 @@ export function getReasoningRequest(
   if (level === 'auto') return {};
 
   const model = (cfg.model || '').toLowerCase();
+
+  if (level === 'none') {
+    switch (cfg.provider) {
+      case 'anthropic':
+        if (!/(claude-(3[.-]7|4)|sonnet-4|opus-4)/.test(model)) return {};
+        return { anthropicDisabled: true };
+
+      case 'google':
+        // Gemini Flash/Flash-Lite kan stänga av thinking med budget 0. Pro kan inte.
+        if (!/gemini-(2\.5|3)/.test(model) || /pro/.test(model)) return {};
+        return { googleBudget: 0 };
+
+      case 'openai':
+      case 'deepseek':
+        // OpenAI:s resonemangsmodeller och deepseek-reasoner kan inte stängas av
+        // med en nivå; välj en modell utan resonemang i stället.
+        return {};
+    }
+  }
 
   switch (cfg.provider) {
     case 'openai':

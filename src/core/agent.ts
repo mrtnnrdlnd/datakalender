@@ -90,18 +90,20 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
   if (!cfg?.apiKey) throw new Error('API-nyckel saknas i inställningarna.');
 
   const reasoning = getReasoningRequest(cfg);
-  const providerOptions = {
-    ...(reasoning.anthropicBudget
-      ? {
-          anthropic: {
-            thinking: { type: 'enabled' as const, budgetTokens: reasoning.anthropicBudget },
-          },
-        }
-      : {}),
-    ...(reasoning.googleBudget
-      ? { google: { thinkingConfig: { thinkingBudget: reasoning.googleBudget } } }
-      : {}),
-  };
+  type ProviderOptions = NonNullable<
+    Parameters<typeof generateText>[0]['providerOptions']
+  >;
+  const providerOptions: ProviderOptions = {};
+  if (reasoning.anthropicDisabled) {
+    providerOptions.anthropic = { thinking: { type: 'disabled' } };
+  } else if (reasoning.anthropicBudget) {
+    providerOptions.anthropic = {
+      thinking: { type: 'enabled', budgetTokens: reasoning.anthropicBudget },
+    };
+  }
+  if (reasoning.googleBudget !== undefined) {
+    providerOptions.google = { thinkingConfig: { thinkingBudget: reasoning.googleBudget } };
+  }
 
   const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Stockholm';
   const nowIso = new Date().toISOString();
