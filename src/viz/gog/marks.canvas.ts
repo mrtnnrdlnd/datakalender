@@ -355,7 +355,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
 
   // 1. Koncentriskt/horisontellt rutnät i den gemensamma grafytaan
   ctx.save();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+  ctx.strokeStyle = 'rgba(160, 160, 165, 0.12)';
   ctx.lineWidth = 1;
   const gridRings = 4;
   for (let g = 1; g <= gridRings; g++) {
@@ -390,7 +390,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
 
   if (!drawCells) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.strokeStyle = 'rgba(10, 10, 11, 0.82)';
     ctx.lineWidth = Math.max(2, calThickness);
     if (geom.isPolar) {
       const halfArc = Math.PI * curvature;
@@ -444,7 +444,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
 
     if (showWeekNumber && labels.weekAlpha > 0.02) {
       ctx.font = `600 ${labels.weekFont}px ui-sans-serif, system-ui, sans-serif`;
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+      ctx.fillStyle = 'rgba(161, 161, 170, 0.75)';
       ctx.globalAlpha = labels.weekAlpha;
       drawCurvedText(ctx, String(isoWeekNumber(columnStartMs)), xMid, labels.weekY, geom);
       ctx.globalAlpha = 1;
@@ -453,14 +453,14 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
     if (Math.abs(c) % 2 === 0) {
       const p0 = projectPoint(x0, calThickness, geom);
       const p1 = projectPoint(x0, calThickness + plotThickness, geom);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+      ctx.strokeStyle = 'rgba(160, 160, 165, 0.10)';
       ctx.beginPath();
       ctx.moveTo(p0.sx, p0.sy);
       ctx.lineTo(p1.sx, p1.sy);
       ctx.stroke();
     }
 
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+    ctx.strokeStyle = 'rgba(160, 160, 165, 0.16)';
     ctx.lineWidth = 0.85;
 
     const cellLabels: CellLabel[] = [];
@@ -484,14 +484,14 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
       const isSelected = cellAtoms.some((a) => a.id === selectedAtomId);
       const cellColor = cellColors.get(cellKey);
 
-      let cellFill = 'rgba(15, 23, 42, 0.82)';
-      let cellText = 'rgba(148, 163, 184, 0.62)';
+      let cellFill = 'rgba(24, 24, 27, 0.9)';
+      let cellText = 'rgba(161, 161, 170, 0.7)';
       if (calendar.columnUnit === 'week' && ringIndex === 6) {
         cellText = 'rgba(248, 113, 113, 0.88)';
       }
 
       if (isToday) {
-        cellFill = '#f8fafc';
+        cellFill = '#fafafa';
         cellText = '#09090b';
       } else if (isSelected) {
         cellFill = '#bae6fd';
@@ -536,7 +536,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
         if (m === 0) {
           const yearFont = Math.max(9, Math.min(14, 10 * Math.sqrt(camera.zoom)));
           ctx.font = `700 ${yearFont}px ui-sans-serif, system-ui, sans-serif`;
-          ctx.fillStyle = 'rgba(226, 232, 240, 0.88)';
+          ctx.fillStyle = 'rgba(228, 228, 231, 0.9)';
           drawCurvedText(
             ctx,
             String(cellDate.getUTCFullYear()),
@@ -744,7 +744,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
     if (layer.showLabels && points.length <= 200) {
       const decimals = layer.labelDecimals ?? 1;
       ctx.font = '600 9px ui-sans-serif, system-ui, sans-serif';
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.92)';
+      ctx.fillStyle = 'rgba(228, 228, 231, 0.92)';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (const pt of points) {
@@ -758,8 +758,8 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
       const decimals = layer.labelDecimals ?? 1;
       const ticks = [domainMin, (domainMin + domainMax) / 2, domainMax];
       ctx.font = '600 9px ui-sans-serif, system-ui, sans-serif';
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.95)';
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+      ctx.fillStyle = 'rgba(161, 161, 170, 0.95)';
+      ctx.strokeStyle = 'rgba(161, 161, 170, 0.5)';
       ctx.lineWidth = 1;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';

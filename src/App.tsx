@@ -56,7 +56,7 @@ export const App: React.FC = () => {
   }, [reloadAtoms]);
 
   return (
-    <div className="relative w-full h-full bg-[#060b14] overflow-hidden">
+    <div className="relative w-full h-full bg-black overflow-hidden">
       <header
         className="fixed inset-x-0 top-0 z-20 flex items-center justify-between px-4 py-3 pointer-events-none"
         style={{

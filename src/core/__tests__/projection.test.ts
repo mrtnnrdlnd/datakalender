@@ -156,7 +156,7 @@ describe('Kalendergranularitet', () => {
       previousBand = band;
 
       const top = projectPoint(0, band, geom);
-      expect(top.sy).toBeGreaterThanOrEqual(800 * 0.04 - 1e-6);
+      expect(top.sy).toBeGreaterThanOrEqual(800 * 0.02 - 1e-6);
       expect(top.sy).toBeLessThanOrEqual(800);
     }
 

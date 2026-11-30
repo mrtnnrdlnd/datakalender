@@ -169,7 +169,7 @@ export function getBendingGeometry(
   // strax under skärmkanten i stället för att klippa grafen.
   const bandThickness = calThickness + plotThickness;
   const wheelRadius = kappa > 1e-6 ? 1 / kappa : Infinity;
-  const bandTop = Math.max(height * 0.04, height * 0.5 - (wheelRadius + bandThickness));
+  const bandTop = Math.max(height * 0.02, height * 0.5 - (wheelRadius + bandThickness));
   const Yc = bandTop + bandThickness;
 
   if (kappa < 1e-6) {

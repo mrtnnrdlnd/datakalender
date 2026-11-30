@@ -281,7 +281,11 @@ export const BendingWheelCanvas: React.FC = () => {
 
   return (
     <div
-      className="relative w-full h-full touch-none"
+      className="absolute inset-x-0 touch-none"
+      style={{
+        top: 'calc(env(safe-area-inset-top, 0px) + 3.5rem)',
+        bottom: 'calc(env(safe-area-inset-bottom, 0px) + 4.5rem)',
+      }}
       onContextMenu={(event) => event.preventDefault()}
     >
       <canvas ref={canvasRef} className="block w-full h-full cursor-grab active:cursor-grabbing" />

@@ -12,10 +12,10 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const publicDir = resolve(root, 'public');
 
-const BG = [6, 11, 20];
+const BG = [0, 0, 0];
 const RING = [56, 189, 248];
 const RING_EDGE = [14, 165, 233];
-const HUB = [15, 23, 42];
+const HUB = [24, 24, 27];
 const DOTS = [
   { angle: -Math.PI / 2, color: [251, 146, 60] },
   { angle: Math.PI / 6, color: [163, 230, 53] },
@@ -159,10 +159,10 @@ function writeIcon(path, size, scale) {
 }
 
 const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#060b14"/>
+  <rect width="64" height="64" rx="14" fill="#000000"/>
   <circle cx="32" cy="32" r="20" fill="none" stroke="#38bdf8" stroke-width="9"/>
   <circle cx="32" cy="32" r="12" fill="none" stroke="#0ea5e9" stroke-width="1"/>
-  <circle cx="32" cy="32" r="7" fill="#0f172a"/>
+  <circle cx="32" cy="32" r="7" fill="#18181b"/>
   <circle cx="32" cy="12" r="3.4" fill="#fb923c"/>
   <circle cx="49.3" cy="42" r="3.4" fill="#a3e635"/>
   <circle cx="14.7" cy="42" r="3.4" fill="#c084fc"/>
