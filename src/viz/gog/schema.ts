@@ -67,6 +67,8 @@ export const LineMarkSchema = z.object({
   dash: z.array(z.number().min(0)).default([]),
   fill: z.string().min(1).optional(),
   fillOpacity: z.number().min(0).max(1).default(0.16),
+  /** Data-space y the filled area closes against (the metric zero line). */
+  base: z.number().default(0),
   selected: z.boolean().default(false),
 });
 export type LineMark = z.infer<typeof LineMarkSchema>;
@@ -100,8 +102,10 @@ export const GogSceneSchema = z.object({
   marks: z.array(GogMarkSchema),
   intervals: z.array(IntervalMarkSchema),
   days: z.array(CalendarDayMarkSchema).default([]),
-  /** Highest weekly value used by the shared y scale. */
-  valueMax: z.number().min(1).default(1),
+  /** Lowest plotted value; negative when the metric has negative values. */
+  valueMin: z.number().default(0),
+  /** Highest plotted weekly value used by the shared y scale. */
+  valueMax: z.number().min(0).default(1),
   labels: z.array(
     z.object({
       kind: z.enum(['month', 'week', 'day', 'year']),

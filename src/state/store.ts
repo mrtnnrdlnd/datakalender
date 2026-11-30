@@ -179,6 +179,7 @@ interface CalendarStore {
   categories: TimelineCategory[];
   metricKeys: string[];
   maxMetricValue: number;
+  minMetricValue: number;
   windowMetricTotal: number;
   refreshing: boolean;
 
@@ -383,7 +384,7 @@ function mapTimelineEvents(
         color: colorForCategory(event.category),
         startMs,
         endMs,
-        value: Math.max(0, rawMetric ?? 0),
+        value: rawMetric ?? 0,
         hasMetric: metricKey === 'count' || rawMetric !== null,
         metrics: event.metrics,
         tags: event.tags,
@@ -532,7 +533,8 @@ export const useStore = create<CalendarStore>((set, get) => {
     sceneEvents: [],
     categories: [],
     metricKeys: [],
-    maxMetricValue: 1,
+    maxMetricValue: 0,
+    minMetricValue: 0,
     windowMetricTotal: 0,
     refreshing: false,
 
@@ -696,10 +698,14 @@ export const useStore = create<CalendarStore>((set, get) => {
         catalog.categories,
         state.categories,
       );
-      let maxMetricValue = 1;
+      let maxMetricValue = 0;
+      let minMetricValue = 0;
       let windowMetricTotal = 0;
-      for (const event of timelineEvents) {
+      for (const event of sceneEvents) {
         if (event.value > maxMetricValue) maxMetricValue = event.value;
+        if (event.value < minMetricValue) minMetricValue = event.value;
+      }
+      for (const event of timelineEvents) {
         windowMetricTotal += event.value;
       }
       const selectedStillExists =
@@ -711,6 +717,7 @@ export const useStore = create<CalendarStore>((set, get) => {
         sceneEvents,
         categories,
         maxMetricValue,
+        minMetricValue,
         windowMetricTotal,
         metricKeys: catalog.metricKeys,
         dbState: catalog,

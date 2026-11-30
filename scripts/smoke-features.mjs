@@ -115,12 +115,56 @@ try {
   const settingsDialog = page.getByRole('dialog', { name: 'Inställningar' });
   await settingsDialog.getByRole('button', { name: 'API-data' }).click();
   await settingsDialog.getByText('Väder från Open-Meteo').waitFor({ timeout: 10_000 });
+
+  // A January week guarantees negative temperatures in Stockholm and
+  // exercises the archive endpoint. Relative to "now" so the test keeps
+  // working in later years.
+  const now = new Date();
+  const winterYear = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
+  const weatherFrom = `${winterYear}-01-10`;
+  const weatherTo = `${winterYear}-01-20`;
+  const weatherDates = settingsDialog.locator('input[type="date"]');
+  await weatherDates.nth(0).fill(weatherFrom);
+  await weatherDates.nth(1).fill(weatherTo);
+
   await settingsDialog.getByRole('button', { name: 'Importera väder' }).click();
+  await page.getByText(/dagar väder för Stockholm importerades/).waitFor({ timeout: 120_000 });
+
+  // Negative metrics use the same GoG y scale: the zero line moves up inside
+  // the plot and negative values extend down toward the calendar band.
+  await settingsDialog.getByRole('button', { name: 'Stäng', exact: true }).click();
   await page
-    .getByText(/dagar väder för Stockholm importerades/)
-    .waitFor({ timeout: 120_000 });
+    .locator('select[title="Mätvärde på Y-axeln"]')
+    .selectOption('weather_temp_min');
+  await page.waitForTimeout(800);
+  const valueMin = Number(await page.locator('canvas').getAttribute('data-value-min'));
+  const valueMax = Number(await page.locator('canvas').getAttribute('data-value-max'));
+  if (!(valueMin < 0 && valueMax >= 0)) {
+    issues.push({
+      kind: 'assertion',
+      text: `Negativ y-domän saknas: valueMin=${valueMin}, valueMax=${valueMax}.`,
+    });
+  }
+  await page.screenshot({ path: resolve(outDir, 'smoke-negative.png') });
+
+  // The same scale drives the annular wheel; make sure negative values render
+  // there too without collapsing the calendar ring.
+  await page.getByRole('button', { name: 'Visa det slutna årshjulet' }).click();
+  await page.waitForTimeout(900);
+  const negativeWheelBend = Number(
+    await page.locator('canvas').getAttribute('data-bend'),
+  );
+  if (negativeWheelBend < 0.98) {
+    issues.push({
+      kind: 'assertion',
+      text: `Negativt årshjul böjdes inte: bend=${negativeWheelBend}.`,
+    });
+  }
+  await page.screenshot({ path: resolve(outDir, 'smoke-negative-wheel.png') });
 
   // --- Remove the imported weather again ---------------------------------
+  await page.locator('button[title="Inställningar"]').click();
+  await settingsDialog.getByRole('button', { name: 'API-data' }).click();
   await settingsDialog.getByRole('button', { name: 'Ta bort väderdata' }).click();
   await settingsDialog.getByRole('button', { name: 'Säker? Klicka igen' }).click();
   await page
@@ -159,6 +203,7 @@ try {
     .waitFor({ timeout: 90_000 });
 
   await settingsDialog.getByRole('button', { name: 'Stäng', exact: true }).click();
+  await page.getByRole('button', { name: 'Idag', exact: true }).click();
   await page.waitForTimeout(1500);
   const remaining = Number(
     (await page.locator('canvas').getAttribute('data-event-count')) ?? 0,

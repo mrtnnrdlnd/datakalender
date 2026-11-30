@@ -203,7 +203,7 @@ function drawLine(
 
   ctx.save();
   if (mark.fill) {
-    const bases = mark.points.map((point) => projectPoint(frame, point.x, 0));
+    const bases = mark.points.map((point) => projectPoint(frame, point.x, mark.base));
     ctx.beginPath();
     seriesLine.context(ctx)(projected);
     for (let index = bases.length - 1; index >= 0; index -= 1) {

@@ -9,6 +9,7 @@ import {
   YEAR_DAYS,
 } from './projection';
 import { buildWheelScene, type VizEvent } from './scene';
+import { createMetricScale } from './scales';
 import { GogSceneSchema } from './schema';
 
 const CENTER = Date.UTC(2026, 5, 15, 12);
@@ -319,6 +320,86 @@ describe('wheel scene builder', () => {
     expect(scene.days.length).toBeGreaterThan(350);
     expect(scene.days.length).toBeLessThanOrEqual(400);
     expect(scene.days.every((day) => day.y0 < 0 && day.y1 < 0)).toBe(true);
+    expect(() => GogSceneSchema.parse(scene)).not.toThrow();
+  });
+
+  it('shares one zero line between positive and negative values', () => {
+    const { frame, window } = flatFrame();
+    const scene = buildWheelScene({
+      frame,
+      events: [
+        {
+          id: 'positive',
+          title: 'Varm dag',
+          category: 'Väder',
+          startMs: CENTER,
+          endMs: CENTER + 30 * 60 * 1000,
+          value: 4,
+          color: '#fbbf24',
+        },
+        {
+          id: 'negative',
+          title: 'Kall dag',
+          category: 'Väder',
+          startMs: CENTER + 14 * DAY_MS,
+          endMs: CENTER + 14 * DAY_MS + 30 * 60 * 1000,
+          value: -6,
+          color: '#38bdf8',
+        },
+      ],
+      window,
+      maxMetricValue: 4,
+      minMetricValue: -6,
+      selectedEventId: null,
+      nowMs: CENTER,
+    });
+    const zeroY = createMetricScale({ min: -6, max: 4 }, frame.plotHeight)(0);
+    expect(scene.valueMin).toBe(-6);
+    expect(scene.valueMax).toBe(4);
+    expect(zeroY).toBeGreaterThan(0);
+    const positive = scene.intervals.find((mark) => mark.id === 'positive');
+    const negative = scene.intervals.find((mark) => mark.id === 'negative');
+    expect(positive?.y0).toBeCloseTo(zeroY, 5);
+    expect(negative?.y0).toBeCloseTo(zeroY, 5);
+    expect(positive?.y1 ?? 0).toBeGreaterThan(zeroY);
+    expect(negative?.y1 ?? Infinity).toBeLessThan(zeroY);
+    expect(negative?.y1 ?? -1).toBeGreaterThanOrEqual(0);
+    const line = scene.marks.find(
+      (mark) => mark.kind === 'line' && mark.fill !== undefined,
+    );
+    expect(line?.kind === 'line' ? line.base : -1).toBeCloseTo(zeroY, 5);
+    expect(scene.days.every((day) => day.y1 <= 0 && day.y0 < 0)).toBe(true);
+    expect(() => GogSceneSchema.parse(scene)).not.toThrow();
+  });
+
+  it('handles an all-negative metric with zero at the top of the plot', () => {
+    const { frame, window } = flatFrame();
+    const scene = buildWheelScene({
+      frame,
+      events: [
+        {
+          id: 'cold',
+          title: 'Kall dag',
+          category: 'Väder',
+          startMs: CENTER,
+          endMs: CENTER + 30 * 60 * 1000,
+          value: -5,
+          color: '#38bdf8',
+        },
+      ],
+      window,
+      maxMetricValue: 0,
+      minMetricValue: -5,
+      selectedEventId: null,
+      nowMs: CENTER,
+    });
+    expect(scene.valueMin).toBe(-5);
+    expect(scene.valueMax).toBe(0);
+    const zeroY = createMetricScale({ min: -5, max: 0 }, frame.plotHeight)(0);
+    const cold = scene.intervals.find((mark) => mark.id === 'cold');
+    expect(cold?.y0).toBeCloseTo(zeroY, 5);
+    expect(cold?.y1 ?? Infinity).toBeLessThan(zeroY);
+    expect(cold?.y1 ?? -1).toBeGreaterThanOrEqual(0);
     expect(() => GogSceneSchema.parse(scene)).not.toThrow();
   });
 });

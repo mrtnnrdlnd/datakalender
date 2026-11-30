@@ -11,7 +11,7 @@ import {
   timeToX,
   type ProjectionFrame,
 } from './projection';
-import { createMetricScale } from './scales';
+import { createMetricScale, normalizeMetricDomain } from './scales';
 import {
   type AreaMark,
   type CalendarDayMark,
@@ -38,6 +38,8 @@ export interface BuildSceneInput {
   events: readonly VizEvent[];
   window: { from: string; to: string };
   maxMetricValue: number;
+  /** Lowest event value in the window; negative values are drawn below zero. */
+  minMetricValue?: number;
   selectedEventId: string | null;
   nowMs: number;
 }
@@ -157,7 +159,7 @@ function dominantCategory(day: DayStats): string | null {
 
 /** Builds the GoG scene in data space. Rendering and hit-testing stay separate. */
 export function buildWheelScene(input: BuildSceneInput): GogScene {
-  const { frame, events, window, maxMetricValue, selectedEventId } = input;
+  const { frame, events, window, maxMetricValue, minMetricValue = 0, selectedEventId } = input;
   const fromMs = Date.parse(window.from);
   const toMs = Date.parse(window.to);
   // Render extra periods outside the viewport so cells and series slide in from
@@ -214,15 +216,23 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   }
 
   const periods = periodStartsBetween(sceneFromMs, sceneToMs + periodMs, periodDays);
-  let maxPeriod = 1;
+  let maxPeriod = 0;
+  let minPeriod = 0;
   for (const series of byPeriod.values()) {
     for (const periodStartMs of periods) {
       const sum = series.get(periodStartMs) ?? 0;
       if (sum > maxPeriod) maxPeriod = sum;
+      if (sum < minPeriod) minPeriod = sum;
     }
   }
-  const scaleMax = Math.max(1, maxMetricValue, maxPeriod);
-  const metricScale = createMetricScale(scaleMax, frame.plotHeight);
+  const metricDomain = normalizeMetricDomain({
+    min: Math.min(0, minMetricValue, minPeriod),
+    max: Math.max(0, maxMetricValue, maxPeriod),
+  });
+  const metricScale = createMetricScale(metricDomain, frame.plotHeight);
+  // Positive values extend up from the zero line and negative values down; the
+  // calendar band stays below the baseline at y < 0.
+  const zeroY = metricScale(0);
 
   const eventPeriodSum = new Map<string, number>();
   for (const event of events) {
@@ -286,6 +296,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
       dash: [],
       fill: index === 0 ? colorByCategory.get(category) : undefined,
       fillOpacity: 0.24,
+      base: zeroY,
       selected: false,
     });
   });
@@ -500,14 +511,20 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
       Math.max(event.endMs ?? event.startMs + MIN_EVENT_MS, event.startMs + MIN_EVENT_MS),
     );
     const end = Math.max(rawEnd, start + Math.max(4, frame.pixelsPerDay * 0.5));
-    const seriesY = Math.max(metricScale(eventPeriodSum.get(event.id) ?? 0), 0);
+    const periodSum = eventPeriodSum.get(event.id) ?? 0;
+    const seriesY = metricScale(periodSum);
+    // Keep very small bars visible without letting the minimum-height rule
+    // push a negative value above the zero line (or vice versa).
+    let barY = seriesY;
+    if (periodSum > 0) barY = Math.max(seriesY, zeroY + 2);
+    else if (periodSum < 0) barY = Math.min(seriesY, zeroY - 2);
     const selected = event.id === selectedEventId;
     intervals.push({
       kind: 'interval',
       x0: start,
       x1: end,
-      y0: 0,
-      y1: Math.max(seriesY, event.value > 0 ? 2 : 0),
+      y0: zeroY,
+      y1: barY,
       fill: event.color,
       opacity: 1,
       id: event.id,
@@ -540,5 +557,5 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     ...points,
   ];
 
-  return { marks, intervals, labels, days, valueMax: scaleMax };
+  return { marks, intervals, labels, days, valueMin: metricDomain.min, valueMax: metricDomain.max };
 }
