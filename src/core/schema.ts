@@ -96,10 +96,14 @@ export const AppViewSchema = z.object({
 
 export type AppView = z.infer<typeof AppViewSchema>;
 
+export type ReasoningLevel = 'auto' | 'low' | 'medium' | 'high';
+
 export interface AppConfig {
   provider: 'openai' | 'anthropic' | 'google' | 'deepseek';
   apiKey: string;
   model: string;
+  /** Hur mycket modellen får resonera innan den svarar. 'auto' = leverantörens standard. */
+  reasoning?: ReasoningLevel;
   githubToken?: string;
   githubOwner?: string;
   githubRepo?: string;

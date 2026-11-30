@@ -1,46 +1,60 @@
 import React, { useState } from 'react';
-import { CoreMessage } from 'ai';
 import { MessageSquare, Send, ChevronDown, Loader2 } from 'lucide-react';
 import { runAgentTurn } from '../core/agent';
+import {
+  appendAssistantMessage,
+  appendUserMessage,
+  ChatSession,
+  createChatSession,
+} from '../core/chatSession';
 import { useAppStore } from '../state/store';
-
-interface UiMessage {
-  role: 'user' | 'assistant';
-  text: string;
-}
 
 export const ChatDrawer: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [history, setHistory] = useState<CoreMessage[]>([]);
-  const [messages, setMessages] = useState<UiMessage[]>([
-    {
-      role: 'assistant',
-      text: 'Fråga mig om din kalenderdata, be mig logga nya händelser eller visa grafer och årshjulsvyer.',
-    },
-  ]);
+  const [sessions, setSessions] = useState<Record<string, ChatSession>>({});
+  const [busyViewId, setBusyViewId] = useState<string | null>(null);
+
+  const activeViewId = useAppStore((s) => s.activeViewId);
+  const activeViewName = useAppStore(
+    (s) => s.views.find((view) => view.id === s.activeViewId)?.name ?? 'Vy'
+  );
 
   const reloadAtoms = useAppStore((s) => s.reloadAtoms);
   const applyViewSpec = useAppStore((s) => s.applyViewSpec);
   const activateViewByName = useAppStore((s) => s.activateViewByName);
   const createView = useAppStore((s) => s.createView);
 
+  // Varje vy har sin egen chatt: historiken som skickas till modellen är bara
+  // den här vyns, så samtal i andra vyer läcker inte in i kontexten. Medan ett
+  // svar pågår stannar chatten kvar i vyn som frågan ställdes i.
+  const displayViewId = busyViewId ?? activeViewId;
+  const displayViewName = useAppStore(
+    (s) => s.views.find((view) => view.id === displayViewId)?.name ?? activeViewName
+  );
+  const session = sessions[displayViewId] ?? createChatSession();
+  const busy = busyViewId !== null;
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const prompt = input.trim();
-    if (!prompt || loading) return;
+    if (!prompt || busy) return;
+
+    const state = useAppStore.getState();
+    const viewId = state.activeViewId;
+    const asked = appendUserMessage(sessions[viewId] ?? createChatSession(), prompt);
 
     setInput('');
-    setLoading(true);
-    const nextHistory: CoreMessage[] = [...history, { role: 'user', content: prompt }];
-    setMessages((m) => [...m, { role: 'user', text: prompt }]);
+    setSessions((prev) => ({
+      ...prev,
+      [viewId]: appendUserMessage(prev[viewId] ?? createChatSession(), prompt),
+    }));
+    setBusyViewId(viewId);
 
     try {
-      const state = useAppStore.getState();
-      const activeView = state.views.find((view) => view.id === state.activeViewId);
+      const activeView = state.views.find((view) => view.id === viewId);
 
-      const result = await runAgentTurn(nextHistory, {
+      const result = await runAgentTurn(asked.history, {
         view: activeView
           ? {
               name: activeView.name,
@@ -59,19 +73,24 @@ export const ChatDrawer: React.FC = () => {
         onSwitchView: activateViewByName,
         onCreateView: createView,
       });
+
       const replyText = result.text || 'Klart.';
-      setHistory([...nextHistory, ...result.response.messages]);
-      setMessages((m) => [...m, { role: 'assistant', text: replyText }]);
+      setSessions((prev) => ({
+        ...prev,
+        [viewId]: appendAssistantMessage(
+          prev[viewId] ?? asked,
+          result.response.messages,
+          replyText
+        ),
+      }));
     } catch (err) {
-      setMessages((m) => [
-        ...m,
-        {
-          role: 'assistant',
-          text: err instanceof Error ? err.message : 'Kunde inte nå LLM-agenten.',
-        },
-      ]);
+      const text = err instanceof Error ? err.message : 'Kunde inte nå LLM-agenten.';
+      setSessions((prev) => ({
+        ...prev,
+        [viewId]: appendAssistantMessage(prev[viewId] ?? asked, [], text),
+      }));
     } finally {
-      setLoading(false);
+      setBusyViewId(null);
     }
   };
 
@@ -93,18 +112,23 @@ export const ChatDrawer: React.FC = () => {
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 flex max-h-[75vh] flex-col rounded-t-2xl border-t border-zinc-800 bg-zinc-950/95 shadow-2xl backdrop-blur">
-      <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-        <span className="text-sm font-semibold text-zinc-100">Kalender-agent (BYOK)</span>
+      <div className="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 text-sm font-semibold text-zinc-100">Kalender-agent</span>
+          <span className="truncate rounded-full border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-400">
+            {displayViewName}
+          </span>
+        </div>
         <button
           onClick={() => setOpen(false)}
-          className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+          className="shrink-0 rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
         >
           <ChevronDown className="h-5 w-5" />
         </button>
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-        {messages.map((m, idx) => (
+        {session.messages.map((m, idx) => (
           <div
             key={idx}
             className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap ${
@@ -116,7 +140,7 @@ export const ChatDrawer: React.FC = () => {
             {m.text}
           </div>
         ))}
-        {loading && (
+        {busyViewId === displayViewId && (
           <div className="flex items-center gap-2 text-xs text-zinc-400">
             <Loader2 className="h-4 w-4 animate-spin" />
             <span>Analyserar i DuckDB...</span>
@@ -137,7 +161,7 @@ export const ChatDrawer: React.FC = () => {
         />
         <button
           type="submit"
-          disabled={loading}
+          disabled={busy}
           className="rounded-xl bg-sky-500 p-2.5 text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
         >
           <Send className="h-4 w-4" />

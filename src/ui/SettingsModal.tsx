@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { X, Database, Save, RefreshCw, Trash2, Zap } from 'lucide-react';
-import { AppConfig, DEFAULT_MODELS, DataConnection } from '../core/schema';
+import { AppConfig, DEFAULT_MODELS, DataConnection, ReasoningLevel } from '../core/schema';
 import { getConfig, saveConfig } from '../core/storage';
 import { deleteDemoAtoms } from '../core/demoActions';
 import { testProviderConnection } from '../core/providers';
+import { REASONING_LABELS } from '../core/reasoning';
 import {
   deleteConnection,
   getConnections,
@@ -20,6 +21,7 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
     provider: 'openai',
     apiKey: '',
     model: DEFAULT_MODELS.openai,
+    reasoning: 'auto',
     githubToken: '',
     githubOwner: '',
     githubRepo: '',
@@ -256,6 +258,28 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
                 {connectionTest.text}
               </p>
             )}
+          </div>
+
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Resonemangsnivå</label>
+            <select
+              value={form.reasoning ?? 'auto'}
+              onChange={(e) =>
+                setForm({ ...form, reasoning: e.target.value as ReasoningLevel })
+              }
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-100"
+            >
+              {Object.entries(REASONING_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-zinc-500">
+              {form.provider === 'deepseek'
+                ? 'DeepSeek styr resonemang med modellvalet: använd deepseek-reasoner i modellfältet. Nivån här påverkar inte DeepSeek.'
+                : 'Gäller modeller som stöder resonemang: OpenAI o-serien/GPT-5, Claude 3.7/4 och Gemini 2.5. Automatisk lämnar valet till leverantören.'}
+            </p>
           </div>
 
           <hr className="border-zinc-800 my-2" />
