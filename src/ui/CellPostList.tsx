@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { CalendarPlus, X } from 'lucide-react';
+import { CalendarPlus, Pencil, X } from 'lucide-react';
 import type { Atom } from '../core/schema';
 import { useAppStore } from '../state/store';
 
@@ -32,7 +32,7 @@ function valuesLabel(atom: Atom): string {
 /** Väljare när flera poster ligger i samma kalendercell. */
 export const CellPostList: React.FC = () => {
   const selection = useAppStore((s) => s.cellSelection);
-  const selectAtom = useAppStore((s) => s.selectAtom);
+  const openEventEdit = useAppStore((s) => s.openEventEdit);
   const closeCellSelection = useAppStore((s) => s.closeCellSelection);
   const openEventDraft = useAppStore((s) => s.openEventDraft);
 
@@ -69,7 +69,9 @@ export const CellPostList: React.FC = () => {
             <h2 className="text-base font-semibold text-zinc-100">
               {cellLabel(selection.startMs, selection.endMs)}
             </h2>
-            <p className="text-xs text-zinc-500">{atoms.length} poster</p>
+            <p className="text-xs text-zinc-500">
+              {atoms.length === 1 ? '1 post' : `${atoms.length} poster`}
+            </p>
           </div>
           <button
             type="button"
@@ -88,14 +90,18 @@ export const CellPostList: React.FC = () => {
               <button
                 key={atom.id}
                 type="button"
-                onClick={() => selectAtom(atom)}
+                onClick={() => openEventEdit(atom)}
+                title="Redigera posten"
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-left hover:border-sky-500/50 hover:bg-zinc-800"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-sm font-medium text-zinc-100">
                     {atom.note || 'Namnlös post'}
                   </span>
-                  <span className="shrink-0 text-xs text-zinc-400">{timeLabel(atom)}</span>
+                  <span className="flex shrink-0 items-center gap-1 text-xs text-zinc-400">
+                    {timeLabel(atom)}
+                    <Pencil className="h-3 w-3 text-zinc-500" />
+                  </span>
                 </div>
                 <div className="mt-1 flex items-center gap-2">
                   <span className="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-400">

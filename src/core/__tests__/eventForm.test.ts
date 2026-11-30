@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Atom } from '../schema';
-import { composeEventAtom, parseMetricRows } from '../eventForm';
+import { composeEventAtom, deleteEventAtom, parseMetricRows } from '../eventForm';
 
 const existing: Atom = {
   id: 'a1',
@@ -73,6 +73,15 @@ describe('composeEventAtom', () => {
     expect(atom.end).toBe('2026-11-30T11:00:00.000Z');
     expect(atom.updated_at).toBe('2026-11-30T12:00:00.000Z');
     expect(atom.deleted_at).toBeNull();
+  });
+
+  it('mjukraderar med samma id och behåller värdena', () => {
+    const atom = deleteEventAtom(existing, '2026-12-01T00:00:00.000Z');
+
+    expect(atom.id).toBe(existing.id);
+    expect(atom.updated_at).toBe('2026-12-01T00:00:00.000Z');
+    expect(atom.deleted_at).toBe('2026-12-01T00:00:00.000Z');
+    expect(atom.values).toEqual(existing.values);
   });
 
   it('skapar en ny atom utan titel och slut', () => {

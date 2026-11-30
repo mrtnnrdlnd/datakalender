@@ -39,6 +39,15 @@ export function parseMetricRows(rows: MetricRow[]): MetricParseResult {
  * Bygger atomen som skrivs. Vid redigering behålls id, taggar och tidszon, och
  * `updated_at` får en ny tid så att DuckDB-vyn väljer den nya raden.
  */
+/** Mjuk radering: samma post med deleted_at satt, så DuckDB-vyn filtrerar bort den. */
+export function deleteEventAtom(atom: Atom, now: string): Atom {
+  return AtomSchema.parse({
+    ...atom,
+    updated_at: now,
+    deleted_at: now,
+  });
+}
+
 export function composeEventAtom(options: {
   existing?: Atom;
   id: string;

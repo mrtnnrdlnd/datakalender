@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarPlus, Pencil, Plus, X } from 'lucide-react';
+import { CalendarPlus, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { EventDraft } from '../core/eventDraft';
-import { composeEventAtom, parseMetricRows, MetricRow } from '../core/eventForm';
+import {
+  composeEventAtom,
+  deleteEventAtom,
+  parseMetricRows,
+  MetricRow,
+} from '../core/eventForm';
 import { appendAtoms } from '../core/storage';
 import { useAppStore } from '../state/store';
 
@@ -172,6 +177,27 @@ const EventComposerForm: React.FC<{ draft: EventDraft }> = ({ draft }) => {
     }
   };
 
+  const handleDelete = async () => {
+    if (!editing || saving) return;
+    const label = editing.note?.trim() || 'posten';
+    if (!window.confirm(`Ta bort ${label}?`)) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      const now = new Date().toISOString();
+      await appendAtoms([deleteEventAtom(editing, now)]);
+
+      const state = useAppStore.getState();
+      await state.reloadAtoms();
+      state.selectAtom(null);
+      state.closeEventDraft();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Kunde inte ta bort händelsen.');
+      setSaving(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center sm:p-4"
@@ -315,21 +341,37 @@ const EventComposerForm: React.FC<{ draft: EventDraft }> = ({ draft }) => {
           </p>
         )}
 
-        <div className="mt-4 flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={closeEventDraft}
-            className="rounded-xl border border-zinc-700 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
-          >
-            Avbryt
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
-          >
-            {saving ? 'Sparar…' : editing ? 'Spara ändringar' : 'Spara händelse'}
-          </button>
+        <div className="mt-4 flex items-center justify-between gap-2">
+          {editing ? (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={saving}
+              className="flex items-center gap-1.5 rounded-xl border border-red-500/30 px-3 py-2 text-xs font-medium text-red-400 hover:bg-red-500/10 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Ta bort
+            </button>
+          ) : (
+            <span />
+          )}
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={closeEventDraft}
+              className="rounded-xl border border-zinc-700 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+            >
+              Avbryt
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
+            >
+              {saving ? 'Sparar…' : editing ? 'Spara ändringar' : 'Spara händelse'}
+            </button>
+          </div>
         </div>
       </form>
     </div>

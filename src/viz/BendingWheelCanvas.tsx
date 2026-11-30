@@ -272,17 +272,20 @@ export const BendingWheelCanvas: React.FC = () => {
           selectAtom(null);
           return;
         }
-        if (
-          hit.atoms &&
-          hit.atoms.length > 1 &&
-          hit.cellStartMs !== undefined &&
-          hit.cellEndMs !== undefined
-        ) {
-          openCellSelection(hit.atoms, hit.cellStartMs, hit.cellEndMs);
+        if (hit.atoms && hit.atoms.length > 0) {
+          const first = hit.atoms[0];
+          const startMs = hit.cellStartMs ?? Date.parse(first.start);
+          const endMs =
+            hit.cellEndMs ??
+            (first.end ? Date.parse(first.end) : startMs + 3_600_000);
+          openCellSelection(hit.atoms, startMs, endMs);
           return;
         }
         if (hit.atom) {
-          selectAtom(hit.atom);
+          // Grafpunkt utan kalendercell: visa samma listvy med en post.
+          const startMs = Date.parse(hit.atom.start);
+          const endMs = hit.atom.end ? Date.parse(hit.atom.end) : startMs + 3_600_000;
+          openCellSelection([hit.atom], startMs, endMs);
           return;
         }
         if (hit.cellStartMs !== undefined && hit.cellEndMs !== undefined) {

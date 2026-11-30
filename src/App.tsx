@@ -11,7 +11,6 @@ import { useAppStore } from './state/store';
 import { refreshDueConnections } from './core/connections';
 import { defaultEventRange } from './core/eventDraft';
 import { BendingWheelCanvas } from './viz/BendingWheelCanvas';
-import { EventInspector } from './ui/EventInspector';
 import { EventComposer } from './ui/EventComposer';
 import { CellPostList } from './ui/CellPostList';
 import { ChatDrawer } from './ui/ChatDrawer';
@@ -138,7 +137,6 @@ export const App: React.FC = () => {
         <BendingWheelCanvas />
       </main>
 
-      <EventInspector />
       <EventComposer />
       <CellPostList />
       <ChatDrawer />

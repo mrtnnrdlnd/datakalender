@@ -319,6 +319,7 @@ export const useAppStore = create<AppState>()(
             : startMs + 3_600_000,
         atom,
       },
+      selectedAtom: atom,
       cellSelection: null,
     });
   },
