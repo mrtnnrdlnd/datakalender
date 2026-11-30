@@ -3,6 +3,15 @@ import { computeCellColors, DayColor } from './cellColor';
 
 export interface CellValue {
   value: number;
+  /** Antal atomer som räknats in i cellen (för mean/count). */
+  count: number;
+  primaryAtom?: Atom;
+}
+
+/** En enskild post i ett spår med aggregate: 'none'. */
+export interface LayerPoint {
+  timeMs: number;
+  value: number;
   primaryAtom?: Atom;
 }
 
@@ -10,6 +19,7 @@ export interface WheelData {
   cellAtoms: Map<string, Atom[]>;
   cellColors: Map<string, DayColor>;
   layerValues: Map<string, Map<string, CellValue>>;
+  layerPoints: Map<string, LayerPoint[]>;
 }
 
 export function indexAtomsByCell(atoms: Atom[], cellMs: number): Map<string, Atom[]> {
@@ -38,11 +48,34 @@ function valueForAtom(atom: Atom, metric: string | undefined): number {
   return values.length > 0 ? values[0] : 1;
 }
 
+function aggregateValue(
+  mode: NonNullable<GogLayer['aggregate']>,
+  sum: number,
+  count: number,
+  min: number,
+  max: number
+): number {
+  switch (mode) {
+    case 'mean':
+      return count > 0 ? sum / count : 0;
+    case 'min':
+      return count > 0 ? min : 0;
+    case 'max':
+      return count > 0 ? max : 0;
+    case 'count':
+      return count;
+    case 'sum':
+    default:
+      return sum;
+  }
+}
+
 /**
  * Förberäknar allt som inte beror på panorering/zoom:
  * - atomindex per cell (för färger och träffytor)
  * - cellfärger (mix, mängd, temperatur)
- * - summerat värde per cell och lager (för de yttre grafspåren)
+ * - aggregerat värde per cell och lager (sum/mean/min/max/count)
+ * - enskilda punkter per lager när spåret är satt till aggregate: 'none'
  *
  * Resultatet återanvänds mellan frames så att panering bara behöver räkna
  * om skärmpositioner.
@@ -55,30 +88,58 @@ export function prepareWheelData(
   const cellAtoms = indexAtomsByCell(atoms, cellMs);
   const cellColors = computeCellColors(cellAtoms, layers);
   const layerValues = new Map<string, Map<string, CellValue>>();
+  const layerPoints = new Map<string, LayerPoint[]>();
 
   for (const layer of layers) {
-    const cellMap = layer.stream
-      ? indexAtomsByCell(
-          atoms.filter((atom) => atom.stream === layer.stream),
-          cellMs
-        )
-      : cellAtoms;
+    const aggregate = layer.aggregate ?? 'sum';
+    const atomsForLayer = layer.stream
+      ? atoms.filter((atom) => atom.stream === layer.stream)
+      : atoms;
+
+    if (aggregate === 'none') {
+      const points = atomsForLayer
+        .map((atom) => ({
+          timeMs: Date.parse(atom.start),
+          value: valueForAtom(atom, layer.metric),
+          primaryAtom: atom,
+        }))
+        .filter((point) => Number.isFinite(point.timeMs) && Number.isFinite(point.value))
+        .sort((a, b) => a.timeMs - b.timeMs);
+
+      layerPoints.set(layer.id, points);
+      layerValues.set(layer.id, new Map());
+      continue;
+    }
+
+    const cellMap = layer.stream ? indexAtomsByCell(atomsForLayer, cellMs) : cellAtoms;
     const values = new Map<string, CellValue>();
 
     for (const [key, atomsInCell] of cellMap) {
-      let value = 0;
+      let sum = 0;
+      let count = 0;
+      let min = Infinity;
+      let max = -Infinity;
       let primaryAtom: Atom | undefined;
 
       for (const atom of atomsInCell) {
         if (!primaryAtom) primaryAtom = atom;
-        value += valueForAtom(atom, layer.metric);
+        const value = valueForAtom(atom, layer.metric);
+        sum += value;
+        count += 1;
+        if (value < min) min = value;
+        if (value > max) max = value;
       }
 
-      values.set(key, { value, primaryAtom });
+      values.set(key, {
+        value: aggregateValue(aggregate, sum, count, min, max),
+        count,
+        primaryAtom,
+      });
     }
 
     layerValues.set(layer.id, values);
+    layerPoints.set(layer.id, []);
   }
 
-  return { cellAtoms, cellColors, layerValues };
+  return { cellAtoms, cellColors, layerValues, layerPoints };
 }

@@ -157,6 +157,11 @@ function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
+/** Datavärde som kort text: 4.2, 12, 0.35 … */
+function formatValue(value: number, decimals: number): string {
+  return String(Number(value.toFixed(decimals)));
+}
+
 function drawCurvedText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -551,54 +556,117 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
     drawCellLabels(ctx, cellLabels, xMid, geom, fontSize);
   }
 
-  // 3. Yttre Grammar of Graphics-spår: alla lager delar samma grafyta
-  const bandInner = calThickness + 6;
-  const bandOuter = calThickness + plotThickness - 6;
-  // Vid extremt täta kolumner (t.ex. timläget i årsöversikt) samplas grafen
-  // istället för att skapa tusentals punkter varje frame.
+  // 3. Yttre Grammar of Graphics-spår: lagren delar grafyta, men varje yTrack
+  //    får en egen rad i bandet.
+  const trackCount = Math.max(
+    1,
+    ...layers.map((layer) => Math.max(0, Math.floor(layer.yTrack ?? 0)) + 1)
+  );
+  const trackHeight = plotThickness / trackCount;
+  // Marginalen krymper när bandet delas i många spår, så att raden alltid får plats.
+  const trackMargin = Math.min(6, trackHeight * 0.18);
+
+  // Vid extremt täta kolumner (t.ex. timläget i årsöversikt) samplas den
+  // aggregerade serien i stället för att skapa tusentals punkter varje frame.
   const maxSeriesPoints = 1200;
   const seriesStride = Math.max(1, Math.ceil((halfColumns * 2) / maxSeriesPoints));
+
   const seriesForLayer = (
     layer: GogLayer
-  ): { xMid: number; value: number; primaryAtom?: Atom }[] => {
+  ): { x: number; value: number; primaryAtom?: Atom }[] => {
+    const aggregate = layer.aggregate ?? 'sum';
+
+    if (aggregate === 'none') {
+      // Varje post ritas för sig, på sin egen tid — även i vecko-/dygnsvy.
+      const minX = -halfColumns * columnWidth;
+      const maxX = halfColumns * columnWidth;
+      return (data.layerPoints.get(layer.id) ?? [])
+        .map((point) => ({
+          x: ((point.timeMs - centerTime) / columnMs) * columnWidth,
+          value: point.value,
+          primaryAtom: point.primaryAtom,
+        }))
+        .filter((point) => point.x >= minX && point.x <= maxX);
+    }
+
     const cellValues = data.layerValues.get(layer.id);
-    const series: { xMid: number; value: number; primaryAtom?: Atom }[] = [];
+    const series: { x: number; value: number; primaryAtom?: Atom }[] = [];
 
     for (let c = -halfColumns; c < halfColumns; c += seriesStride) {
       const columnStartMs = centerColumnMs + c * columnMs;
-      const xMid = ((columnStartMs - centerTime) / columnMs) * columnWidth + columnWidth * 0.5;
-      let value = 0;
+      const x = ((columnStartMs - centerTime) / columnMs) * columnWidth + columnWidth * 0.5;
+      // Kolumnen summerar sina celler enligt spårets aggregering: mean viktas
+      // med antalet poster, min/max tar ytterligheterna och sum/count summerar.
+      let total = 0;
+      let count = 0;
+      let min = Infinity;
+      let max = -Infinity;
       let primaryAtom: Atom | undefined;
 
       for (let ringIndex = 0; ringIndex < rings; ringIndex++) {
         const cellStartMs = columnStartMs + ringIndex * cellMs;
         const cellKey = String(Math.floor(cellStartMs / cellMs));
         const cell = cellValues?.get(cellKey);
-        if (cell) {
-          value += cell.value;
-          if (!primaryAtom) primaryAtom = cell.primaryAtom;
+        if (!cell) continue;
+
+        if (!primaryAtom) primaryAtom = cell.primaryAtom;
+        if (aggregate === 'mean') {
+          total += cell.value * cell.count;
+          count += cell.count;
+        } else if (aggregate === 'min') {
+          min = Math.min(min, cell.value);
+        } else if (aggregate === 'max') {
+          max = Math.max(max, cell.value);
+        } else {
+          total += cell.value;
         }
       }
 
-      series.push({ xMid, value, primaryAtom });
+      const value =
+        aggregate === 'mean'
+          ? count > 0
+            ? total / count
+            : 0
+          : aggregate === 'min'
+            ? Number.isFinite(min)
+              ? min
+              : 0
+            : aggregate === 'max'
+              ? Number.isFinite(max)
+                ? max
+                : 0
+              : total;
+
+      series.push({ x, value, primaryAtom });
     }
 
     return series;
   };
 
   for (const layer of layers) {
+    const aggregate = layer.aggregate ?? 'sum';
+    const trackIndex = Math.max(0, Math.floor(layer.yTrack ?? 0));
+    const bandInner = calThickness + trackIndex * trackHeight + trackMargin;
+    const bandOuter = calThickness + (trackIndex + 1) * trackHeight - trackMargin;
+
     const series = seriesForLayer(layer);
-    const values = series.map((s) => s.value);
-    const maxValue = Math.max(1, ...values);
-    const minValue = Math.min(0, ...values);
-    const yScale = scaleLinear().domain([minValue, maxValue]).range([bandInner, bandOuter]);
-    const zeroY = yScale(0);
+    const values = series.map((point) => point.value);
+    // reduce i stället för spread: "none" kan ge tiotusentals punkter.
+    const valueMin = values.reduce((min, value) => Math.min(min, value), 0);
+    const valueMax = values.reduce((max, value) => Math.max(max, value), 1);
+    const rawMin = layer.yMin ?? valueMin;
+    const rawMax = layer.yMax ?? valueMax;
+    const domainMin = Math.min(rawMin, rawMax);
+    const domainMax = Math.max(rawMin, rawMax) > domainMin ? Math.max(rawMin, rawMax) : domainMin + 1;
+
+    const yScale = scaleLinear().domain([domainMin, domainMax]).range([bandInner, bandOuter]);
+    const zeroY = yScale(Math.min(Math.max(0, domainMin), domainMax));
     const points = series
-      .filter((s) => s.value !== 0)
-      .map((s) => ({
-        ...s,
-        yVal: yScale(s.value),
-        screen: projectPoint(s.xMid, yScale(s.value), geom),
+      .filter((point) => (aggregate === 'none' ? true : point.value !== 0))
+      .map((point) => ({
+        ...point,
+        yVal: yScale(point.value),
+        screen: projectPoint(point.x, yScale(point.value), geom),
       }));
 
     if (points.length === 0) continue;
@@ -613,7 +681,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
     if (layer.mark === 'interval') {
       ctx.lineWidth = Math.max(2, Math.min(columnWidth * 0.55, plotThickness * 0.35));
       for (const pt of points) {
-        const base = projectPoint(pt.xMid, zeroY, geom);
+        const base = projectPoint(pt.x, zeroY, geom);
         ctx.beginPath();
         ctx.moveTo(base.sx, base.sy);
         ctx.lineTo(pt.screen.sx, pt.screen.sy);
@@ -658,7 +726,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
       if (layer.mark === 'area') {
         ctx.globalAlpha = 0.14;
         for (let i = points.length - 1; i >= 0; i--) {
-          const base = projectPoint(points[i].xMid, zeroY, geom);
+          const base = projectPoint(points[i].x, zeroY, geom);
           ctx.lineTo(base.sx, base.sy);
         }
         ctx.closePath();
@@ -667,12 +735,47 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
       }
     }
 
+    // Datalabels: värdetext vid varje punkt (hoppas över om det är för många).
+    if (layer.showLabels && points.length <= 200) {
+      const decimals = layer.labelDecimals ?? 1;
+      ctx.font = '600 9px ui-sans-serif, system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.92)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const pt of points) {
+        const labelPos = projectPoint(pt.x, pt.yVal + 10, geom);
+        ctx.fillText(formatValue(pt.value, decimals), labelPos.sx, labelPos.sy);
+      }
+    }
+
+    // Värdeaxel: min/mitt/max-etiketter längs en radiell axel vid mitten av tiden.
+    if (layer.showAxis) {
+      const decimals = layer.labelDecimals ?? 1;
+      const ticks = [domainMin, (domainMin + domainMax) / 2, domainMax];
+      ctx.font = '600 9px ui-sans-serif, system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.95)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+      ctx.lineWidth = 1;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      for (const tick of ticks) {
+        const y = yScale(tick);
+        const pos = projectPoint(0, y, geom);
+        const tickEnd = projectPoint(0, y + 4, geom);
+        ctx.beginPath();
+        ctx.moveTo(pos.sx, pos.sy);
+        ctx.lineTo(tickEnd.sx, tickEnd.sy);
+        ctx.stroke();
+        ctx.fillText(formatValue(tick, decimals), pos.sx + 5, pos.sy);
+      }
+    }
+
     for (const pt of points) {
       if (pt.primaryAtom) {
         hitBoxes.push({
           atom: pt.primaryAtom,
-          x0: pt.xMid - columnWidth * 0.45,
-          x1: pt.xMid + columnWidth * 0.45,
+          x0: pt.x - columnWidth * 0.45,
+          x1: pt.x + columnWidth * 0.45,
           y0: pt.yVal - Math.max(4, Math.min(10, plotThickness * 0.06)),
           y1: pt.yVal + Math.max(4, Math.min(10, plotThickness * 0.06)),
         });

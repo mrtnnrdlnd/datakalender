@@ -20,6 +20,10 @@ export const AtomMutationSchema = AtomSchema.partial({
   updated_at: true,
 });
 
+/** Hur ett spårs värden räknas per cell. `none` ritar varje post för sig. */
+export const GogAggregateSchema = z.enum(['sum', 'mean', 'min', 'max', 'count', 'none']);
+export type GogAggregate = z.infer<typeof GogAggregateSchema>;
+
 export const GogLayerSchema = z.object({
   id: z.string(),
   mark: z.enum(['interval', 'point', 'area', 'rule', 'line']),
@@ -27,6 +31,14 @@ export const GogLayerSchema = z.object({
   metric: z.string().optional(),
   color: z.string().optional(),
   yTrack: z.number().default(0),
+  aggregate: GogAggregateSchema.optional().describe(
+    "sum (standard) | mean | min | max | count | none. 'none' ritar varje post för sig i stället för att summeras per cell — även i vecko- och dygnsvy."
+  ),
+  yMin: z.number().optional().describe('Låst nedre gräns för spårets skala (annars anpassas den till datan).'),
+  yMax: z.number().optional().describe('Låst övre gräns för spårets skala.'),
+  showLabels: z.boolean().optional().describe('Visa värdetext vid punkter/staplar.'),
+  labelDecimals: z.number().int().min(0).max(3).optional().describe('Antal decimaler i datalabels (standard 1).'),
+  showAxis: z.boolean().optional().describe('Visa värdeaxel med min/mitt/max-etiketter för spåret.'),
 });
 
 export type GogLayer = z.infer<typeof GogLayerSchema>;

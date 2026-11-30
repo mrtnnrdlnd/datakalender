@@ -103,7 +103,8 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `   Tidskolumnerna start, "end" och updated_at är TIMESTAMPTZ. Använd timezone(tz, start) eller start AT TIME ZONE 'Europe/Stockholm' — epoch_ms(start) ger BIGINT och kan inte användas med AT TIME ZONE.`,
     `2. Använd mutate_atoms med dry_run=true först och be om bekräftelse innan du skriver med dry_run=false.`,
     `3. Visualisera alltid i årshjulets yttre GoG-band med set_view — rita aldrig grafer som bilder, tabeller eller ASCII i chatten.`, 
-    `   wheel.tracks: [{ id, mark, stream, metric, color, yTrack }]. mark är 'line' | 'area' | 'point' | 'interval' | 'rule'; yTrack skiljer staplade spår (0, 1, 2 …); metric är nyckeln i Atom.values (t.ex. 'temp_c').`,
+    `   wheel.tracks: [{ id, mark, stream, metric, color, yTrack }]. mark är 'line' | 'area' | 'point' | 'interval' | 'rule'; yTrack ger spåret en egen rad i bandet (0, 1, 2 …); metric är nyckeln i Atom.values (t.ex. 'temp_c').`,
+    `   Spårets inställningar: aggregate ('sum' standard | 'mean' | 'min' | 'max' | 'count' | 'none'). 'none' ritar varje post för sig, även när kalendern visas i dagar eller veckor, i stället för att summeras per cell. yMin/yMax låser skalans gränser, showLabels + labelDecimals visar värdetext vid punkterna och showAxis visar min/mitt/max på en värdeaxel.`,
     `   wheel.tracks ersätter vyns lager — skicka med alla spår som ska finnas kvar, inte bara det nya.`,
     `   wheel.calendar.columnUnit: week = 7 dygnsringar per veckokolumn, day = 1 ring per dygnskolumn, hour = 1 ring per timkolumn. Zoom och fokus: wheel.zoom, wheel.focusStart/focusEnd.`,
     `4. Extern data: använd fetch_url för att hämta JSON från öppna API:er (väder, aktier, valutor, statistik …) när det gäller en engångshämtning eller för att prova URL:en. Anropet sker i webbläsaren och kräver att API:et tillåter CORS — misslyckas det, föreslå ett annat API i stället för att gissa värden.`,
@@ -184,7 +185,7 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
 
       set_view: tool({
         description:
-          'Styr den aktiva vyn: årshjulets spår i yttre GoG-bandet (tracks), kalenderläge, zoom, fokus och vyns datakontext (streams). tracks ersätter vyns lager, så skicka med alla spår som ska finnas kvar.',
+          'Styr den aktiva vyn: årshjulets spår i yttre GoG-bandet (tracks), kalenderläge, zoom, fokus och vyns datakontext (streams). Varje spår kan aggregera (sum/mean/min/max/count/none), låsa skalgränser (yMin/yMax), visa datalabels (showLabels) och en värdeaxel (showAxis). tracks ersätter vyns lager, så skicka med alla spår som ska finnas kvar.',
         parameters: ViewSpecSchema,
         execute: async (spec) => {
           onViewChange?.(spec);

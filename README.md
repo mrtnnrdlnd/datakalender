@@ -54,6 +54,18 @@ En vy är ett filter (`streams`) plus en presentation (`layers`, `calendar`, `zo
 
 Skapa vyn med **+** (den ärver datan) och ändra presentationen — eller be agenten: *"Skapa en vy som heter Träning – punkter som visar samma data som Träning, men som punkter per dygn."* Agenten skapar vyn med `create_view` och ställer in presentationen med `set_view`.
 
+### Spår och skalor
+
+Varje spår i hjulets yttre GoG-band kan styras:
+
+- `aggregate`: `sum` (standard), `mean`, `min`, `max`, `count` eller `none`. Med `none` ritas **varje post för sig** — även när kalendern visas i veckor eller dagar — i stället för att summeras per cell.
+- `yMin`/`yMax`: låser skalans gränser; annars anpassas de till datan.
+- `showLabels` + `labelDecimals`: värdetext vid punkterna/staplarna.
+- `showAxis`: min/mitt/max-etiketter längs en värdeaxel.
+- `yTrack`: ger spåret en egen rad i bandet.
+
+Exempelprompt: *"Visa alla temperaturposter som punkter i ett eget spår med datalabels, lås skalan till -10 till 30 och visa en axel."*
+
 Vyer och deras innehåll sparas lokalt i webbläsaren (som API-nycklarna).
 
 ## LLM-leverantörer (BYOK)

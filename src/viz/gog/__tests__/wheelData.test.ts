@@ -44,7 +44,49 @@ describe('prepareWheelData', () => {
     const träning = data.layerValues.get('träning');
 
     expect(fokus?.get(keyFor('2026-01-05T00:00:00.000Z'))?.value).toBe(90);
+    expect(fokus?.get(keyFor('2026-01-05T00:00:00.000Z'))?.count).toBe(2);
     expect(fokus?.get(keyFor('2026-01-06T00:00:00.000Z'))?.value).toBe(10);
     expect(träning?.get(keyFor('2026-01-05T00:00:00.000Z'))?.value).toBe(200);
+  });
+});
+
+describe('prepareWheelData – aggregering', () => {
+  const atoms = [
+    atom('fokus', '2026-01-05', { minuter: 60 }),
+    atom('fokus', '2026-01-05', { minuter: 30 }),
+    atom('fokus', '2026-01-06', { minuter: 90 }),
+  ];
+  const key = '2026-01-05';
+  const keyFor = String(Math.floor(Date.parse(`${key}T00:00:00.000Z`) / MS_PER_DAY));
+
+  const valueFor = (aggregate: GogLayer['aggregate']) => {
+    const data = prepareWheelData(
+      atoms,
+      [{ id: 'fokus', mark: 'line', stream: 'fokus', metric: 'minuter', yTrack: 0, aggregate }],
+      MS_PER_DAY
+    );
+    return data.layerValues.get('fokus')?.get(keyFor)?.value;
+  };
+
+  it('räknar mean, min, max och count per cell', () => {
+    expect(valueFor('sum')).toBe(90);
+    expect(valueFor('mean')).toBe(45);
+    expect(valueFor('min')).toBe(30);
+    expect(valueFor('max')).toBe(60);
+    expect(valueFor('count')).toBe(2);
+  });
+
+  it('behåller varje post för sig när aggregate är none', () => {
+    const data = prepareWheelData(
+      atoms,
+      [{ id: 'fokus', mark: 'point', stream: 'fokus', metric: 'minuter', yTrack: 0, aggregate: 'none' }],
+      MS_PER_DAY
+    );
+
+    const points = data.layerPoints.get('fokus') ?? [];
+    expect(points).toHaveLength(3);
+    expect(points.map((point) => point.value)).toEqual([60, 30, 90]);
+    // Ingen aggregering ska ha skett.
+    expect(data.layerValues.get('fokus')?.size).toBe(0);
   });
 });

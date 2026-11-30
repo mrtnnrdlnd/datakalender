@@ -100,13 +100,14 @@ describe('describeViewForPrompt', () => {
 
     expect(lines[0]).toBe('Aktiv vy: "Träning".');
     expect(lines[1]).toContain('training, sleep');
-    expect(lines[2]).toContain('line training/calories');
-    expect(lines[3]).toContain('week');
-    expect(lines[3]).toContain('2.00');
-    expect(lines[4]).toContain('2026-01-01T00:00:00Z');
+    // Lagren skickas som JSON så att agenten kan behålla inställningarna.
+    expect(lines.some((line) => line.includes('"stream":"training"'))).toBe(true);
+    expect(lines.some((line) => line.includes('"metric":"calories"'))).toBe(true);
+    expect(lines.some((line) => line.startsWith('Kalenderkolumn: week'))).toBe(true);
+    expect(lines.some((line) => line.includes('2026-01-01T00:00:00Z'))).toBe(true);
   });
 
-  it('säger till när vyn saknar streams och fokus', () => {
+  it('säger till när vyn saknar streams, lager och fokus', () => {
     const lines = describeViewForPrompt(
       {
         name: 'Tom',
@@ -118,7 +119,7 @@ describe('describeViewForPrompt', () => {
     );
 
     expect(lines[1]).toContain('inga streams angivna');
-    expect(lines[2]).toContain('(inga)');
-    expect(lines[4]).toContain('inget sparat fokus');
+    expect(lines.some((line) => line.trim() === '(inga)')).toBe(true);
+    expect(lines.some((line) => line.includes('inget sparat fokus'))).toBe(true);
   });
 });

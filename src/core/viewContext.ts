@@ -53,18 +53,17 @@ export function describeViewForPrompt(
   view: Pick<AppView, 'name' | 'streams' | 'layers' | 'calendar' | 'focusStart' | 'focusEnd'>,
   zoom: number
 ): string[] {
-  const layers = view.layers.map((layer) => {
-    const stream = layer.stream ?? '(valfri stream)';
-    const metric = layer.metric ? `/${layer.metric}` : '';
-    return `${layer.mark} ${stream}${metric}`;
-  });
+  const layerLines = view.layers.map(
+    (layer, index) => `  ${index + 1}. ${JSON.stringify(layer)}`
+  );
 
   return [
     `Aktiv vy: "${view.name}".`,
     view.streams.length > 0
       ? `Vyns datakontext (hjulet visar bara dessa streams, även de som inte ritas): ${view.streams.join(', ')}.`
       : `Vyns datakontext: inga streams angivna — hjulet visar all data.`,
-    `Lager som ritas: ${layers.length > 0 ? layers.join(', ') : '(inga)'}.`,
+    `Lager som ritas (skicka med dem som ska finnas kvar i wheel.tracks):`,
+    ...(layerLines.length > 0 ? layerLines : ['  (inga)']),
     `Kalenderkolumn: ${view.calendar.columnUnit}. Zoom: ${zoom.toFixed(2)}.`,
     view.focusStart
       ? `Vyns fokus: ${view.focusStart} – ${view.focusEnd ?? view.focusStart}.`
