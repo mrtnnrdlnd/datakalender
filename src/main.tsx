@@ -1,11 +1,10 @@
-import { createRoot } from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
+import React from 'react';
+import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 
-registerSW({ immediate: true });
-
-const container = document.getElementById('root');
-if (!container) throw new Error('Saknar #root i index.html');
-
-createRoot(container).render(<App />);
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);

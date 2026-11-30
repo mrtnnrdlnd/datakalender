@@ -1,418 +1,602 @@
-import { curveLinear, curveMonotoneX, line as d3Line } from 'd3-shape';
+import { scaleLinear } from 'd3-scale';
+import { Atom, CalendarSpec, GogLayer } from '../../core/schema';
 import {
-  angleToCanvas,
+  BendingGeometry,
+  getBendingGeometry,
+  MS_PER_DAY,
   projectPoint,
-  TAU,
-  tangentAngle,
-  type ProjectionFrame,
-} from './projection';
-import type {
-  AreaMark,
-  BandMark,
-  BoxMark,
-  CalendarDayMark,
-  GogMark,
-  GogScene,
-  IntervalMark,
-  LineMark,
-  PointMark,
-  RuleMark,
-} from './schema';
+  toCanvasAngle,
+  WheelCamera,
+} from '../projection';
+import type { WheelData } from './wheelData';
 
-/**
- * Canvas marks renderer. Every mark is first described in data space by the
- * scene builder, then projected here. The same code therefore draws the flat
- * timeline (`fillRect`/vertical rules) and the year wheel (annular sectors and
- * radial spokes).
- */
+const MONTHS_SV = ['JAN', 'FEB', 'MARS', 'APR', 'MAJ', 'JUNI', 'JULI', 'AUG', 'SEP', 'OKT', 'NOV', 'DEC'];
 
-function drawFlatBox(
-  ctx: CanvasRenderingContext2D,
-  frame: ProjectionFrame,
-  mark: AreaMark | IntervalMark,
-  stroke: boolean,
-): void {
-  const left = frame.Xc + Math.min(mark.x0, mark.x1);
-  const top = frame.Yc - Math.max(mark.y0, mark.y1);
-  const width = Math.max(Math.abs(mark.x1 - mark.x0), 1);
-  const height = Math.max(Math.abs(mark.y1 - mark.y0), 0.75);
-  ctx.globalAlpha = mark.opacity;
-  ctx.fillStyle = mark.fill;
-  if (mark.kind === 'interval' && mark.y0 < 0 && mark.y1 <= 0) {
-    const radius = Math.min(8, width * 0.22, height * 0.22);
-    ctx.beginPath();
-    ctx.roundRect(left, top, width, height, radius);
-    ctx.fill();
-  } else {
-    ctx.fillRect(left, top, width, height);
-  }
-  if (stroke) {
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 1.4;
-    ctx.strokeRect(left + 0.5, top + 0.5, Math.max(width - 1, 0), Math.max(height - 1, 0));
-  }
-  ctx.globalAlpha = 1;
+export interface RenderedHitBox {
+  atom: Atom;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
 }
 
-function drawSector(
+export interface RenderWheelOptions {
+  ctx: CanvasRenderingContext2D;
+  data: WheelData;
+  layers: GogLayer[];
+  calendar: CalendarSpec;
+  centerTime: number;
+  width: number;
+  height: number;
+  camera: WheelCamera;
+  selectedAtomId: string | null;
+}
+
+/** ISO 8601-veckonummer (1–53) för en tidpunkt, UTC-baserat. */
+export function isoWeekNumber(ms: number): number {
+  const date = new Date(ms);
+  const target = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+  );
+  const weekday = (target.getUTCDay() + 6) % 7;
+  target.setUTCDate(target.getUTCDate() - weekday + 3);
+
+  const firstThursday = new Date(Date.UTC(target.getUTCFullYear(), 0, 4));
+  const firstWeekday = (firstThursday.getUTCDay() + 6) % 7;
+  firstThursday.setUTCDate(firstThursday.getUTCDate() - firstWeekday + 3);
+
+  return 1 + Math.round((target.getTime() - firstThursday.getTime()) / (7 * MS_PER_DAY));
+}
+
+/** Starten av den kolumn (vecka, dygn eller timme) som tiden tillhör. */
+function startOfColumnUtc(ms: number, columnUnit: CalendarSpec['columnUnit']): number {
+  const d = new Date(ms);
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth();
+  const date = d.getUTCDate();
+
+  switch (columnUnit) {
+    case 'hour':
+      return Date.UTC(year, month, date, d.getUTCHours());
+    case 'day':
+      return Date.UTC(year, month, date);
+    case 'week':
+    default: {
+      const weekday = (d.getUTCDay() + 6) % 7;
+      return Date.UTC(year, month, date - weekday);
+    }
+  }
+}
+
+function drawCurvedText(
   ctx: CanvasRenderingContext2D,
-  frame: ProjectionFrame,
-  mark: AreaMark | IntervalMark,
-  stroke: boolean,
-): void {
-  const theta0 = frame.kappa * Math.min(mark.x0, mark.x1);
-  const theta1 = frame.kappa * Math.max(mark.x0, mark.x1);
-  const span = Math.min(theta1 - theta0, TAU);
-  const inner = Math.max(frame.R + Math.min(mark.y0, mark.y1), 0.001);
-  const outer = Math.max(frame.R + Math.max(mark.y0, mark.y1), inner + 0.2);
-  const start = angleToCanvas(theta0);
-  const end = angleToCanvas(theta0 + span);
+  text: string,
+  x: number,
+  y: number,
+  geom: BendingGeometry
+) {
+  const pos = projectPoint(x, y, geom);
+  if (
+    pos.sx < -60 ||
+    pos.sx > geom.width + 60 ||
+    pos.sy < -60 ||
+    pos.sy > geom.height + 60
+  ) {
+    return;
+  }
+
+  if (!geom.isPolar) {
+    ctx.fillText(text, pos.sx, pos.sy);
+    return;
+  }
+
+  ctx.save();
+  ctx.translate(pos.sx, pos.sy);
+  ctx.rotate(geom.kappa * x);
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
+interface CellLabel {
+  text: string;
+  y: number;
+  color: string;
+  bold: boolean;
+}
+
+/**
+ * Ritar alla sifferetiketter i en kolumn med en enda transformering.
+ * I polärt läge motsvarar det en translation+rotation per kolumn istället för
+ * en per ruta, vilket är betydligt billigare vid panering.
+ */
+function drawCellLabels(
+  ctx: CanvasRenderingContext2D,
+  labels: CellLabel[],
+  x: number,
+  geom: BendingGeometry,
+  fontSize: number
+) {
+  if (labels.length === 0) return;
+
+  const inner = projectPoint(x, 0, geom);
+  const outer = projectPoint(x, geom.calThickness, geom);
+  const margin = 60;
+  if (
+    Math.max(inner.sx, outer.sx) < -margin ||
+    Math.min(inner.sx, outer.sx) > geom.width + margin ||
+    Math.max(inner.sy, outer.sy) < -margin ||
+    Math.min(inner.sy, outer.sy) > geom.height + margin
+  ) {
+    return;
+  }
+
+  let lastFont = '';
+  let lastColor = '';
+
+  if (!geom.isPolar) {
+    for (const label of labels) {
+      const font = `${label.bold ? '700' : '500'} ${fontSize}px ui-sans-serif, system-ui, sans-serif`;
+      if (font !== lastFont) {
+        ctx.font = font;
+        lastFont = font;
+      }
+      if (label.color !== lastColor) {
+        ctx.fillStyle = label.color;
+        lastColor = label.color;
+      }
+      ctx.fillText(label.text, inner.sx, inner.sy - label.y);
+    }
+    return;
+  }
+
+  ctx.save();
+  ctx.translate(inner.sx, inner.sy);
+  ctx.rotate(geom.kappa * x);
+
+  for (const label of labels) {
+    const font = `${label.bold ? '700' : '500'} ${fontSize}px ui-sans-serif, system-ui, sans-serif`;
+    if (font !== lastFont) {
+      ctx.font = font;
+      lastFont = font;
+    }
+    if (label.color !== lastColor) {
+      ctx.fillStyle = label.color;
+      lastColor = label.color;
+    }
+    ctx.fillText(label.text, 0, -label.y);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Ritar en rundad cell längs antingen rektangulärt rutnät (k=0) eller polär cirkelsektor (k>0).
+ */
+function traceRoundedCell(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  cornerRadius: number,
+  geom: BendingGeometry
+) {
+  const w = Math.max(0.5, x1 - x0);
+  const h = Math.max(0.5, y1 - y0);
+  const r = Math.max(0, Math.min(cornerRadius, w * 0.42, h * 0.42));
+
+  if (!geom.isPolar) {
+    const tl = projectPoint(x0, y1, geom);
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(tl.sx, tl.sy, w, h, r);
+    } else {
+      ctx.rect(tl.sx, tl.sy, w, h);
+    }
+    return;
+  }
+
+  const rIn = Math.max(1, geom.R + y0);
+  const rOut = Math.max(rIn + 0.5, geom.R + y1);
+  const a0 = toCanvasAngle(x0, geom);
+  const a1 = toCanvasAngle(x1, geom);
+  const dA = Math.max(1e-5, a1 - a0);
+
+  // Vinkelradie för de rundade hörnen anpassad efter cellens båglängd
+  const daIn = Math.min(dA * 0.42, r / rIn);
+  const daOut = Math.min(dA * 0.42, r / rOut);
+
+  const p0 = { x: geom.cx + (rIn + r) * Math.cos(a0), y: geom.cy + (rIn + r) * Math.sin(a0) };
+  const p1 = { x: geom.cx + (rOut - r) * Math.cos(a0), y: geom.cy + (rOut - r) * Math.sin(a0) };
+  const p2 = { x: geom.cx + rOut * Math.cos(a0 + daOut), y: geom.cy + rOut * Math.sin(a0 + daOut) };
+  const p3 = { x: geom.cx + rOut * Math.cos(a1 - daOut), y: geom.cy + rOut * Math.sin(a1 - daOut) };
+  const p4 = { x: geom.cx + (rOut - r) * Math.cos(a1), y: geom.cy + (rOut - r) * Math.sin(a1) };
+  const p5 = { x: geom.cx + (rIn + r) * Math.cos(a1), y: geom.cy + (rIn + r) * Math.sin(a1) };
+  const p6 = { x: geom.cx + rIn * Math.cos(a1 - daIn), y: geom.cy + rIn * Math.sin(a1 - daIn) };
+  const p7 = { x: geom.cx + rIn * Math.cos(a0 + daIn), y: geom.cy + rIn * Math.sin(a0 + daIn) };
+
+  const cTL = { x: geom.cx + rOut * Math.cos(a0), y: geom.cy + rOut * Math.sin(a0) };
+  const cTR = { x: geom.cx + rOut * Math.cos(a1), y: geom.cy + rOut * Math.sin(a1) };
+  const cBR = { x: geom.cx + rIn * Math.cos(a1), y: geom.cy + rIn * Math.sin(a1) };
+  const cBL = { x: geom.cx + rIn * Math.cos(a0), y: geom.cy + rIn * Math.sin(a0) };
 
   ctx.beginPath();
-  if (span >= TAU - 1e-6) {
-    ctx.arc(frame.Xc, frame.cy, outer, 0, TAU, false);
-    ctx.arc(frame.Xc, frame.cy, inner, 0, TAU, true);
-  } else {
-    ctx.arc(frame.Xc, frame.cy, outer, start, end, false);
-    ctx.arc(frame.Xc, frame.cy, inner, end, start, true);
-  }
+  ctx.moveTo(p0.x, p0.y);
+  ctx.lineTo(p1.x, p1.y);
+  ctx.quadraticCurveTo(cTL.x, cTL.y, p2.x, p2.y);
+  ctx.arc(geom.cx, geom.cy, rOut, a0 + daOut, a1 - daOut, false);
+  ctx.quadraticCurveTo(cTR.x, cTR.y, p4.x, p4.y);
+  ctx.lineTo(p5.x, p5.y);
+  ctx.quadraticCurveTo(cBR.x, cBR.y, p6.x, p6.y);
+  ctx.arc(geom.cx, geom.cy, rIn, a1 - daIn, a0 + daIn, true);
+  ctx.quadraticCurveTo(cBL.x, cBL.y, p0.x, p0.y);
   ctx.closePath();
-  ctx.globalAlpha = mark.opacity;
-  ctx.fillStyle = mark.fill;
-  ctx.fill();
-  if (stroke) {
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
 }
 
-function drawCurvedCalendarCell(
-  ctx: CanvasRenderingContext2D,
-  frame: ProjectionFrame,
-  mark: IntervalMark,
-): void {
-  const xMid = (mark.x0 + mark.x1) / 2;
-  const yMid = (mark.y0 + mark.y1) / 2;
-  const center = projectPoint(frame, xMid, yMid);
-  const left = projectPoint(frame, Math.min(mark.x0, mark.x1), yMid);
-  const right = projectPoint(frame, Math.max(mark.x0, mark.x1), yMid);
-  const width = Math.hypot(right.sx - left.sx, right.sy - left.sy);
-  // Never draw a taller-than-wide day cell: the radial row is capped by the
-  // local arc width so short periods do not become vertical bars.
-  const height = Math.min(Math.abs(mark.y1 - mark.y0), width);
-  if (width < 0.6 || height < 0.6) return;
-  const radius = Math.min(8, width * 0.22, height * 0.22);
+export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
+  const { ctx, data, layers, calendar, centerTime, width, height, camera, selectedAtomId } = opts;
+  const hitBoxes: RenderedHitBox[] = [];
 
-  // Keep the rounded square geometry from the flat view; only the tangent
-  // rotation follows the bend, so days stay rounded cubes in every zoom.
+  ctx.clearRect(0, 0, width, height);
+
+  const geom = getBendingGeometry(width, height, camera, calendar);
+  const { calThickness, plotThickness, curvature, columnMs, cellMs, rings, columnWidth } = geom;
+  const ringStep = columnWidth;
+
+  // Färger och träffytor utgår från alla aktiviteter (förberäknat per dataändring)
+  const colorAtomsByCell = data.cellAtoms;
+  const cellColors = data.cellColors;
+
+  const centerColumnMs = startOfColumnUtc(centerTime, calendar.columnUnit);
+  const maxHalfColumns = Math.floor(geom.columnsAround / 2);
+  const halfColumns =
+    curvature > 0.85
+      ? maxHalfColumns
+      : Math.min(maxHalfColumns, Math.ceil(width / columnWidth / 2) + 3);
+  const nowMs = Date.now();
+  const todayKey = String(Math.floor(nowMs / cellMs));
+  const todayColumnMs = startOfColumnUtc(nowMs, calendar.columnUnit);
+  const todayRingIndex = Math.min(
+    rings - 1,
+    Math.max(0, Math.floor((nowMs - todayColumnMs) / cellMs))
+  );
+
+  // 1. Koncentriskt/horisontellt rutnät i den gemensamma grafytaan
   ctx.save();
-  ctx.translate(center.sx, center.sy);
-  ctx.rotate(tangentAngle(frame, xMid));
-  ctx.globalAlpha = mark.opacity;
-  ctx.fillStyle = mark.fill;
-  ctx.beginPath();
-  ctx.roundRect(-width / 2, -height / 2, width, height, radius);
-  ctx.fill();
-  if (mark.selected) {
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawInterval(
-  ctx: CanvasRenderingContext2D,
-  frame: ProjectionFrame,
-  mark: IntervalMark,
-): void {
-  if (mark.y0 < 0 && mark.y1 <= 0 && frame.k >= 1e-4) {
-    drawCurvedCalendarCell(ctx, frame, mark);
-  } else if (frame.k < 1e-4) {
-    drawFlatBox(ctx, frame, mark, mark.selected);
-  } else {
-    drawSector(ctx, frame, mark, mark.selected);
-  }
-}
-
-function drawArea(
-  ctx: CanvasRenderingContext2D,
-  frame: ProjectionFrame,
-  mark: AreaMark,
-): void {
-  if (frame.k < 1e-4) drawFlatBox(ctx, frame, mark, false);
-  else drawSector(ctx, frame, mark, false);
-}
-
-function drawRule(
-  ctx: CanvasRenderingContext2D,
-  frame: ProjectionFrame,
-  mark: RuleMark,
-): void {
-  const from = projectPoint(frame, mark.x, mark.y0);
-  const to = projectPoint(frame, mark.x, mark.y1);
-  ctx.save();
-  ctx.globalAlpha = mark.opacity;
-  ctx.strokeStyle = mark.stroke;
-  ctx.lineWidth = mark.width;
-  ctx.setLineDash(mark.dash);
-  ctx.beginPath();
-  ctx.moveTo(from.sx, from.sy);
-  ctx.lineTo(to.sx, to.sy);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawPoint(
-  ctx: CanvasRenderingContext2D,
-  frame: ProjectionFrame,
-  mark: PointMark,
-): void {
-  const point = projectPoint(frame, mark.x, mark.y);
-  ctx.beginPath();
-  ctx.arc(point.sx, point.sy, mark.r, 0, TAU);
-  ctx.fillStyle = mark.selected ? '#f8fafc' : mark.fill;
-  ctx.fill();
-  if (mark.stroke) {
-    ctx.strokeStyle = mark.stroke;
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-  }
-}
-
-function drawLine(
-  ctx: CanvasRenderingContext2D,
-  frame: ProjectionFrame,
-  mark: LineMark,
-): void {
-  if (mark.points.length < 2) return;
-  const projected = mark.points.map((point) => projectPoint(frame, point.x, point.y));
-  const first = projected[0];
-  if (!first) return;
-
-  // In the flat timeline weekly series read as smooth trend lines. Inside the
-  // closed wheel the x order wraps, so keep straight radial segments there.
-  const smooth = frame.k < 1e-4 && mark.curve !== 'linear';
-  const seriesLine = d3Line<{ sx: number; sy: number }>()
-    .x((point) => point.sx)
-    .y((point) => point.sy)
-    .curve(smooth ? curveMonotoneX : curveLinear);
-
-  ctx.save();
-  if (mark.fill) {
-    const bases = mark.points.map((point) => projectPoint(frame, point.x, mark.base));
-    ctx.beginPath();
-    seriesLine.context(ctx)(projected);
-    for (let index = bases.length - 1; index >= 0; index -= 1) {
-      const base = bases[index];
-      if (base) ctx.lineTo(base.sx, base.sy);
-    }
-    ctx.closePath();
-    ctx.globalAlpha = mark.fillOpacity;
-    ctx.fillStyle = mark.fill;
-    ctx.fill();
-  }
-
-  ctx.beginPath();
-  seriesLine.context(ctx)(projected);
-  ctx.globalAlpha = mark.opacity * mark.strokeOpacity;
-  ctx.strokeStyle = mark.stroke;
-  ctx.lineWidth = mark.width;
-  ctx.setLineDash(mark.dash);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawBand(
-  ctx: CanvasRenderingContext2D,
-  frame: ProjectionFrame,
-  mark: BandMark,
-): void {
-  if (mark.upper.length < 2 || mark.lower.length < 2) return;
-  const upper = mark.upper.map((point) => projectPoint(frame, point.x, point.y));
-  const lower = mark.lower.map((point) => projectPoint(frame, point.x, point.y));
-  const first = upper[0];
-  if (!first) return;
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(first.sx, first.sy);
-  for (let index = 1; index < upper.length; index += 1) {
-    const point = upper[index];
-    if (point) ctx.lineTo(point.sx, point.sy);
-  }
-  for (let index = lower.length - 1; index >= 0; index -= 1) {
-    const point = lower[index];
-    if (point) ctx.lineTo(point.sx, point.sy);
-  }
-  ctx.closePath();
-  ctx.globalAlpha = mark.opacity;
-  ctx.fillStyle = mark.fill;
-  ctx.fill();
-  if (mark.stroke && mark.strokeOpacity > 0) {
-    ctx.globalAlpha = mark.strokeOpacity;
-    ctx.strokeStyle = mark.stroke;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let index = 0; index < upper.length; index += 1) {
-      const point = upper[index];
-      if (!point) continue;
-      if (index === 0) ctx.moveTo(point.sx, point.sy);
-      else ctx.lineTo(point.sx, point.sy);
-    }
-    ctx.stroke();
-    ctx.beginPath();
-    for (let index = 0; index < lower.length; index += 1) {
-      const point = lower[index];
-      if (!point) continue;
-      if (index === 0) ctx.moveTo(point.sx, point.sy);
-      else ctx.lineTo(point.sx, point.sy);
-    }
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-/**
- * Boxplot in data space. The body follows the local tangent so it stays a
- * rounded rectangle in the flat timeline and a radial box in the wheel.
- */
-function drawBox(ctx: CanvasRenderingContext2D, frame: ProjectionFrame, mark: BoxMark): void {
-  const xMid = (mark.x0 + mark.x1) / 2;
-  const center = projectPoint(frame, xMid, mark.median);
-  const left = projectPoint(frame, Math.min(mark.x0, mark.x1), mark.median);
-  const right = projectPoint(frame, Math.max(mark.x0, mark.x1), mark.median);
-  const width = Math.max(Math.hypot(right.sx - left.sx, right.sy - left.sy), 1.5);
-  const localY = (value: number) => mark.median - value;
-  const top = localY(mark.q3);
-  const bottom = localY(mark.q1);
-  const whisTop = localY(mark.max);
-  const whisBottom = localY(mark.min);
-  const bodyHeight = Math.max(Math.abs(bottom - top), 1);
-  const cap = Math.max(2, width * 0.28);
-
-  ctx.save();
-  ctx.translate(center.sx, center.sy);
-  ctx.rotate(tangentAngle(frame, xMid));
-  ctx.globalAlpha = mark.opacity;
-  ctx.fillStyle = mark.fill;
-  ctx.beginPath();
-  ctx.roundRect(-width / 2, Math.min(top, bottom), width, bodyHeight, Math.min(3, width * 0.14));
-  ctx.fill();
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = mark.stroke;
-  ctx.lineWidth = Math.max(0.8, mark.width);
-  ctx.beginPath();
-  ctx.moveTo(0, whisTop);
-  ctx.lineTo(0, whisBottom);
-  ctx.moveTo(-cap / 2, whisTop);
-  ctx.lineTo(cap / 2, whisTop);
-  ctx.moveTo(-cap / 2, whisBottom);
-  ctx.lineTo(cap / 2, whisBottom);
-  ctx.moveTo(-width / 2, bodyHeight > 1 ? Math.min(top, bottom) : 0);
-  ctx.lineTo(width / 2, bodyHeight > 1 ? Math.min(top, bottom) : 0);
-  ctx.moveTo(-width / 2, Math.min(top, bottom) + bodyHeight);
-  ctx.lineTo(width / 2, Math.min(top, bottom) + bodyHeight);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(-width / 2, 0);
-  ctx.lineTo(width / 2, 0);
-  ctx.stroke();
-  ctx.restore();
-}
-
-export function drawMarks(
-  ctx: CanvasRenderingContext2D,
-  scene: GogScene,
-  frame: ProjectionFrame,
-): void {
-  // The scene builder emits marks in draw order (areas → rules → intervals →
-  // points), so the hot path avoids sorting thousands of marks every frame.
-  for (const mark of scene.marks) {
-    switch (mark.kind) {
-      case 'area':
-        drawArea(ctx, frame, mark);
-        break;
-      case 'rule':
-        drawRule(ctx, frame, mark);
-        break;
-      case 'interval':
-        drawInterval(ctx, frame, mark);
-        break;
-      case 'point':
-        drawPoint(ctx, frame, mark);
-        break;
-      case 'line':
-        drawLine(ctx, frame, mark);
-        break;
-      case 'band':
-        drawBand(ctx, frame, mark);
-        break;
-      case 'box':
-        drawBox(ctx, frame, mark);
-        break;
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+  ctx.lineWidth = 1;
+  const gridRings = 4;
+  for (let g = 1; g <= gridRings; g++) {
+    const gy = calThickness + (plotThickness / gridRings) * g;
+    if (!geom.isPolar) {
+      ctx.beginPath();
+      ctx.moveTo(0, geom.Yc - gy);
+      ctx.lineTo(width, geom.Yc - gy);
+      ctx.stroke();
+    } else {
+      const halfArc = Math.PI * curvature;
+      ctx.beginPath();
+      ctx.arc(geom.cx, geom.cy, geom.R + gy, -Math.PI / 2 - halfArc, -Math.PI / 2 + halfArc);
+      ctx.stroke();
     }
   }
-}
 
-/**
- * Maps an inverse-projected data point to the event interval under it. The
- * tolerance is in data pixels, which keeps the hit area equally large in the
- * flat and bent projections.
- */
-export function hitTestIntervals(
-  intervals: readonly IntervalMark[],
-  x: number,
-  y: number,
-  tolerance = 3,
-): IntervalMark | null {
-  for (let index = intervals.length - 1; index >= 0; index -= 1) {
-    const mark = intervals[index];
-    if (!mark?.id) continue;
-    const left = Math.min(mark.x0, mark.x1) - tolerance;
-    const right = Math.max(mark.x0, mark.x1) + tolerance;
-    const bottom = Math.min(mark.y0, mark.y1) - tolerance;
-    const top = Math.max(mark.y0, mark.y1) + tolerance;
-    if (x >= left && x <= right && y >= bottom && y <= top) return mark;
-  }
-  return null;
-}
+  // 2. Tidskolumner × ringar med rundade datumceller och luftmellanrum
+  // Jämnt mellanrum runt varje ruta ger kvadratiska celler som ligger tätt
+  const gap = Math.min(2.5, columnWidth * 0.08);
+  const cellSize = Math.max(0.01, columnWidth - gap);
+  const cellCornerRadius = Math.max(0, Math.min(7, cellSize * 0.28));
+  const fontSize = Math.max(6, Math.min(13, cellSize * 0.5));
+  // Vid årsöversikt kan tim-/dygnsceller bli mindre än en bildpunkt: rita då
+  // kalenderbandet som en sammanhängande ring istället för tusentals osynliga rutor.
+  const drawCells = cellSize >= 0.75;
 
-/** Looks up an event point in data coordinates. */
-export function hitTestPoints(
-  marks: readonly GogMark[],
-  x: number,
-  y: number,
-  tolerance = 5,
-): PointMark | null {
-  for (let index = marks.length - 1; index >= 0; index -= 1) {
-    const mark = marks[index];
-    if (mark?.kind !== 'point' || !mark.id) continue;
-    if (Math.hypot(x - mark.x, y - mark.y) <= mark.r + tolerance) return mark;
+  if (!drawCells) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.lineWidth = Math.max(2, calThickness);
+    if (geom.isPolar) {
+      const halfArc = Math.PI * curvature;
+      ctx.beginPath();
+      ctx.arc(
+        geom.cx,
+        geom.cy,
+        geom.R + calThickness * 0.5,
+        -Math.PI / 2 - halfArc,
+        -Math.PI / 2 + halfArc
+      );
+    } else {
+      const y = geom.Yc - calThickness * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
-  return null;
-}
 
-/** Looks up a calendar day cell in data coordinates. */
-export function hitTestDays(
-  days: readonly CalendarDayMark[],
-  x: number,
-  y: number,
-  tolerance = 1.5,
-): CalendarDayMark | null {
-  for (let index = days.length - 1; index >= 0; index -= 1) {
-    const day = days[index];
-    if (!day) continue;
-    const left = Math.min(day.x0, day.x1) - tolerance;
-    const right = Math.max(day.x0, day.x1) + tolerance;
-    const bottom = Math.min(day.y0, day.y1) - tolerance;
-    const top = Math.max(day.y0, day.y1) + tolerance;
-    if (x >= left && x <= right && y >= bottom && y <= top) return day;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  for (let c = -halfColumns; c < halfColumns; c++) {
+    const columnStartMs = centerColumnMs + c * columnMs;
+    const x0 = ((columnStartMs - centerTime) / columnMs) * columnWidth;
+    const x1 = x0 + columnWidth;
+    const xMid = (x0 + x1) * 0.5;
+    const columnDate = new Date(columnStartMs);
+    const columnWeekday = (columnDate.getUTCDay() + 6) % 7;
+    const showWeekNumber =
+      calendar.columnUnit === 'week' ||
+      (columnWeekday === 0 &&
+        (calendar.columnUnit !== 'hour' || columnDate.getUTCHours() === 0));
+
+    if (showWeekNumber) {
+      const weekFont = Math.max(6, Math.min(10, 7.5 * Math.sqrt(camera.zoom)));
+      ctx.font = `600 ${weekFont}px ui-sans-serif, system-ui, sans-serif`;
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+      drawCurvedText(ctx, String(isoWeekNumber(columnStartMs)), xMid, -9 * Math.sqrt(camera.zoom), geom);
+    }
+
+    if (Math.abs(c) % 2 === 0) {
+      const p0 = projectPoint(x0, calThickness, geom);
+      const p1 = projectPoint(x0, calThickness + plotThickness, geom);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+      ctx.beginPath();
+      ctx.moveTo(p0.sx, p0.sy);
+      ctx.lineTo(p1.sx, p1.sy);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+    ctx.lineWidth = 0.85;
+
+    const cellLabels: CellLabel[] = [];
+
+    for (let ringIndex = 0; ringIndex < rings; ringIndex++) {
+      const ring = rings - 1 - ringIndex;
+      const cellStartMs = columnStartMs + ringIndex * cellMs;
+      const cellDate = new Date(cellStartMs);
+      const cellKey = String(Math.floor(cellStartMs / cellMs));
+      const cellAtoms = colorAtomsByCell.get(cellKey) ?? [];
+
+      const yMid = (ring + 0.5) * ringStep;
+      const cxMid = xMid;
+      const y0 = yMid - cellSize * 0.5;
+      const y1 = yMid + cellSize * 0.5;
+      const cx0 = cxMid - cellSize * 0.5;
+      const cx1 = cxMid + cellSize * 0.5;
+
+      const isToday = cellKey === todayKey;
+      const hasEvents = cellAtoms.length > 0;
+      const isSelected = cellAtoms.some((a) => a.id === selectedAtomId);
+      const cellColor = cellColors.get(cellKey);
+
+      let cellFill = 'rgba(15, 23, 42, 0.82)';
+      let cellText = 'rgba(148, 163, 184, 0.62)';
+      if (calendar.columnUnit === 'week' && ringIndex === 6) {
+        cellText = 'rgba(248, 113, 113, 0.88)';
+      }
+
+      if (isToday) {
+        cellFill = '#f8fafc';
+        cellText = '#09090b';
+      } else if (isSelected) {
+        cellFill = '#bae6fd';
+        cellText = '#09090b';
+      } else if (hasEvents && cellColor) {
+        cellFill = cellColor.color;
+        cellText = cellColor.textColor;
+      }
+
+      ctx.fillStyle = cellFill;
+
+      if (drawCells) {
+        traceRoundedCell(ctx, cx0, cx1, y0, y1, cellCornerRadius, geom);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      if (drawCells && columnWidth >= 6.5 && ringStep >= 7) {
+        const text =
+          calendar.columnUnit === 'hour'
+            ? String(cellDate.getUTCHours()).padStart(2, '0')
+            : String(cellDate.getUTCDate());
+
+        cellLabels.push({
+          text,
+          y: yMid,
+          color: cellText,
+          bold: isToday || hasEvents,
+        });
+      }
+
+      // Månadsetikett innanför/under kalenderbandet (årtal visas stabilt i toppanelen)
+      const isMonthStart =
+        cellDate.getUTCDate() === 1 &&
+        (calendar.columnUnit !== 'hour' || cellDate.getUTCHours() === 0);
+      if (isMonthStart) {
+        const m = cellDate.getUTCMonth();
+        const monthFont = Math.max(8, Math.min(13, 9 * Math.sqrt(camera.zoom)));
+        ctx.font = `600 ${monthFont}px ui-sans-serif, system-ui, sans-serif`;
+        ctx.fillStyle = 'rgba(212, 212, 216, 0.82)';
+        drawCurvedText(ctx, MONTHS_SV[m], xMid, -24 * Math.sqrt(camera.zoom), geom);
+
+        if (m === 0) {
+          const yearFont = Math.max(9, Math.min(14, 10 * Math.sqrt(camera.zoom)));
+          ctx.font = `700 ${yearFont}px ui-sans-serif, system-ui, sans-serif`;
+          ctx.fillStyle = 'rgba(226, 232, 240, 0.88)';
+          drawCurvedText(
+            ctx,
+            String(cellDate.getUTCFullYear()),
+            xMid,
+            -40 * Math.sqrt(camera.zoom),
+            geom
+          );
+        }
+      }
+
+      if (drawCells && hasEvents) {
+        hitBoxes.push({
+          atom: cellAtoms[0],
+          x0: cx0,
+          x1: cx1,
+          y0,
+          y1,
+        });
+      }
+    }
+
+    drawCellLabels(ctx, cellLabels, xMid, geom, fontSize);
   }
-  return null;
+
+  // 3. Yttre Grammar of Graphics-spår: alla lager delar samma grafyta
+  const bandInner = calThickness + 6;
+  const bandOuter = calThickness + plotThickness - 6;
+  // Vid extremt täta kolumner (t.ex. timläget i årsöversikt) samplas grafen
+  // istället för att skapa tusentals punkter varje frame.
+  const maxSeriesPoints = 1200;
+  const seriesStride = Math.max(1, Math.ceil((halfColumns * 2) / maxSeriesPoints));
+  const seriesForLayer = (
+    layer: GogLayer
+  ): { xMid: number; value: number; primaryAtom?: Atom }[] => {
+    const cellValues = data.layerValues.get(layer.id);
+    const series: { xMid: number; value: number; primaryAtom?: Atom }[] = [];
+
+    for (let c = -halfColumns; c < halfColumns; c += seriesStride) {
+      const columnStartMs = centerColumnMs + c * columnMs;
+      const xMid = ((columnStartMs - centerTime) / columnMs) * columnWidth + columnWidth * 0.5;
+      let value = 0;
+      let primaryAtom: Atom | undefined;
+
+      for (let ringIndex = 0; ringIndex < rings; ringIndex++) {
+        const cellStartMs = columnStartMs + ringIndex * cellMs;
+        const cellKey = String(Math.floor(cellStartMs / cellMs));
+        const cell = cellValues?.get(cellKey);
+        if (cell) {
+          value += cell.value;
+          if (!primaryAtom) primaryAtom = cell.primaryAtom;
+        }
+      }
+
+      series.push({ xMid, value, primaryAtom });
+    }
+
+    return series;
+  };
+
+  for (const layer of layers) {
+    const series = seriesForLayer(layer);
+    const values = series.map((s) => s.value);
+    const maxValue = Math.max(1, ...values);
+    const minValue = Math.min(0, ...values);
+    const yScale = scaleLinear().domain([minValue, maxValue]).range([bandInner, bandOuter]);
+    const zeroY = yScale(0);
+    const points = series
+      .filter((s) => s.value !== 0)
+      .map((s) => ({
+        ...s,
+        yVal: yScale(s.value),
+        screen: projectPoint(s.xMid, yScale(s.value), geom),
+      }));
+
+    if (points.length === 0) continue;
+
+    const color = layer.color ?? '#facc15';
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+
+    if (layer.mark === 'interval') {
+      ctx.lineWidth = Math.max(2, Math.min(columnWidth * 0.55, plotThickness * 0.35));
+      for (const pt of points) {
+        const base = projectPoint(pt.xMid, zeroY, geom);
+        ctx.beginPath();
+        ctx.moveTo(base.sx, base.sy);
+        ctx.lineTo(pt.screen.sx, pt.screen.sy);
+        ctx.stroke();
+      }
+    } else if (layer.mark === 'point') {
+      const radius = Math.max(2, Math.min(3.5, plotThickness * 0.03));
+      for (const pt of points) {
+        ctx.beginPath();
+        ctx.arc(pt.screen.sx, pt.screen.sy, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (layer.mark === 'rule') {
+      const mean = values.length > 0 ? values.reduce((sum, v) => sum + v, 0) / values.length : 0;
+      const y = yScale(mean);
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      if (geom.isPolar) {
+        ctx.arc(
+          geom.cx,
+          geom.cy,
+          geom.R + y,
+          toCanvasAngle(-halfColumns * columnWidth, geom),
+          toCanvasAngle(halfColumns * columnWidth, geom)
+        );
+      } else {
+        const p0 = projectPoint(-halfColumns * columnWidth, y, geom);
+        const p1 = projectPoint(halfColumns * columnWidth, y, geom);
+        ctx.moveTo(p0.sx, p0.sy);
+        ctx.lineTo(p1.sx, p1.sy);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.beginPath();
+      points.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.screen.sx, pt.screen.sy);
+        else ctx.lineTo(pt.screen.sx, pt.screen.sy);
+      });
+      ctx.stroke();
+
+      if (layer.mark === 'area') {
+        ctx.globalAlpha = 0.14;
+        for (let i = points.length - 1; i >= 0; i--) {
+          const base = projectPoint(points[i].xMid, zeroY, geom);
+          ctx.lineTo(base.sx, base.sy);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    for (const pt of points) {
+      if (pt.primaryAtom) {
+        hitBoxes.push({
+          atom: pt.primaryAtom,
+          x0: pt.xMid - columnWidth * 0.45,
+          x1: pt.xMid + columnWidth * 0.45,
+          y0: pt.yVal - Math.max(4, Math.min(10, plotThickness * 0.06)),
+          y1: pt.yVal + Math.max(4, Math.min(10, plotThickness * 0.06)),
+        });
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // 4. Streckad cyan-markör för aktuell tid
+  const todayX =
+    ((todayColumnMs - centerTime) / columnMs) * columnWidth +
+    ((todayRingIndex + 0.5) / rings) * columnWidth;
+  const cursorInner = projectPoint(todayX, -20, geom);
+  const cursorOuter = projectPoint(todayX, calThickness + plotThickness, geom);
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(34, 211, 238, 0.75)';
+  ctx.lineWidth = 1.25;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(cursorInner.sx, cursorInner.sy);
+  ctx.lineTo(cursorOuter.sx, cursorOuter.sy);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+  return hitBoxes;
 }

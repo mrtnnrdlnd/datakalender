@@ -1,10 +1,39 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Dependencies
 node_modules
+
+# Build output
 dist
 dist-ssr
-dev-dist
 *.local
-*.tsbuildinfo
-.DS_Store
+
+# Vite
+.vite
+
+# Testing
 coverage
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Editor / OS
 .vscode/*
 !.vscode/extensions.json
+.idea
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
