@@ -69,7 +69,7 @@ export const ChatDrawer: React.FC = () => {
         ...m,
         {
           role: 'assistant',
-          text: `Fel: ${err instanceof Error ? err.message : 'Kunde inte nå LLM-agenten'}`,
+          text: err instanceof Error ? err.message : 'Kunde inte nå LLM-agenten.',
         },
       ]);
     } finally {

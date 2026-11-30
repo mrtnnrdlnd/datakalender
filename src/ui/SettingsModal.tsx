@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Database, Save, RefreshCw, Trash2, Plus } from 'lucide-react';
+import { X, Database, Save, RefreshCw, Trash2, Plus, Zap } from 'lucide-react';
 import { AppConfig, CalendarColumnUnit, DEFAULT_MODELS, DataConnection } from '../core/schema';
 import { getConfig, saveConfig } from '../core/storage';
+import { testProviderConnection } from '../core/providers';
 import {
   deleteConnection,
   getConnections,
@@ -25,6 +26,8 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
     githubBranch: 'main',
   });
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [connectionTest, setConnectionTest] = useState<{ ok: boolean; text: string } | null>(null);
+  const [testing, setTesting] = useState(false);
   const [connections, setConnections] = useState<DataConnection[]>([]);
   const [busyConnectionId, setBusyConnectionId] = useState<string | null>(null);
   const loadDemoData = useAppStore((s) => s.loadDemoData);
@@ -75,6 +78,22 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
         ok: false,
         text: err instanceof Error ? err.message : 'Kunde inte spara inställningar.',
       });
+    }
+  };
+
+  const handleTestConnection = async () => {
+    setTesting(true);
+    setConnectionTest(null);
+    try {
+      const result = await testProviderConnection(form);
+      setConnectionTest({ ok: result.ok, text: result.message });
+    } catch (err) {
+      setConnectionTest({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Testet misslyckades.',
+      });
+    } finally {
+      setTesting(false);
     }
   };
 
@@ -228,6 +247,31 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
               <code>deepseek-reasoner</code>). Agenten kan även hämta extern data från API:er — väder,
               aktier eller annat — med verktyget <code>fetch_url</code>.
             </p>
+
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleTestConnection}
+                disabled={testing || !form.apiKey.trim()}
+                className="flex items-center gap-1.5 rounded-xl border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
+              >
+                <Zap className={`h-3.5 w-3.5 ${testing ? 'animate-pulse text-sky-300' : ''}`} />
+                <span>{testing ? 'Testar…' : 'Testa anslutning'}</span>
+              </button>
+              <span className="text-[11px] text-zinc-500">
+                Kontrollerar nätverk, nyckel och modellnamn.
+              </span>
+            </div>
+
+            {connectionTest && (
+              <p
+                className={`mt-1 whitespace-pre-line text-[11px] ${
+                  connectionTest.ok ? 'text-emerald-400' : 'text-red-400'
+                }`}
+              >
+                {connectionTest.text}
+              </p>
+            )}
           </div>
 
           <div>

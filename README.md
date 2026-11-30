@@ -63,6 +63,8 @@ Under **Inställningar → LLM-leverantör** väljs OpenAI, Anthropic, Google el
 
 DeepSeek anropas via sitt OpenAI-kompatibla API (`https://api.deepseek.com/v1`) och använder `deepseek-chat` som standardmodell; `deepseek-reasoner` går också att skriva in.
 
+**Testa anslutning** i Inställningar hämtar leverantörens modellista med din nyckel — utan att använda några tokens — och skiljer på nätverksfel (CORS/offline), avvisad nyckel och fel modellnamn. Chatten visar samma diagnos om agenten misslyckas: nätverksfel förklaras med vanliga orsaker, HTTP-fel visas med status, ett tips och leverantörens eget felmeddelande.
+
 ## Datakopplingar (API:er och kalendrar)
 
 Agenten kan sätta upp en **koppling** en gång — sedan hämtar appen data själv enligt kopplingens intervall, utan att du behöver be agenten igen. Det finns två slag: `kind: 'json'` för data-API:er och `kind: 'ics'` för kalenderprenumerationer.

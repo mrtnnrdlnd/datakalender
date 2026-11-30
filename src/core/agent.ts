@@ -25,6 +25,8 @@ import {
   upsertConnection,
 } from './connections';
 import { describeViewForPrompt } from './viewContext';
+import { PROVIDERS, providerLabel } from './providers';
+import { describeAgentError } from './llmErrors';
 
 /** Den aktiva vyns kontext, så att agenten vet vad användaren tittar på. */
 export interface AgentViewContext {
@@ -67,7 +69,7 @@ function resolveModel(cfg: NonNullable<Awaited<ReturnType<typeof getConfig>>>) {
       // Standardläget 'compatible' låter bli OpenAI-specifika fält som DeepSeek inte känner igen.
       return createOpenAI({
         apiKey: cfg.apiKey,
-        baseURL: 'https://api.deepseek.com/v1',
+        baseURL: PROVIDERS.deepseek.baseUrl,
         name: 'deepseek',
       })(cfg.model || DEFAULT_MODELS.deepseek);
   }
@@ -114,8 +116,9 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `   Svara utifrån vyn när användaren säger "vyn" eller "den här datan", filtrera query_sql mot vyns streams när frågan gäller vyn, och använd set_view med streams för att sätta vyns data (skicka [] för att visa all data) samt switch_view för att byta vy.`,
   ].join('\n');
 
-  return generateText({
-    model: resolveModel(cfg),
+  try {
+    return await generateText({
+      model: resolveModel(cfg),
     system: systemPrompt,
     messages,
     maxSteps: 8,
@@ -261,4 +264,8 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
       }),
     },
   });
+  } catch (error) {
+    // Gör nätverks-/CORS-fel och HTTP-fel begripliga i chatten.
+    throw new Error(describeAgentError(error, providerLabel(cfg.provider)));
+  }
 }
