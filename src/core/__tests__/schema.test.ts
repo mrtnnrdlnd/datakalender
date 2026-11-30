@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { ViewSpecSchema } from '../schema';
+import { AtomMutationInputSchema, ViewSpecSchema } from '../schema';
+
+describe('mutate_atoms-indata', () => {
+  it('tar emot detaljerade rader med datum utan tid', () => {
+    const parsed = AtomMutationInputSchema.parse({
+      stream: 'väder-ifjol',
+      start: '2026-01-01',
+      values: { temp_min_c: -16.6, temp_medel_c: -11.8, temp_max_c: -8.6 },
+    });
+
+    expect(parsed.start).toBe('2026-01-01');
+    expect(parsed.values?.temp_medel_c).toBe(-11.8);
+  });
+});
 
 describe('ViewSpec', () => {
   it('beskriver årshjulets spår, kalender och datakontext', () => {

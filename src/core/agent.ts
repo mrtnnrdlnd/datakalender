@@ -4,8 +4,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { z } from 'zod';
 import {
-  AtomMutationSchema,
-  AtomSchema,
+  AtomMutationInputSchema,
   CalendarSpec,
   DEFAULT_MODELS,
   FetchUrlInputSchema,
@@ -17,6 +16,7 @@ import {
 } from './schema';
 import { appendAtoms, getConfig, syncWithGithub } from './storage';
 import { querySql, refreshDb } from './db';
+import { prepareAtomMutation } from './atomMutation';
 import { fetchExternalData } from './externalData';
 import {
   deleteConnection,
@@ -149,7 +149,7 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `   En koppling anger url, path, layout ('rows' = array av poster, 'columns' = parallella arrayer som i Open-Meteos hourly), timeField, timeFormat, valueFields (API-fält → metriknamn) och intervalMinutes (0 = bara manuellt). Kör run_connection direkt efteråt för att verifiera.`,
     `   reconcile (standard true) tar bort poster som kopplingen skrev tidigare men som inte längre finns i svaret. Sätt reconcile=false för rullande fönster (prognoser eller "senaste N dagar") där en utebliven rad inte betyder borttagen data.`,
     `   Kalenderprenumeration: för en ICS/iCal-länk sätter du kind='ics' med url, stream (t.ex. "kalender:arbete"), tz och intervalMinutes (t.ex. 360). timeField och valueFields behövs inte, och webcal:// fungerar också. Händelserna blir poster med tid, slut och titel i note.`,
-    `6. Skriv extern data som Atom-rader med mutate_atoms eller via en koppling: stream = datakällans namn (t.ex. "weather" eller "stock:AAPL"), start = ISO 8601 med offset, values = numeriska fält med enhet i namnet (t.ex. { temp_c: 4.2 }).`, 
+    `6. Skriv extern data som Atom-rader med mutate_atoms eller via en koppling: stream = datakällans namn (t.ex. "weather" eller "stock:AAPL"), start = ISO 8601 med offset eller YYYY-MM-DD (midnatt UTC), values = numeriska fält med enhet i namnet (t.ex. { temp_c: 4.2 }). Skriv detaljerade observationer — en rad per timme/dygn — och låt query_sql, daily_slices eller grafens aggregate räkna fram vecko-/månadsaggregat.`, 
     `7. Skicka aldrig användarens kalenderinnehåll eller poster till ett externt API utan att användaren uttryckligen bett om det.`,
     `8. Vyer: appen har flera vyer, och din kontext är den aktiva vyn. Vyn filtrerar hjulet — bara poster från vyns streams visas, och ett tomt filter visar ingen data alls. Streams kan även innehålla data som inte ritas.`, 
     `   Chatten är knuten till vyn: historiken du ser kommer endast från samtal i den här vyn.`,
@@ -184,9 +184,10 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
       }),
 
       mutate_atoms: tool({
-        description: 'Skapa, uppdatera eller mjukradera (sätt deleted_at) kalender- och dataposter.',
+        description:
+          'Skapa, uppdatera eller mjukradera (sätt deleted_at) kalender- och dataposter. Skriv detaljerade rader — en post per observation; aggregering görs i SQL/vyerna. start/end får vara ISO 8601 med offset eller YYYY-MM-DD (midnatt UTC); tider utan offset tolkas som UTC.',
         parameters: z.object({
-          atoms: z.array(AtomMutationSchema),
+          atoms: z.array(AtomMutationInputSchema),
           commitMessage: z.string().default('agent: uppdaterade poster'),
           dry_run: z.boolean().default(true),
         }),
@@ -194,11 +195,7 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
           try {
             const now = new Date().toISOString();
             const prepared = atoms.map((a) =>
-              AtomSchema.parse({
-                ...a,
-                id: a.id ?? crypto.randomUUID(),
-                updated_at: now,
-              })
+              prepareAtomMutation(a, now, crypto.randomUUID())
             );
 
             if (dry_run) {

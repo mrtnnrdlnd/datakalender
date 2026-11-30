@@ -20,6 +20,41 @@ export const AtomMutationSchema = AtomSchema.partial({
   updated_at: true,
 });
 
+/**
+ * Indata till agentens mutate_atoms. Datum får vara ISO 8601 eller YYYY-MM-DD;
+ * agent.ts normaliserar till full ISO innan AtomSchema validerar raden.
+ */
+export const AtomMutationInputSchema = z.object({
+  id: z.string().optional().describe('Befintligt id vid uppdatering; utelämna för en ny post.'),
+  stream: z.string().min(1).describe('Dataström, t.ex. "väder-ifjol".'),
+  start: z
+    .string()
+    .min(1)
+    .describe('ISO 8601 med offset, eller YYYY-MM-DD (tolkas som midnatt UTC).'),
+  end: z
+    .string()
+    .nullable()
+    .optional()
+    .describe('Slut, samma format som start. Utelämna eller null när posten saknar slut.'),
+  tz: z.string().optional().describe('IANA-tidszon, standard Europe/Stockholm.'),
+  values: z
+    .record(z.string(), z.number())
+    .optional()
+    .describe('Numeriska mätvärden, t.ex. { temp_c: -4.2 }. En rad per observation, inte aggregerat.'),
+  tags: z
+    .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+    .optional()
+    .describe('Kategorier, t.ex. { enhet: "celsius" }.'),
+  note: z.string().optional().describe('Titel/anteckning.'),
+  deleted_at: z
+    .string()
+    .nullable()
+    .optional()
+    .describe('Sätts för mjuk radering; samma datumformat som start.'),
+});
+
+export type AtomMutationInput = z.infer<typeof AtomMutationInputSchema>;
+
 /** Hur ett spårs värden räknas per cell. `none` ritar varje post för sig. */
 export const GogAggregateSchema = z.enum(['sum', 'mean', 'min', 'max', 'count', 'none']);
 export type GogAggregate = z.infer<typeof GogAggregateSchema>;
