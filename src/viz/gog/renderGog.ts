@@ -4,6 +4,7 @@ import { BendingGeometry, projectPoint } from '../projection';
 import type { WheelData } from './wheelData';
 import { drawDataLabels, drawValueAxis } from './annotations';
 import { isColorLiteral } from './channels';
+import { drawLegends, LegendSpec } from './legends';
 import { MARK_RENDERERS, RenderPoint } from './markRenderers';
 import { buildPlotSeries, PlotDatum, PlotFacet } from './plotSeries';
 import type { RenderedHitBox } from './types';
@@ -209,6 +210,19 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
   // Marginalen krymper när bandet delas i många spår, så att raden alltid får plats.
   const trackMargin = Math.min(6, trackHeight * 0.18);
 
+  // Flera spår på samma rad får varsin axel, förskjuten i sidled, så att deras
+  // siffror inte ritar över varandra.
+  const axisSlots = new Map<number, Map<string, number>>();
+  for (const track of tracks) {
+    let slots = axisSlots.get(track.trackIndex);
+    if (!slots) {
+      slots = new Map();
+      axisSlots.set(track.trackIndex, slots);
+    }
+    if (!slots.has(track.data.layer.id)) slots.set(track.data.layer.id, slots.size);
+  }
+  const axisSpacing = Math.max(30, columnWidth * 1.8);
+
   const axisDrawn = new Set<string>();
   for (const track of tracks) {
     const { layer, facets, domain, colorDomain } = track.data;
@@ -268,7 +282,8 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
 
       if (layer.mark !== 'text') drawDataLabels(ctx, geom, points, layer);
       if (layer.mark !== 'heatmap' && !axisDrawn.has(layer.id)) {
-        drawValueAxis(ctx, geom, yScale, domain[0], domain[1], layer);
+        const slot = axisSlots.get(track.trackIndex)?.get(layer.id) ?? 0;
+        drawValueAxis(ctx, geom, yScale, domain[0], domain[1], layer, slot * axisSpacing);
         axisDrawn.add(layer.id);
       }
 
@@ -287,6 +302,73 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
       ctx.restore();
     }
   }
+
+  const legends: LegendSpec[] = [];
+  for (const entry of layerData) {
+    const layer = entry.layer;
+    if (layer.mark === 'heatmap' && !isColorLiteral(layer.color)) {
+      const [min, max] = entry.colorDomain;
+      legends.push({
+        kind: 'heat',
+        title: layer.id,
+        min,
+        max,
+        unit: layer.unit,
+        colors: [0, 0.25, 0.5, 0.75, 1].map((t) =>
+          heatColor(min + t * (max - min), entry.colorDomain)
+        ),
+      });
+      continue;
+    }
+
+    const colorChannel =
+      layer.color &&
+      !isColorLiteral(layer.color) &&
+      (layer.color === 'stream' || layer.color.startsWith('tags.'));
+    if (!colorChannel) continue;
+
+    const entries = new Map<string, string>();
+    for (const facet of entry.facets) {
+      for (const group of facet.groups) {
+        if (group.key) entries.set(group.key, group.color);
+      }
+    }
+    if (entries.size > 1) {
+      legends.push({
+        kind: 'swatch',
+        title: layer.id,
+        entries: [...entries].map(([label, color]) => ({ label, color })),
+      });
+    }
+  }
+
+  const rowLayers = new Map<number, { id: string; color: string }[]>();
+  for (const track of tracks) {
+    const layer = track.data.layer;
+    const hasColorChannel =
+      layer.color &&
+      !isColorLiteral(layer.color) &&
+      (layer.color === 'stream' || layer.color.startsWith('tags.'));
+    if (hasColorChannel || layer.facet) continue;
+
+    const list = rowLayers.get(track.trackIndex) ?? [];
+    if (!list.some((entry) => entry.id === layer.id)) {
+      const color = track.data.facets[0]?.groups[0]?.color ?? layer.color ?? '#facc15';
+      list.push({ id: layer.id, color });
+    }
+    rowLayers.set(track.trackIndex, list);
+  }
+  for (const [trackIndex, entries] of rowLayers) {
+    if (entries.length > 1) {
+      legends.push({
+        kind: 'swatch',
+        title: `Rad ${trackIndex}`,
+        entries: entries.map(({ id, color }) => ({ label: id, color })),
+      });
+    }
+  }
+
+  drawLegends(ctx, legends);
 
   return hitBoxes;
 }

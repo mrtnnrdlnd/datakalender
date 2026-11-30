@@ -88,6 +88,10 @@ export const GogLayerSchema = z.object({
   ),
   yMin: z.number().optional().describe('Låst nedre gräns för spårets skala (annars anpassas den till datan).'),
   yMax: z.number().optional().describe('Låst övre gräns för spårets skala.'),
+  unit: z
+    .string()
+    .optional()
+    .describe('Enhet som visas vid y-axelns topp, t.ex. "°C", "min" eller "kr".'),
   showLabels: z.boolean().optional().describe('Visa värdetext vid punkter/staplar.'),
   labelDecimals: z.number().int().min(0).max(3).optional().describe('Antal decimaler i datalabels (standard 1).'),
   showAxis: z.boolean().optional().describe('Visa värdeaxel med min/mitt/max-etiketter för spåret.'),

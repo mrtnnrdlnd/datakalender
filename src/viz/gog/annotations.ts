@@ -30,8 +30,18 @@ export function drawValueAxis(
   yScale: (value: number) => number,
   domainMin: number,
   domainMax: number,
-  layer: GogLayer
+  layer: GogLayer,
+  axisX = 0
 ): void {
+  if (layer.unit) {
+    const top = projectPoint(axisX, yScale(domainMax), geom);
+    ctx.font = '700 9px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(228, 228, 231, 0.95)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(layer.unit, top.sx + 5, top.sy - 4);
+  }
+
   if (!layer.showAxis) return;
 
   const decimals = layer.labelDecimals ?? 1;
@@ -44,8 +54,8 @@ export function drawValueAxis(
   ctx.textBaseline = 'middle';
   for (const tick of ticks) {
     const y = yScale(tick);
-    const pos = projectPoint(0, y, geom);
-    const tickEnd = projectPoint(0, y + 4, geom);
+    const pos = projectPoint(axisX, y, geom);
+    const tickEnd = projectPoint(axisX, y + 4, geom);
     ctx.beginPath();
     ctx.moveTo(pos.sx, pos.sy);
     ctx.lineTo(tickEnd.sx, tickEnd.sy);

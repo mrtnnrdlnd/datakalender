@@ -33,6 +33,7 @@ describe('ViewSpec', () => {
             y1: 'temp_min',
             y2: 'temp_max',
             text: '{value}',
+            unit: '°C',
           },
         ],
       },
@@ -48,6 +49,7 @@ describe('ViewSpec', () => {
     expect(track?.y1).toBe('temp_min');
     expect(track?.y2).toBe('temp_max');
     expect(track?.text).toBe('{value}');
+    expect(track?.unit).toBe('°C');
   });
 
   it('tar inte emot graf-specar för chatten', () => {

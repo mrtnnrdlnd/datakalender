@@ -63,6 +63,7 @@ function mockContext(): { ctx: CanvasRenderingContext2D; calls: () => number } {
     closePath: () => {},
     rect: () => {},
     roundRect: () => {},
+    fillRect: () => {},
     quadraticCurveTo: () => {},
     stroke: count,
     fill: count,
