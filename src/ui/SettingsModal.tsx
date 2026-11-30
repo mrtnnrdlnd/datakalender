@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X, Database, Save, RefreshCw, Trash2, Plus, Zap } from 'lucide-react';
 import { AppConfig, CalendarColumnUnit, DEFAULT_MODELS, DataConnection } from '../core/schema';
 import { getConfig, saveConfig } from '../core/storage';
+import { deleteDemoAtoms } from '../core/demoActions';
 import { testProviderConnection } from '../core/providers';
 import {
   deleteConnection,
@@ -104,6 +105,23 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
       ok,
       text: message ?? (ok ? 'Demodata inlagd!' : 'Kunde inte ladda demodata.'),
     });
+    setTimeout(() => setFeedback(null), 2500);
+  };
+
+  const handleClearDemo = async () => {
+    try {
+      const removed = await deleteDemoAtoms();
+      await reloadAtoms();
+      setFeedback({
+        ok: true,
+        text: removed > 0 ? `${removed} demoposter borttagna.` : 'Det fanns inga demoposter.',
+      });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Kunde inte ta bort demodata.',
+      });
+    }
     setTimeout(() => setFeedback(null), 2500);
   };
 
@@ -546,14 +564,25 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
           )}
 
           <div className="flex items-center justify-between pt-2 gap-2">
-            <button
-              type="button"
-              onClick={handleSeed}
-              className="flex items-center gap-1.5 rounded-xl border border-zinc-700 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
-            >
-              <Database className="h-3.5 w-3.5" />
-              <span>Ladda demodata</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSeed}
+                className="flex items-center gap-1.5 rounded-xl border border-zinc-700 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+              >
+                <Database className="h-3.5 w-3.5" />
+                <span>Ladda demodata</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleClearDemo}
+                className="flex items-center gap-1.5 rounded-xl border border-zinc-700 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Ta bort demodata</span>
+              </button>
+            </div>
 
             <button
               type="submit"

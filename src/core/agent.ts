@@ -27,6 +27,7 @@ import {
 import { describeViewForPrompt } from './viewContext';
 import { PROVIDERS, providerLabel } from './providers';
 import { describeAgentError } from './llmErrors';
+import { deleteDemoAtoms, demoAtomCount } from './demoActions';
 
 /** Den aktiva vyns kontext, så att agenten vet vad användaren tittar på. */
 export interface AgentViewContext {
@@ -98,7 +99,8 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `- metrics_long(id, stream, start, "end", tz, tags, metric, value)`,
     `- daily_slices(id, stream, tz, tags, metric, local_date, sliced_value) -- använd denna för dygns-/vecko-/månadsaggregeringar.`,
     `Regler:`,
-    `1. Kör alltid query_sql för att utforska aktiva streams/metrics innan du gissar kolumnnamn.`,
+    `1. Kör alltid query_sql för att utforska aktiva streams/metrics innan du gissar kolumnnamn.`, 
+    `   Tidskolumnerna start, "end" och updated_at är TIMESTAMPTZ. Använd timezone(tz, start) eller start AT TIME ZONE 'Europe/Stockholm' — epoch_ms(start) ger BIGINT och kan inte användas med AT TIME ZONE.`,
     `2. Använd mutate_atoms med dry_run=true först och be om bekräftelse innan du skriver med dry_run=false.`,
     `3. Använd set_view när användaren ber om att visualisera data, zooma in på en period i årshjulet eller visa ett diagram.`, 
     `   plot är en serialiserbar Plot-spec som skickas nästan direkt till @observablehq/plot: { options: { scales, axes, legend, facet, ... }, marks: [{ type: 'barY', data: [...], options: { x, y, fill, ... } }] }.`, 
@@ -114,11 +116,11 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `8. Vyer: appen har flera vyer, och din kontext är den aktiva vyn. Vyn filtrerar hjulet — bara poster från vyns streams visas, och tomt filter betyder all data. Streams kan även innehålla data som inte ritas.`, 
     `   Samma data kan visas olika i olika vyer: streams är datan, medan lager, kalenderläge, zoom och graf är vyns presentation. Skapa en ny vy med create_view (den ärver vyns data) och ställ in presentationen med set_view.`, 
     `   Svara utifrån vyn när användaren säger "vyn" eller "den här datan", filtrera query_sql mot vyns streams när frågan gäller vyn, och använd set_view med streams för att sätta vyns data (skicka [] för att visa all data) samt switch_view för att byta vy.`,
+    `9. Demodata: poster skapade med "Ladda demodata" har id som börjar med demo-. Ta bort dem med delete_demo_data (dry_run=true först, sedan dry_run=false efter bekräftelse) i stället för att skriva SQL.`,
   ].join('\n');
 
-  try {
-    return await generateText({
-      model: resolveModel(cfg),
+  return generateText({
+    model: resolveModel(cfg),
     system: systemPrompt,
     messages,
     maxSteps: 8,
@@ -129,8 +131,14 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
           sql: z.string().describe('Giltig SELECT- eller WITH-fråga i DuckDB SQL.'),
         }),
         execute: async ({ sql }) => {
-          const rows = await querySql(sql);
-          return { rowCount: rows.length, rows: rows.slice(0, 100) };
+          try {
+            const rows = await querySql(sql);
+            return { ok: true, rowCount: rows.length, rows: rows.slice(0, 100) };
+          } catch (error) {
+            // Felet går tillbaka till modellen som ett verktygsresultat, så att
+            // den kan rätta frågan i stället för att hela svaret fallerar.
+            return { ok: false, error: describeSqlError(error) };
+          }
         },
       }),
 
@@ -142,31 +150,35 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
           dry_run: z.boolean().default(true),
         }),
         execute: async ({ atoms, commitMessage, dry_run }) => {
-          const now = new Date().toISOString();
-          const prepared = atoms.map((a) =>
-            AtomSchema.parse({
-              ...a,
-              id: a.id ?? crypto.randomUUID(),
-              updated_at: now,
-            })
-          );
+          try {
+            const now = new Date().toISOString();
+            const prepared = atoms.map((a) =>
+              AtomSchema.parse({
+                ...a,
+                id: a.id ?? crypto.randomUUID(),
+                updated_at: now,
+              })
+            );
 
-          if (dry_run) {
-            return {
-              status: 'dry_run',
-              previewCount: prepared.length,
-              preview: prepared,
-              instruction: 'Visa ändringen för användaren och invänta bekräftelse innan dry_run=false.',
-            };
-          }
+            if (dry_run) {
+              return {
+                status: 'dry_run',
+                previewCount: prepared.length,
+                preview: prepared,
+                instruction: 'Visa ändringen för användaren och invänta bekräftelse innan dry_run=false.',
+              };
+            }
 
-          const paths = await appendAtoms(prepared);
-          await refreshDb();
-          await onDataChanged?.();
-          if (cfg.githubToken && cfg.githubOwner && cfg.githubRepo) {
-            await syncWithGithub(commitMessage);
+            const paths = await appendAtoms(prepared);
+            await refreshDb();
+            await onDataChanged?.();
+            if (cfg.githubToken && cfg.githubOwner && cfg.githubRepo) {
+              await syncWithGithub(commitMessage);
+            }
+            return { status: 'committed', count: prepared.length, paths };
+          } catch (error) {
+            return { ok: false, error: error instanceof Error ? error.message : String(error) };
           }
-          return { status: 'committed', count: prepared.length, paths };
         },
       }),
 
@@ -227,13 +239,17 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
           'Skapar eller uppdaterar en sparad koppling som appen sedan hämtar själv enligt intervalMinutes. kind="json" beskriver hur ett API-svar blir Atom-rader; kind="ics" prenumererar på en iCal/ICS-kalender.',
         parameters: SaveConnectionInputSchema,
         execute: async (input) => {
-          const connection = await upsertConnection(input);
-          return {
-            status: 'saved',
-            connection,
-            instruction:
-              'Kör run_connection med samma id för att verifiera att raderna skrivs, och berätta för användaren vilken stream och vilket intervall kopplingen fick.',
-          };
+          try {
+            const connection = await upsertConnection(input);
+            return {
+              status: 'saved',
+              connection,
+              instruction:
+                'Kör run_connection med samma id för att verifiera att raderna skrivs, och berätta för användaren vilken stream och vilket intervall kopplingen fick.',
+            };
+          } catch (error) {
+            return { ok: false, error: error instanceof Error ? error.message : String(error) };
+          }
         },
       }),
 
@@ -262,10 +278,53 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
         parameters: z.object({ id: z.string().describe('Kopplingens id.') }),
         execute: async ({ id }) => ({ removed: await deleteConnection(id) }),
       }),
+
+      delete_demo_data: tool({
+        description:
+          'Tar bort alla demoposter (id börjar med demo-) som skapats med "Ladda demodata". Kör med dry_run=true först och be om bekräftelse.',
+        parameters: z.object({
+          dry_run: z.boolean().default(true).describe('true = visa bara hur många poster som skulle tas bort.'),
+        }),
+        execute: async ({ dry_run }) => {
+          try {
+            const count = await demoAtomCount();
+            if (count === 0) return { ok: true, status: 'empty', message: 'Det finns inga demoposter.' };
+
+            if (dry_run) {
+              return {
+                ok: true,
+                status: 'dry_run',
+                count,
+                instruction: 'Visa antalet för användaren och kör med dry_run=false först efter bekräftelse.',
+              };
+            }
+
+            const removed = await deleteDemoAtoms();
+            await onDataChanged?.();
+            return { ok: true, status: 'deleted', removed };
+          } catch (error) {
+            return { ok: false, error: error instanceof Error ? error.message : String(error) };
+          }
+        },
+      }),
     },
-  });
-  } catch (error) {
+  }).catch((error) => {
     // Gör nätverks-/CORS-fel och HTTP-fel begripliga i chatten.
     throw new Error(describeAgentError(error, providerLabel(cfg.provider)));
+  });
+}
+
+/** Gör DuckDB-fel begripliga för modellen så att den kan rätta frågan själv. */
+function describeSqlError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+
+  if (/Binder Error/i.test(message) && /timezone|epoch_ms/i.test(message)) {
+    return `${message}\nTips: start, "end" och updated_at är redan TIMESTAMPTZ. Använd start AT TIME ZONE 'Europe/Stockholm' eller timezone(tz, start) — inte epoch_ms(start) AT TIME ZONE ....`;
   }
+
+  if (/Catalog Error/i.test(message) && /Table with name/i.test(message)) {
+    return `${message}\nTips: använd active_atoms, metrics_long eller daily_slices.`;
+  }
+
+  return `${message}\nRätta frågan och försök igen.`;
 }
