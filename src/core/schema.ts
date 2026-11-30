@@ -256,7 +256,9 @@ export const CalendarColorSchema = z.object({
     .optional()
     .describe('Färger för kategorier som saknar en egen färg i colors, t.ex. ["#facc15", "#38bdf8"].'),
   range: z
-    .tuple([z.string(), z.string()])
+    .array(z.string())
+    .min(2)
+    .max(2)
     .optional()
     .describe('Sekventiell skala från lågt till högt värde, t.ex. ["#1d4ed8", "#f97316"].'),
   min: z.number().optional().describe('Låst nedre gräns för den sekventiella skalan.'),

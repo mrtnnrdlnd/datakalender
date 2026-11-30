@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import { zodToJsonSchema } from 'zod-to-json-schema';
 import { AtomMutationInputSchema, ViewSpecSchema } from '../schema';
+
+/** OpenAI/DeepSeek accepterar bara ett enskilt items-schema, inte JSON Schema-tupler. */
+function findTupleItems(node: unknown, path = '$'): string[] {
+  if (Array.isArray(node)) {
+    return node.flatMap((item, index) => findTupleItems(item, `${path}[${index}]`));
+  }
+  if (!node || typeof node !== 'object') return [];
+
+  const record = node as Record<string, unknown>;
+  const found = Array.isArray(record.items) ? [`${path}.items`] : [];
+  for (const [key, value] of Object.entries(record)) {
+    found.push(...findTupleItems(value, `${path}.${key}`));
+  }
+  return found;
+}
 
 describe('mutate_atoms-indata', () => {
   it('tar emot detaljerade rader med datum utan tid', () => {
@@ -11,6 +27,14 @@ describe('mutate_atoms-indata', () => {
 
     expect(parsed.start).toBe('2026-01-01');
     expect(parsed.values?.temp_medel_c).toBe(-11.8);
+  });
+});
+
+describe('verktygsschema', () => {
+  it('använder inga tuple-items som OpenAI/DeepSeek avvisar', () => {
+    const json = zodToJsonSchema(ViewSpecSchema) as unknown;
+
+    expect(findTupleItems(json)).toEqual([]);
   });
 });
 
