@@ -242,6 +242,7 @@ interface CalendarStore {
   setSelectedEventIds: (ids: string[]) => void;
   selectEvent: (id: string | null, additive?: boolean) => void;
   toggleEvents: (ids: readonly string[]) => void;
+  selectAllVisibleEvents: () => void;
   clearEventSelection: () => void;
   setMultiSelect: (enabled: boolean) => void;
   getSelectedEvent: () => CalendarEvent | null;
@@ -957,6 +958,19 @@ export const useStore = create<CalendarStore>((set, get) => {
 
     clearEventSelection() {
       set({ selectedEventIds: [] });
+    },
+
+    selectAllVisibleEvents() {
+      const ids = get().timelineEvents.map((event) => event.id);
+      set({ selectedEventIds: ids });
+      if (ids.length === 0) {
+        get().addToast('info', 'Inga händelser att välja i vyn.');
+      } else {
+        get().addToast(
+          'info',
+          `${ids.length} ${ids.length === 1 ? 'händelse' : 'händelser'} valda i vyn.`,
+        );
+      }
     },
 
     setMultiSelect(enabled) {

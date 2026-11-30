@@ -147,6 +147,37 @@ try {
   }
   await page.screenshot({ path: resolve(outDir, 'smoke-negative.png') });
 
+  // Weather events are one per day. Multi-select two adjacent days.
+  await page.getByRole('button', { name: 'Flerval av händelser' }).click();
+  const weatherBox = await page.locator('canvas').boundingBox();
+  if (weatherBox) {
+    const baseline = Number(await page.locator('canvas').getAttribute('data-baseline'));
+    const cell = Number(await page.locator('canvas').getAttribute('data-cell'));
+    // Centre 10 Jan is a Saturday; the next period column (12–18 Jan) starts
+    // 5/7 of a cell to the right of centre. Row 0 is Monday 12 Jan, row 1 is
+    // Tuesday 13 Jan.
+    const columnX = weatherBox.x + weatherBox.width / 2 + (cell * 5) / 7;
+    const rowY = (row) => weatherBox.y + baseline + 18 + (row + 0.5) * cell;
+    await page.mouse.click(columnX, rowY(0));
+    await page.mouse.click(columnX, rowY(1));
+    await page.waitForTimeout(400);
+    const weatherSelected = Number(
+      (await page.locator('canvas').getAttribute('data-selected-count')) ?? 0,
+    );
+    if (weatherSelected !== 2) {
+      issues.push({
+        kind: 'assertion',
+        text: `Kunde inte flervälja väderhändelser: ${weatherSelected} valda, förväntade 2.`,
+      });
+    }
+    await page
+      .getByRole('heading', { name: '2 händelser valda' })
+      .waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Rensa urvalet' }).click();
+  }
+  await page.getByRole('button', { name: 'Flerval av händelser' }).click();
+  await page.waitForTimeout(300);
+
   // The same scale drives the annular wheel; make sure negative values render
   // there too without collapsing the calendar ring.
   await page.getByRole('button', { name: 'Visa det slutna årshjulet' }).click();
@@ -343,6 +374,47 @@ try {
   const closeSelection = page.getByRole('button', { name: 'Stäng detaljvyn' });
   if (await closeSelection.isVisible().catch(() => false)) await closeSelection.click();
   await page.waitForTimeout(300);
+
+  // --- Start multi-select from a single event, then bulk-select the view --
+  const bulkBox = await canvas.boundingBox();
+  if (bulkBox) {
+    const baseline = Number(await canvas.getAttribute('data-baseline'));
+    const cell = Number(await canvas.getAttribute('data-cell'));
+    const columnX = bulkBox.x + bulkBox.width / 2 + 20;
+    const rowY = (row) => bulkBox.y + baseline + 18 + (row + 0.5) * cell;
+
+    // A plain click opens the single event view, which offers "add more".
+    await page.mouse.click(columnX, rowY(2));
+    await page
+      .getByRole('heading', { name: 'Uppdaterat pass' })
+      .waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Lägg till fler i urvalet' }).click();
+    await page.mouse.click(columnX, rowY(3));
+    await page.waitForTimeout(400);
+    const addedCount = Number((await canvas.getAttribute('data-selected-count')) ?? 0);
+    if (addedCount !== 2) {
+      issues.push({
+        kind: 'assertion',
+        text: `"Lägg till fler i urvalet" fungerade inte: ${addedCount} valda, förväntade 2.`,
+      });
+    }
+
+    await page.getByRole('button', { name: /^Kategorifilter:/ }).click();
+    await page.getByRole('button', { name: 'Välj alla händelser i vyn' }).click();
+    await page.waitForTimeout(400);
+    const allSelected = Number((await canvas.getAttribute('data-selected-count')) ?? 0);
+    const allVisible = Number((await canvas.getAttribute('data-event-count')) ?? 0);
+    if (allSelected !== allVisible || allSelected < 2) {
+      issues.push({
+        kind: 'assertion',
+        text: `"Välj alla händelser i vyn" valde ${allSelected} av ${allVisible}.`,
+      });
+    }
+
+    await page.getByRole('button', { name: 'Rensa urvalet' }).click();
+    await page.getByRole('button', { name: 'Flerval av händelser' }).click();
+    await page.waitForTimeout(300);
+  }
 
   // --- Clear everything ---------------------------------------------------
   await page.locator('button[title="Inställningar"]').click();

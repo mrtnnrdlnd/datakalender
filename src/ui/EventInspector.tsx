@@ -26,6 +26,9 @@ const METRIC_SPEC: PlotChartSpec = {
   height: 124,
 };
 
+/** Keep the multi-selection panel responsive for a year of weather days. */
+const MAX_LISTED_EVENTS = 200;
+
 function formatNumber(value: number): string {
   return new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 2 }).format(value);
 }
@@ -47,6 +50,8 @@ function SingleEventInspector({ event }: { event: CalendarEvent }) {
   const deleteEvent = useStore((state) => state.deleteEvent);
   const openEventForm = useStore((state) => state.openEventForm);
   const clearEventSelection = useStore((state) => state.clearEventSelection);
+  const multiSelect = useStore((state) => state.multiSelect);
+  const setMultiSelect = useStore((state) => state.setMultiSelect);
   const setChatDraft = useStore((state) => state.setChatDraft);
   const toggleChat = useStore((state) => state.toggleChat);
 
@@ -246,6 +251,22 @@ function SingleEventInspector({ event }: { event: CalendarEvent }) {
         <div className="mt-2.5 truncate font-mono text-[9px] text-slate-600" title={event.id}>
           {event.id}
         </div>
+
+        {multiSelect ? (
+          <p className="mt-2 rounded-lg border border-cyan-400/15 bg-cyan-400/[0.04] px-2.5 py-1.5 text-[10px] leading-relaxed text-cyan-100/70">
+            Flerval är på – klicka på fler dagar eller händelser för att lägga till dem. Du kan
+            också hålla <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>/<kbd>Shift</kbd>.
+          </p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setMultiSelect(true)}
+            className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-cyan-400/20 bg-cyan-400/[0.06] px-2.5 py-1.5 text-[11px] font-medium text-cyan-100 transition hover:bg-cyan-400/15"
+          >
+            <ListChecks className="h-3.5 w-3.5" />
+            Lägg till fler i urvalet
+          </button>
+        )}
       </div>
     </InspectorFrame>
   );
@@ -265,6 +286,8 @@ function MultiEventInspector({ events }: { events: CalendarEvent[] }) {
   const [deleting, setDeleting] = useState(false);
 
   const categoryCount = new Set(events.map((event) => event.category)).size;
+  const listedEvents = events.slice(0, MAX_LISTED_EVENTS);
+  const hiddenCount = events.length - listedEvents.length;
 
   const askAgent = () => {
     setChatDraft(
@@ -309,7 +332,7 @@ function MultiEventInspector({ events }: { events: CalendarEvent[] }) {
         </div>
 
         <div className="mt-3 max-h-64 space-y-1 overflow-y-auto pr-1">
-          {events.map((event) => {
+          {listedEvents.map((event) => {
             const color = colorForCategory(event.category, palette);
             const metric = event.metrics[metricKey];
             return (
@@ -360,6 +383,12 @@ function MultiEventInspector({ events }: { events: CalendarEvent[] }) {
               </div>
             );
           })}
+          {hiddenCount > 0 && (
+            <p className="px-1 py-1 text-[9px] text-slate-500">
+              … och {hiddenCount} fler valda händelser. Alla ingår när du frågar agenten eller tar
+              bort urvalet.
+            </p>
+          )}
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-1.5">

@@ -239,6 +239,7 @@ function CategoryMultiSelect() {
   const categoryFilters = useStore((state) => state.categoryFilters);
   const setCategoryFilters = useStore((state) => state.setCategoryFilters);
   const toggleCategoryFilter = useStore((state) => state.toggleCategoryFilter);
+  const selectAllVisibleEvents = useStore((state) => state.selectAllVisibleEvents);
   const palette = useStore((state) => state.graphConfig.palette);
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -337,6 +338,17 @@ function CategoryMultiSelect() {
               Rensa kategorifilter
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              selectAllVisibleEvents();
+              setOpen(false);
+            }}
+            className="flex w-full items-center gap-1.5 border-t border-white/[0.06] px-3 py-2 text-left text-[10px] font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-slate-100"
+          >
+            <ListChecks className="h-3.5 w-3.5 text-cyan-300" />
+            Välj alla händelser i vyn
+          </button>
         </div>
       )}
     </div>
@@ -361,7 +373,7 @@ function MultiSelectToggle() {
       }`}
     >
       <ListChecks className="h-3.5 w-3.5" />
-      <span className="hidden lg:inline">Multi</span>
+      <span className="hidden sm:inline">Multi</span>
     </button>
   );
 }
