@@ -107,5 +107,13 @@ export function describeAgentError(error: unknown, providerLabel?: string): stri
     ].join('\n');
   }
 
+  if (/serialize a bigint/i.test(message)) {
+    return [
+      `Agenten kunde inte skicka ett verktygsresultat till LLM-leverantören${provider}.`,
+      'Resultatet innehöll ett 64-bitars heltal (BigInt) som inte kan serialiseras som JSON — det brukar komma från en SQL-fråga med COUNT(*)-liknande kolumner.',
+      'Prova att casta kolumnen i frågan, t.ex. CAST(n AS INTEGER).',
+    ].join('\n');
+  }
+
   return `Agenten kunde inte svara${providerLabel ? ` (${providerLabel})` : ''}: ${message}`;
 }

@@ -6,6 +6,7 @@ import duckdb_wasm_eh from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url';
 import eh_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url';
 import { Atom } from './schema';
 import { readAllPartitions } from './storage';
+import { toPlainValue } from './json';
 
 const MANUAL_BUNDLES: duckdb.DuckDBBundles = {
   mvp: {
@@ -172,7 +173,9 @@ export async function querySql<T = Record<string, unknown>>(sql: string): Promis
   }
   if (!connInstance) await initDb();
   const table = await connInstance!.query(sql);
-  return table.toArray().map((row) => row.toJSON() as T);
+  // BigInt/Date från Arrow gör annars att verktygsresultatet inte kan skickas
+  // som JSON till LLM:en ("Do not know how to serialize a BigInt").
+  return table.toArray().map((row) => toPlainValue(row.toJSON()) as T);
 }
 
 export async function loadActiveAtoms(): Promise<Atom[]> {
