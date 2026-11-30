@@ -211,6 +211,7 @@ export const CalendarColorSchema = z.object({
     .describe(
       "Kanal som styr färgen: 'stream' (standard när colors/palette anges), 'tags.<namn>' eller ett metricnamn (t.ex. 'temp_c') för en sekventiell skala."
     ),
+  metric: z.string().optional().describe('Äldre alias för by.'),
   colors: z
     .record(z.string(), z.string())
     .optional()
@@ -229,12 +230,16 @@ export const CalendarColorSchema = z.object({
 
 export type CalendarColor = z.infer<typeof CalendarColorSchema>;
 
+/** Kortform som sträng: kanalnamn (stream/tags/metric) eller en fast färg (#hex). */
+export const CalendarColorValueSchema = z.union([z.string(), CalendarColorSchema]);
+export type CalendarColorValue = z.infer<typeof CalendarColorValueSchema>;
+
 export const CalendarSpecSchema = z.object({
   columnUnit: CalendarColumnUnitSchema.default('week').describe(
     'Kolumnens tidsenhet: week = 7 dagar med 7 dygnsringar, day = 1 dag med 1 ring, hour = 1 timme med 1 ring.'
   ),
-  color: CalendarColorSchema.optional().describe(
-    'Datumcellernas färg. Utan color färgas cellerna automatiskt av streams och temperatur.'
+  color: CalendarColorValueSchema.optional().describe(
+    "Datumcellernas färg. Kortform: en kanal som sträng ('stream', 'tags.<namn>' eller ett metricnamn) eller en fast färg ('#facc15'). Full form: { by, colors, palette, range, min, max }. Utan color färgas cellerna automatiskt."
   ),
 });
 
@@ -243,20 +248,31 @@ export type CalendarSpec = z.infer<typeof CalendarSpecSchema>;
 /** Kalenderändring i set_view: fält som utelämnas behåller vyns värden. color: null återställer automatik. */
 export const CalendarPatchSchema = z.object({
   columnUnit: CalendarColumnUnitSchema.optional(),
-  color: CalendarColorSchema.nullable().optional(),
+  color: CalendarColorValueSchema.nullable().optional(),
 });
 
 export const WheelViewSchema = z.object({
   tracks: z
     .array(GogLayerSchema)
+    .nullable()
     .optional()
-    .describe('Spår i årshjulets yttre GoG-band, med Plot-lika kanaler (mark/x/y/color/facet).'),
-  calendar: CalendarPatchSchema.optional().describe(
+    .describe('Spår i årshjulets yttre GoG-band, med Plot-lika kanaler (mark/x/y/color/facet). null = behåll.'),
+  calendar: CalendarPatchSchema.nullable().optional().describe(
     'Kalenderläge och datumcellernas färg. Utelämnade fält behålls; color: null återställer automatisk färg.'
   ),
-  zoom: z.number().min(1.0).max(6.0).optional(),
-  focusStart: z.string().datetime({ offset: true }).optional(),
-  focusEnd: z.string().datetime({ offset: true }).optional(),
+  zoom: z.number().min(1.0).max(6.0).nullable().optional().describe('Zoom 1–6. null = behåll vyns zoom.'),
+  focusStart: z
+    .string()
+    .datetime({ offset: true })
+    .nullable()
+    .optional()
+    .describe('Fokusets starttid. null = behåll vyns fokus.'),
+  focusEnd: z
+    .string()
+    .datetime({ offset: true })
+    .nullable()
+    .optional()
+    .describe('Fokusets sluttid. null = behåll vyns fokus.'),
 });
 
 export type WheelView = z.infer<typeof WheelViewSchema>;
@@ -267,9 +283,10 @@ export const ViewSpecSchema = z.object({
   ),
   streams: z
     .array(z.string())
+    .nullable()
     .optional()
     .describe(
-      'Streams som hör till vyns datakontext. Ett tomt filter visar ingen data — lista alla streams för att visa allt.'
+      'Streams som hör till vyns datakontext. Ett tomt filter visar ingen data — lista alla streams för att visa allt. null = behåll.'
     ),
 });
 

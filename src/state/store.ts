@@ -258,10 +258,12 @@ export const useAppStore = create<AppState>()(
         if (view.id !== s.activeViewId) return view;
         // Anges streams explicit ersätter de vyns datakontext; annars ärvs den
         // och lagrens streams läggs till.
+        // null betyder "behåll vyns streams", inte "töm filtret".
+        const providedStreams = spec.streams ?? undefined;
         const streams = collectViewStreams(
-          spec.streams !== undefined ? [] : view.streams,
+          providedStreams !== undefined ? [] : view.streams,
           layers,
-          spec.streams ?? []
+          providedStreams ?? []
         );
         return {
           ...view,

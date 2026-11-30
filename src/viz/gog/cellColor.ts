@@ -1,5 +1,5 @@
-import { Atom, CalendarColor, GogLayer } from '../../core/schema';
-import { channelValue, literalColorOf, metricField } from './channels';
+import { Atom, CalendarColor, CalendarColorValue, GogLayer } from '../../core/schema';
+import { channelValue, isColorLiteral, literalColorOf, metricField } from './channels';
 
 const PALETTE = [
   '#38bdf8',
@@ -174,23 +174,33 @@ export function computeCellColors(
   atomsByCell: Map<string, Atom[]>,
   layers: GogLayer[],
   activeLayer?: GogLayer,
-  colorSpec?: CalendarColor
+  colorSpec?: CalendarColorValue
 ): Map<string, DayColor> {
-  switch (colorMode(colorSpec)) {
+  const spec = normalizeColorSpec(colorSpec);
+  switch (colorMode(spec)) {
     case 'categorical':
-      return computeCategoricalColors(atomsByCell, layers, colorSpec!, activeLayer);
+      return computeCategoricalColors(atomsByCell, layers, spec!, activeLayer);
     case 'sequential':
-      return computeSequentialColors(atomsByCell, colorSpec!);
+      return computeSequentialColors(atomsByCell, spec!);
     default:
       return computeAutoColors(atomsByCell, layers, activeLayer);
   }
 }
 
+/** Sträng-kortform: en fast färg blir en wildcard-färg, annars en kanal. */
+function normalizeColorSpec(spec: CalendarColorValue | undefined): CalendarColor | undefined {
+  if (!spec) return undefined;
+  if (typeof spec !== 'string') return spec;
+  if (isColorLiteral(spec)) return { by: 'stream', colors: { '*': spec } };
+  return { by: spec };
+}
+
 /** Kategoriell kanal (stream/tags) eller sekventiell metric; annars automatiken. */
 function colorMode(spec: CalendarColor | undefined): 'auto' | 'categorical' | 'sequential' {
   if (!spec) return 'auto';
-  if (spec.by) {
-    return spec.by === 'stream' || spec.by.startsWith('tags.') ? 'categorical' : 'sequential';
+  const by = spec.by ?? spec.metric;
+  if (by) {
+    return by === 'stream' || by.startsWith('tags.') ? 'categorical' : 'sequential';
   }
   return spec.colors || spec.palette ? 'categorical' : 'auto';
 }
@@ -221,7 +231,7 @@ function computeCategoricalColors(
   spec: CalendarColor,
   activeLayer?: GogLayer
 ): Map<string, DayColor> {
-  const by = spec.by ?? 'stream';
+  const by = spec.by ?? spec.metric ?? 'stream';
   const colorOverrides = new Map<string, string>();
   for (const layer of activeLayer ? [...layers, activeLayer] : layers) {
     if (!layer.stream) continue;
@@ -231,7 +241,7 @@ function computeCategoricalColors(
 
   const palette = spec.palette && spec.palette.length > 0 ? spec.palette : PALETTE;
   const colorFor = (value: string): string => {
-    const explicit = spec.colors?.[value];
+    const explicit = spec.colors?.[value] ?? spec.colors?.['*'];
     if (explicit) return explicit;
     if (spec.palette && spec.palette.length > 0) {
       return spec.palette[hashString(value) % spec.palette.length];
@@ -273,7 +283,7 @@ function computeSequentialColors(
   atomsByCell: Map<string, Atom[]>,
   spec: CalendarColor
 ): Map<string, DayColor> {
-  const by = spec.by;
+  const by = spec.by ?? spec.metric;
   if (!by) return new Map();
   const metric = by.startsWith('values.') ? by.slice(7) : by;
 

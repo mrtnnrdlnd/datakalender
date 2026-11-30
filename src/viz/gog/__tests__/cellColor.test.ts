@@ -116,6 +116,51 @@ describe('datadrivna cellfärger', () => {
     expect(colors.get('2026-05-02')?.color).toBe('#ffffff');
   });
 
+  it('tolkar en metricsträng som en sekventiell cellfärg', () => {
+    const colors = computeCellColors(
+      index([
+        atom('väder', '2026-07-01', { temp_c: 0 }),
+        atom('väder', '2026-07-02', { temp_c: 20 }),
+      ]),
+      [],
+      undefined,
+      'temp_c'
+    );
+
+    const [coldR, , coldB] = channels(colors.get('2026-07-01')!.color);
+    const [warmR, , warmB] = channels(colors.get('2026-07-02')!.color);
+    expect(coldB).toBeGreaterThan(coldR);
+    expect(warmR).toBeGreaterThan(warmB);
+  });
+
+  it('tar emot metric som alias för by i cellfärgen', () => {
+    const colors = computeCellColors(
+      index([
+        atom('väder', '2026-08-02', { temp_c: 0 }),
+        atom('väder', '2026-08-03', { temp_c: 20 }),
+      ]),
+      [],
+      undefined,
+      { metric: 'temp_c' }
+    );
+
+    const [coldR, , coldB] = channels(colors.get('2026-08-02')!.color);
+    const [warmR, , warmB] = channels(colors.get('2026-08-03')!.color);
+    expect(coldB).toBeGreaterThan(coldR);
+    expect(warmR).toBeGreaterThan(warmB);
+  });
+
+  it('tolkar en färgliteral som fast färg för alla celler', () => {
+    const colors = computeCellColors(
+      index([atom('fokus', '2026-08-01', { minutes: 60 })]),
+      [],
+      undefined,
+      '#facc15'
+    );
+
+    expect(colors.get('2026-08-01')?.color).toBe('#facc15');
+  });
+
   it('låter vyns färg vinna över automatisk temperaturfärg', () => {
     const colors = computeCellColors(
       index([atom('väder', '2026-06-01', { temp_c: 25 })]),

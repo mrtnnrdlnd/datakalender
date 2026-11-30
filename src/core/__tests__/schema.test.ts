@@ -136,9 +136,28 @@ describe('ViewSpec', () => {
 
     // Utelämnad columnUnit ska inte skriva över vyns kalenderläge.
     expect(parsed.wheel?.calendar?.columnUnit).toBeUndefined();
-    expect(parsed.wheel?.calendar?.color?.by).toBe('stream');
-    expect(parsed.wheel?.calendar?.color?.colors).toEqual({ fokus: '#facc15' });
-    expect(parsed.wheel?.calendar?.color?.palette).toEqual(['#38bdf8']);
+    const color = parsed.wheel?.calendar?.color;
+    expect(typeof color).toBe('object');
+    if (typeof color !== 'object' || color === null) {
+      throw new Error('Färgen ska vara ett objekt');
+    }
+    expect(color.by).toBe('stream');
+    expect(color.colors).toEqual({ fokus: '#facc15' });
+    expect(color.palette).toEqual(['#38bdf8']);
+  });
+
+  it('tar emot kortformen för cellfärg och null för oförändrat fokus', () => {
+    const parsed = ViewSpecSchema.parse({
+      wheel: {
+        calendar: { color: 'temp_medel_c' },
+        focusStart: null,
+        focusEnd: null,
+      },
+    });
+
+    expect(parsed.wheel?.calendar?.color).toBe('temp_medel_c');
+    expect(parsed.wheel?.focusStart).toBeNull();
+    expect(parsed.wheel?.focusEnd).toBeNull();
   });
 
   it('kan rensa datumcellernas färg med color: null', () => {

@@ -49,6 +49,19 @@ describe('describeAgentError', () => {
     expect(message).toContain('kvot');
   });
 
+  it('förklarar ogiltiga verktygsparametrar', () => {
+    const message = describeAgentError(
+      new Error(
+        'Invalid arguments for tool set_view: Type validation failed: Value: {"focusStart":null}'
+      ),
+      'DeepSeek'
+    );
+
+    expect(message).toContain('ogiltiga parametrar');
+    expect(message).toContain('set_view');
+    expect(message).toContain('null');
+  });
+
   it('behåller meddelandet för andra fel', () => {
     expect(describeAgentError(new Error('DuckDB saknar tabellen daily_slices'))).toContain(
       'DuckDB saknar tabellen daily_slices'

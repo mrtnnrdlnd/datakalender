@@ -107,6 +107,15 @@ export function describeAgentError(error: unknown, providerLabel?: string): stri
     ].join('\n');
   }
 
+  if (/invalid arguments for tool/i.test(message)) {
+    const tool = message.match(/for tool\s+([\w.-]+)/i)?.[1];
+    return [
+      `Agenten skickade ogiltiga parametrar${tool ? ` till ${tool}` : ''}${providerLabel ? ` (${providerLabel})` : ''}.`,
+      'Det brukar betyda att ett fält hade fel typ — t.ex. null där ett värde väntades. Prova igen; agenten får då ett tydligare schema.',
+      `Teknisk detalj: ${message.slice(0, 500)}`,
+    ].join('\n');
+  }
+
   if (/serialize a bigint/i.test(message)) {
     return [
       `Agenten kunde inte skicka ett verktygsresultat till LLM-leverantören${provider}.`,

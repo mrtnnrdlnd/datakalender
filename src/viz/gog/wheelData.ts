@@ -1,4 +1,4 @@
-import { Atom, CalendarColor, GogLayer } from '../../core/schema';
+import { Atom, CalendarColorValue, GogLayer } from '../../core/schema';
 import { computeCellColors, DayColor } from './cellColor';
 
 export interface CellValue {
@@ -86,7 +86,7 @@ export function prepareWheelData(
   atoms: Atom[],
   layers: GogLayer[],
   cellMs: number,
-  calendarColor?: CalendarColor
+  calendarColor?: CalendarColorValue
 ): WheelData {
   const cellAtoms = indexAtomsByCell(atoms, cellMs);
   const cellColors = computeCellColors(cellAtoms, layers, undefined, calendarColor);
