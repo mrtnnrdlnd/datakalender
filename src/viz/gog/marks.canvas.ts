@@ -209,11 +209,9 @@ function traceRoundedCell(
   const p0 = { x: geom.cx + (rIn + r) * Math.cos(a0), y: geom.cy + (rIn + r) * Math.sin(a0) };
   const p1 = { x: geom.cx + (rOut - r) * Math.cos(a0), y: geom.cy + (rOut - r) * Math.sin(a0) };
   const p2 = { x: geom.cx + rOut * Math.cos(a0 + daOut), y: geom.cy + rOut * Math.sin(a0 + daOut) };
-  const p3 = { x: geom.cx + rOut * Math.cos(a1 - daOut), y: geom.cy + rOut * Math.sin(a1 - daOut) };
   const p4 = { x: geom.cx + (rOut - r) * Math.cos(a1), y: geom.cy + (rOut - r) * Math.sin(a1) };
   const p5 = { x: geom.cx + (rIn + r) * Math.cos(a1), y: geom.cy + (rIn + r) * Math.sin(a1) };
   const p6 = { x: geom.cx + rIn * Math.cos(a1 - daIn), y: geom.cy + rIn * Math.sin(a1 - daIn) };
-  const p7 = { x: geom.cx + rIn * Math.cos(a0 + daIn), y: geom.cy + rIn * Math.sin(a0 + daIn) };
 
   const cTL = { x: geom.cx + rOut * Math.cos(a0), y: geom.cy + rOut * Math.sin(a0) };
   const cTR = { x: geom.cx + rOut * Math.cos(a1), y: geom.cy + rOut * Math.sin(a1) };

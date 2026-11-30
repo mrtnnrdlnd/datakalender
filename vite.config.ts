@@ -9,6 +9,22 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: {
+        // DuckDB-Wasm-buntarna är ~34–39 MB, långt över Workbox 2 MiB-gräns för
+        // precache. De cachas vid första användning i stället, så bara den
+        // variant webbläsaren faktiskt laddar hamnar i cachen.
+        globIgnores: ['**/*.wasm'],
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/duckdb-.*\.wasm$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'duckdb-wasm',
+              expiration: { maxEntries: 2, maxAgeSeconds: 60 * 60 * 24 * 365 }
+            }
+          }
+        ]
+      },
       manifest: {
         name: 'Datakalender — Årshjul & Agent',
         short_name: 'Datakalender',
