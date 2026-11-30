@@ -682,22 +682,31 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
     ctx.restore();
   }
 
-  // 4. Streckad cyan-markör för aktuell tid
+  // 4. Streckad cyan-markör för aktuell tid. Bara när "nu" ligger i det spann
+  // hjulet visar: annars viker vinkeln runt cirkeln och markören hamnar på måfå
+  // — syns tydligast när hjulet är roterat till ett annat år.
   const todayX =
     ((todayColumnMs - centerTime) / columnMs) * columnWidth +
     ((todayRingIndex + 0.5) / rings) * columnWidth;
-  const cursorInner = projectPoint(todayX, -20, geom);
-  const cursorOuter = projectPoint(todayX, calThickness + plotThickness, geom);
+  const nowInView = Math.abs(todayX) <= halfColumns * columnWidth;
 
-  ctx.save();
-  ctx.strokeStyle = 'rgba(34, 211, 238, 0.75)';
-  ctx.lineWidth = 1.25;
-  ctx.setLineDash([3, 3]);
-  ctx.beginPath();
-  ctx.moveTo(cursorInner.sx, cursorInner.sy);
-  ctx.lineTo(cursorOuter.sx, cursorOuter.sy);
-  ctx.stroke();
-  ctx.restore();
+  if (nowInView) {
+    // Börja strax utanför månadsnamnen så att markören inte skär genom dem när
+    // de flyttat ut mot bandet.
+    const cursorInnerY = Math.max(-20, labels.monthY + labels.monthFont * 0.5 + 2);
+    const cursorInner = projectPoint(todayX, cursorInnerY, geom);
+    const cursorOuter = projectPoint(todayX, calThickness + plotThickness, geom);
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.75)';
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(cursorInner.sx, cursorInner.sy);
+    ctx.lineTo(cursorOuter.sx, cursorOuter.sy);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   ctx.restore();
   return hitBoxes;
