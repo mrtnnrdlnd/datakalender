@@ -1,4 +1,9 @@
 import {
+  DEFAULT_GRAPH_CONFIG,
+  type GraphConfig,
+  type PeriodAggregate,
+} from '../../core/schema/graph.schema';
+import {
   isoWeekNumber,
   localDayKey,
   monthShort,
@@ -31,6 +36,8 @@ export interface VizEvent {
   endMs: number | null;
   value: number;
   color: string;
+  /** False when the event lacks the selected metric; it then contributes no mark. */
+  hasMetric?: boolean;
 }
 
 export interface BuildSceneInput {
@@ -38,8 +45,10 @@ export interface BuildSceneInput {
   events: readonly VizEvent[];
   window: { from: string; to: string };
   maxMetricValue: number;
-  /** Lowest event value in the window; negative values are drawn below zero. */
+  /** Lowest event value in the window; kept for callers that report extrema. */
   minMetricValue?: number;
+  /** Graph configuration; defaults preserve the original overlay scene. */
+  config?: GraphConfig;
   selectedEventId: string | null;
   nowMs: number;
 }
@@ -56,6 +65,39 @@ interface DayStats {
   firstEventId: string;
   firstStartMs: number;
   categories: Map<string, number>;
+}
+
+interface PeriodStats {
+  sum: number;
+  count: number;
+  min: number;
+  max: number;
+}
+
+function addPeriodValue(stats: PeriodStats, value: number): void {
+  stats.sum += value;
+  stats.count += 1;
+  if (value < stats.min) stats.min = value;
+  if (value > stats.max) stats.max = value;
+}
+
+function aggregatePeriodValue(
+  stats: PeriodStats | undefined,
+  aggregate: PeriodAggregate,
+): number {
+  if (!stats || stats.count === 0) return 0;
+  switch (aggregate) {
+    case 'sum':
+      return stats.sum;
+    case 'mean':
+      return stats.sum / stats.count;
+    case 'min':
+      return stats.min;
+    case 'max':
+      return stats.max;
+    case 'count':
+      return stats.count;
+  }
 }
 
 interface MonthSegment {
@@ -159,7 +201,13 @@ function dominantCategory(day: DayStats): string | null {
 
 /** Builds the GoG scene in data space. Rendering and hit-testing stay separate. */
 export function buildWheelScene(input: BuildSceneInput): GogScene {
-  const { frame, events, window, maxMetricValue, minMetricValue = 0, selectedEventId } = input;
+  const { frame, events, window, selectedEventId } = input;
+  const config = input.config ?? DEFAULT_GRAPH_CONFIG;
+  const hidden = new Set(config.hiddenCategories);
+  const visibleEvents = events.filter((event) => !hidden.has(event.category));
+  // Events without the selected metric have no encoded value and must not
+  // create zero-values in the aggregate or a mark in the graph.
+  const metricEvents = visibleEvents.filter((event) => event.hasMetric !== false);
   const fromMs = Date.parse(window.from);
   const toMs = Date.parse(window.to);
   // Render extra periods outside the viewport so cells and series slide in from
@@ -175,10 +223,17 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   const xFrom = timeToX(frame, sceneFromMs);
   const xTo = timeToX(frame, sceneToMs);
 
+  // The calendar keeps every category; only the graph series are filterable.
   const colorByCategory = new Map<string, string>();
   for (const event of events) {
     if (!colorByCategory.has(event.category)) {
       colorByCategory.set(event.category, event.color);
+    }
+  }
+  const seriesColorByCategory = new Map<string, string>();
+  for (const event of metricEvents) {
+    if (!seriesColorByCategory.has(event.category)) {
+      seriesColorByCategory.set(event.category, event.color);
     }
   }
 
@@ -196,9 +251,9 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
 
   // One shared series per category and calendar period. Missing periods are
   // zero, so the lines and filled areas stay continuous while panning.
-  const byPeriod = new Map<string, Map<number, number>>();
+  const byPeriod = new Map<string, Map<number, PeriodStats>>();
   const categoryTotals = new Map<string, number>();
-  for (const event of events) {
+  for (const event of metricEvents) {
     const periodStartMs = periodStartDate(
       periodIndexFor(event.startMs, periodDays),
       periodDays,
@@ -208,41 +263,55 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
       series = new Map();
       byPeriod.set(event.category, series);
     }
-    series.set(periodStartMs, (series.get(periodStartMs) ?? 0) + event.value);
-    categoryTotals.set(
-      event.category,
-      (categoryTotals.get(event.category) ?? 0) + event.value,
-    );
+    let stats = series.get(periodStartMs);
+    if (!stats) {
+      stats = { sum: 0, count: 0, min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY };
+      series.set(periodStartMs, stats);
+    }
+    addPeriodValue(stats, event.value);
   }
 
   const periods = periodStartsBetween(sceneFromMs, sceneToMs + periodMs, periodDays);
-  let maxPeriod = 0;
-  let minPeriod = 0;
-  for (const series of byPeriod.values()) {
+  const aggregateByCategory = new Map<string, Map<number, number>>();
+  let maxAggregate = 0;
+  let minAggregate = 0;
+  for (const [category, series] of byPeriod) {
+    const values = new Map<number, number>();
+    let total = 0;
     for (const periodStartMs of periods) {
-      const sum = series.get(periodStartMs) ?? 0;
-      if (sum > maxPeriod) maxPeriod = sum;
-      if (sum < minPeriod) minPeriod = sum;
+      const value = aggregatePeriodValue(series.get(periodStartMs), config.aggregate);
+      values.set(periodStartMs, value);
+      total += value;
+      if (value > maxAggregate) maxAggregate = value;
+      if (value < minAggregate) minAggregate = value;
     }
+    aggregateByCategory.set(category, values);
+    categoryTotals.set(category, total);
   }
+
+  // The auto domain covers the aggregated series of the visible categories.
+  // Manual bounds crop that extent but never remove zero, so the baseline stays
+  // meaningful for bars and filled series.
+  const manualMin = config.yDomainMode === 'manual' ? config.yMin : null;
+  const manualMax = config.yDomainMode === 'manual' ? config.yMax : null;
   const metricDomain = normalizeMetricDomain({
-    min: Math.min(0, minMetricValue, minPeriod),
-    max: Math.max(0, maxMetricValue, maxPeriod),
+    min: manualMin !== null ? Math.min(0, manualMin) : minAggregate,
+    max: manualMax !== null ? Math.max(0, manualMax) : maxAggregate,
   });
   const metricScale = createMetricScale(metricDomain, frame.plotHeight);
   // Positive values extend up from the zero line and negative values down; the
   // calendar band stays below the baseline at y < 0.
   const zeroY = metricScale(0);
 
-  const eventPeriodSum = new Map<string, number>();
-  for (const event of events) {
+  const eventSeriesValue = new Map<string, number>();
+  for (const event of metricEvents) {
     const periodStartMs = periodStartDate(
       periodIndexFor(event.startMs, periodDays),
       periodDays,
     ).getTime();
-    eventPeriodSum.set(
+    eventSeriesValue.set(
       event.id,
-      byPeriod.get(event.category)?.get(periodStartMs) ?? 0,
+      aggregateByCategory.get(event.category)?.get(periodStartMs) ?? 0,
     );
   }
 
@@ -250,6 +319,8 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   const ruleMarks: RuleMark[] = [];
   const lineMarks: LineMark[] = [];
   const intervalMarks: IntervalMark[] = [];
+  const intervals: IntervalMark[] = [];
+  const points: PointMark[] = [];
   const labels: GogScene['labels'] = [];
   const days: CalendarDayMark[] = [];
 
@@ -273,32 +344,57 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     opacity: 0.32,
   });
 
-  const orderedCategories = [...byPeriod.keys()].sort(
-    (a, b) => (categoryTotals.get(b) ?? 0) - (categoryTotals.get(a) ?? 0),
+  const orderedCategories = [...byPeriod.keys()].sort((a, b) => {
+    if (config.seriesOrder === 'name') return a.localeCompare(b, 'sv-SE');
+    return (categoryTotals.get(b) ?? 0) - (categoryTotals.get(a) ?? 0);
+  });
+  const filledCategories = new Set(
+    config.fillMode === 'all'
+      ? orderedCategories
+      : config.fillMode === 'top'
+        ? orderedCategories.slice(0, 1)
+        : [],
   );
-  orderedCategories.forEach((category, index) => {
-    const series = byPeriod.get(category);
-    if (!series) return;
-    const points = periods.map((periodStartMs) => {
+  orderedCategories.forEach((category) => {
+    const values = aggregateByCategory.get(category);
+    if (!values) return;
+    const color = seriesColorByCategory.get(category) ?? '#38bdf8';
+    const seriesPoints = periods.map((periodStartMs) => {
       const middle = periodStartMs + periodMs / 2;
       return {
         x: timeToX(frame, middle),
-        y: metricScale(series.get(periodStartMs) ?? 0),
+        y: metricScale(values.get(periodStartMs) ?? 0),
       };
     });
-    if (points.length < 2) return;
+    if (seriesPoints.length < 2) return;
+    const wantsFill = filledCategories.has(category);
+    if (!config.showSeriesLine && !wantsFill) return;
     lineMarks.push({
       kind: 'line',
-      points,
-      stroke: colorByCategory.get(category) ?? '#38bdf8',
-      width: index === 0 ? 3 : 2.2,
-      opacity: 0.95,
+      points: seriesPoints,
+      stroke: color,
+      width: config.lineWidth,
+      opacity: config.showSeriesLine ? 0.95 : 0,
+      strokeOpacity: config.showSeriesLine ? 1 : 0,
       dash: [],
-      fill: index === 0 ? colorByCategory.get(category) : undefined,
-      fillOpacity: 0.24,
+      fill: wantsFill ? color : undefined,
+      fillOpacity: config.fillOpacity,
       base: zeroY,
+      curve: config.curve,
       selected: false,
     });
+    if (config.showPeriodPoints) {
+      for (const point of seriesPoints) {
+        points.push({
+          kind: 'point',
+          x: point.x,
+          y: point.y,
+          r: config.pointRadius,
+          fill: color,
+          selected: false,
+        });
+      }
+    }
   });
 
   const weekRuleStroke = '#273449';
@@ -386,7 +482,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   const showWeeks = periodWidth >= 8;
   const showWeekLabels = periodWidth >= (periodDays === 7 ? 12 : 20);
 
-  if (showDays) {
+  if (showDays && config.showDayRules) {
     let dayCursor = startOfLocalDay(new Date(sceneFromMs));
     for (let guard = 0; guard < 400 && dayCursor.getTime() <= sceneToMs; guard += 1) {
       ruleMarks.push({
@@ -406,16 +502,18 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
   if (showWeeks) {
     for (const start of periods) {
       if (start > sceneToMs) continue;
-      ruleMarks.push({
-        kind: 'rule',
-        x: timeToX(frame, start),
-        y0: calendarBottom,
-        y1: frame.plotHeight,
-        stroke: weekRuleStroke,
-        width: 0.9,
-        dash: [3, 5],
-        opacity: 0.75,
-      });
+      if (config.showWeekRules) {
+        ruleMarks.push({
+          kind: 'rule',
+          x: timeToX(frame, start),
+          y0: calendarBottom,
+          y1: frame.plotHeight,
+          stroke: weekRuleStroke,
+          width: 0.9,
+          dash: [3, 5],
+          opacity: 0.75,
+        });
+      }
       if (showWeekLabels) {
         labels.push({
           kind: 'week',
@@ -438,27 +536,29 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     const date = new Date(start);
     const x = timeToX(frame, start);
     if (start >= sceneFromMs && start <= sceneToMs) {
-      ruleMarks.push({
-        kind: 'rule',
-        x,
-        y0: calendarBottom - monthTick,
-        y1: frame.plotHeight,
-        stroke: '#475569',
-        width: 1.1,
-        dash: [],
-        opacity: 0.8,
-      });
-      if (date.getMonth() === 0) {
+      if (config.showMonthRules) {
         ruleMarks.push({
           kind: 'rule',
           x,
-          y0: calendarBottom - yearTick,
+          y0: calendarBottom - monthTick,
           y1: frame.plotHeight,
-          stroke: '#94a3b8',
-          width: 1.5,
+          stroke: '#475569',
+          width: 1.1,
           dash: [],
-          opacity: 0.9,
+          opacity: 0.8,
         });
+        if (date.getMonth() === 0) {
+          ruleMarks.push({
+            kind: 'rule',
+            x,
+            y0: calendarBottom - yearTick,
+            y1: frame.plotHeight,
+            stroke: '#94a3b8',
+            width: 1.5,
+            dash: [],
+            opacity: 0.9,
+          });
+        }
       }
     }
     labels.push({
@@ -488,7 +588,7 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     });
   }
 
-  if (input.nowMs >= sceneFromMs && input.nowMs <= sceneToMs) {
+  if (config.showNowLine && input.nowMs >= sceneFromMs && input.nowMs <= sceneToMs) {
     ruleMarks.push({
       kind: 'rule',
       x: timeToX(frame, input.nowMs),
@@ -501,48 +601,47 @@ export function buildWheelScene(input: BuildSceneInput): GogScene {
     });
   }
 
-  const intervals: IntervalMark[] = [];
-  const points: PointMark[] = [];
-
-  for (const event of events) {
+  for (const event of metricEvents) {
     const start = timeToX(frame, event.startMs);
     const rawEnd = timeToX(
       frame,
       Math.max(event.endMs ?? event.startMs + MIN_EVENT_MS, event.startMs + MIN_EVENT_MS),
     );
     const end = Math.max(rawEnd, start + Math.max(4, frame.pixelsPerDay * 0.5));
-    const periodSum = eventPeriodSum.get(event.id) ?? 0;
-    const seriesY = metricScale(periodSum);
-    // Keep very small bars visible without letting the minimum-height rule
-    // push a negative value above the zero line (or vice versa).
-    let barY = seriesY;
-    if (periodSum > 0) barY = Math.max(seriesY, zeroY + 2);
-    else if (periodSum < 0) barY = Math.min(seriesY, zeroY - 2);
+    const seriesValue = eventSeriesValue.get(event.id) ?? 0;
+    const seriesY = metricScale(seriesValue);
     const selected = event.id === selectedEventId;
-    intervals.push({
-      kind: 'interval',
-      x0: start,
-      x1: end,
-      y0: zeroY,
-      y1: barY,
-      fill: event.color,
-      opacity: 1,
-      id: event.id,
-      title: event.title,
-      selected,
-    });
-    if (selected) {
-      points.push({
-        kind: 'point',
-        x: (start + end) / 2,
-        y: seriesY,
-        r: 3.8,
-        fill: '#f8fafc',
-        stroke: '#e2e8f0',
+    if (config.showEventBars) {
+      // Keep very small bars visible without letting the minimum-height rule
+      // push a negative value above the zero line (or vice versa).
+      let barY = seriesY;
+      if (seriesValue > 0) barY = Math.max(seriesY, zeroY + 2);
+      else if (seriesValue < 0) barY = Math.min(seriesY, zeroY - 2);
+      intervals.push({
+        kind: 'interval',
+        x0: start,
+        x1: end,
+        y0: zeroY,
+        y1: barY,
+        fill: event.color,
+        opacity: 1,
         id: event.id,
-        selected: true,
+        title: event.title,
+        selected,
       });
     }
+    if (config.pointMode === 'none') continue;
+    if (config.pointMode === 'selected' && !selected) continue;
+    points.push({
+      kind: 'point',
+      x: (start + end) / 2,
+      y: seriesY,
+      r: selected ? Math.max(3.8, config.pointRadius + 1.2) : config.pointRadius,
+      fill: selected ? '#f8fafc' : event.color,
+      stroke: selected ? '#e2e8f0' : undefined,
+      id: event.id,
+      selected,
+    });
   }
 
   intervals.sort(

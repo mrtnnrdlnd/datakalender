@@ -162,6 +162,64 @@ try {
   }
   await page.screenshot({ path: resolve(outDir, 'smoke-negative-wheel.png') });
 
+  // --- Graph configuration UI --------------------------------------------
+  await page.locator('button[title="Grafinställningar"]').click();
+  const graphDialog = page.getByRole('dialog', { name: 'Grafinställningar' });
+  await graphDialog
+    .getByRole('combobox', { name: 'Per period', exact: true })
+    .selectOption('mean');
+  await graphDialog
+    .getByRole('combobox', { name: 'Fyllning', exact: true })
+    .selectOption('all');
+  await graphDialog.getByRole('checkbox', { name: 'Rutnät', exact: true }).uncheck();
+  await graphDialog.getByRole('checkbox', { name: 'Väder', exact: true }).uncheck();
+  await graphDialog.getByRole('button', { name: 'Klar' }).click();
+  await page.waitForTimeout(600);
+  const configuredAggregate = await page
+    .locator('canvas')
+    .getAttribute('data-graph-aggregate');
+  const configuredFill = await page.locator('canvas').getAttribute('data-graph-fill');
+  const configuredHidden = Number(
+    (await page.locator('canvas').getAttribute('data-graph-hidden-count')) ?? 0,
+  );
+  if (configuredAggregate !== 'mean' || configuredFill !== 'all' || configuredHidden !== 1) {
+    issues.push({
+      kind: 'assertion',
+      text: `Grafkonfigurationen slog inte igenom: aggregate=${configuredAggregate}, fill=${configuredFill}, hidden=${configuredHidden}.`,
+    });
+  }
+  await page.screenshot({ path: resolve(outDir, 'smoke-graph-config.png') });
+
+  // The config is persisted in IndexedDB and must survive a reload.
+  await page.waitForTimeout(900);
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await page.locator('canvas').waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(6000);
+  const persistedAggregate = await page
+    .locator('canvas')
+    .getAttribute('data-graph-aggregate');
+  const persistedHidden = Number(
+    (await page.locator('canvas').getAttribute('data-graph-hidden-count')) ?? 0,
+  );
+  if (persistedAggregate !== 'mean' || persistedHidden !== 1) {
+    issues.push({
+      kind: 'assertion',
+      text: `Grafkonfigurationen överlevde inte omladdning: aggregate=${persistedAggregate}, hidden=${persistedHidden}.`,
+    });
+  }
+
+  await page.locator('button[title="Grafinställningar"]').click();
+  await graphDialog.getByRole('button', { name: 'Återställ standard' }).click();
+  await graphDialog.getByRole('button', { name: 'Klar' }).click();
+  await page.waitForTimeout(500);
+  const resetAggregate = await page.locator('canvas').getAttribute('data-graph-aggregate');
+  if (resetAggregate !== 'sum') {
+    issues.push({
+      kind: 'assertion',
+      text: `Grafinställningarna återställdes inte: aggregate=${resetAggregate}.`,
+    });
+  }
+
   // --- Remove the imported weather again ---------------------------------
   await page.locator('button[title="Inställningar"]').click();
   await settingsDialog.getByRole('button', { name: 'API-data' }).click();

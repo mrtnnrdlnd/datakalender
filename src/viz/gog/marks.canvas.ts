@@ -195,7 +195,7 @@ function drawLine(
 
   // In the flat timeline weekly series read as smooth trend lines. Inside the
   // closed wheel the x order wraps, so keep straight radial segments there.
-  const smooth = frame.k < 1e-4;
+  const smooth = frame.k < 1e-4 && mark.curve !== 'linear';
   const seriesLine = d3Line<{ sx: number; sy: number }>()
     .x((point) => point.sx)
     .y((point) => point.sy)
@@ -218,7 +218,7 @@ function drawLine(
 
   ctx.beginPath();
   seriesLine.context(ctx)(projected);
-  ctx.globalAlpha = mark.opacity;
+  ctx.globalAlpha = mark.opacity * mark.strokeOpacity;
   ctx.strokeStyle = mark.stroke;
   ctx.lineWidth = mark.width;
   ctx.setLineDash(mark.dash);

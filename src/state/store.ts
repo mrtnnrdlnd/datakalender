@@ -12,7 +12,7 @@ import {
   parseEventWindowRow,
   rowToCalendarEvent,
 } from '../core/db/queries';
-import { colorForCategory } from '../core/palette';
+import { colorForCategory, type PaletteId } from '../core/palette';
 import {
   commitMutation,
   exportAllJsonl,
@@ -31,6 +31,13 @@ import {
   type NewEventInput,
 } from '../core/schema/event.schema';
 import { createDemoEvents, isDemoEvent } from '../core/demo';
+import {
+  DEFAULT_GRAPH_CONFIG,
+  graphConfigWithPatch,
+  type GraphConfig,
+  type GraphConfigPatch,
+} from '../core/schema/graph.schema';
+import { loadGraphConfig, saveGraphConfig } from './graphConfig.storage';
 import {
   buildWeatherEvents,
   fetchDailyWeather,
@@ -183,11 +190,14 @@ interface CalendarStore {
   windowMetricTotal: number;
   refreshing: boolean;
 
+  graphConfig: GraphConfig;
+
   selectedEventId: string | null;
 
   settings: AppSettings;
   secretPresence: Record<SecretId, boolean>;
   settingsOpen: boolean;
+  graphOpen: boolean;
 
   sync: SyncState;
   demoLoading: boolean;
@@ -225,6 +235,8 @@ interface CalendarStore {
   refreshCatalogAndTimeline: () => Promise<void>;
   setMetricKey: (metric: string) => void;
   setCategoryFilter: (category: string | null) => void;
+  updateGraphConfig: (patch: GraphConfigPatch) => GraphConfig;
+  resetGraphConfig: () => void;
   selectEvent: (id: string | null) => void;
   getSelectedEvent: () => CalendarEvent | null;
   focusView: (target: {
@@ -252,6 +264,7 @@ interface CalendarStore {
 
   openSettings: (open: boolean) => void;
   setSettings: (settings: AppSettings) => void;
+  openGraphSettings: (open: boolean) => void;
   refreshSecretPresence: () => Promise<void>;
   runSync: (message?: string) => Promise<void>;
 
@@ -361,14 +374,20 @@ function computeViewState(
 
 let cachedTimelineSource: readonly CalendarEvent[] | null = null;
 let cachedTimelineMetric = '';
+let cachedTimelinePalette: PaletteId = 'default';
 let cachedTimeline: TimelineEvent[] = [];
 
-/** Maps calendar events once per data/metric change, not on every pan frame. */
+/** Maps calendar events once per data/metric/palette change, not on every pan frame. */
 function mapTimelineEvents(
   events: readonly CalendarEvent[],
   metricKey: string,
+  palette: PaletteId,
 ): TimelineEvent[] {
-  if (cachedTimelineSource === events && cachedTimelineMetric === metricKey) {
+  if (
+    cachedTimelineSource === events &&
+    cachedTimelineMetric === metricKey &&
+    cachedTimelinePalette === palette
+  ) {
     return cachedTimeline;
   }
   const mapped = events
@@ -381,7 +400,7 @@ function mapTimelineEvents(
         id: event.id,
         title: event.title,
         category: event.category,
-        color: colorForCategory(event.category),
+        color: colorForCategory(event.category, palette),
         startMs,
         endMs,
         value: rawMetric ?? 0,
@@ -395,6 +414,7 @@ function mapTimelineEvents(
     });
   cachedTimelineSource = events;
   cachedTimelineMetric = metricKey;
+  cachedTimelinePalette = palette;
   cachedTimeline = mapped;
   return mapped;
 }
@@ -538,11 +558,14 @@ export const useStore = create<CalendarStore>((set, get) => {
     windowMetricTotal: 0,
     refreshing: false,
 
+    graphConfig: DEFAULT_GRAPH_CONFIG,
+
     selectedEventId: null,
 
     settings: DEFAULT_SETTINGS,
     secretPresence: { openai: false, anthropic: false, google: false, github: false },
     settingsOpen: false,
+    graphOpen: false,
 
     sync: { status: 'idle', message: null, lastSyncAt: null },
     demoLoading: false,
@@ -565,7 +588,11 @@ export const useStore = create<CalendarStore>((set, get) => {
       if (get().initializing || get().initialized) return;
       set({ initializing: true, initError: null });
       try {
-        const [settings, presence] = await Promise.all([loadSettings(), secretPresence()]);
+        const [settings, presence, graphConfig] = await Promise.all([
+          loadSettings(),
+          secretPresence(),
+          loadGraphConfig(),
+        ]);
         const center = get().centerMs;
         const view = computeViewState(
           center,
@@ -577,6 +604,7 @@ export const useStore = create<CalendarStore>((set, get) => {
         set({
           settings,
           secretPresence: presence,
+          graphConfig,
           ...view,
           calendarRange: range,
           sync: { status: 'idle', message: null, lastSyncAt: null },
@@ -674,7 +702,11 @@ export const useStore = create<CalendarStore>((set, get) => {
         state.metricKey !== 'count' && !catalog.metricKeys.includes(state.metricKey)
           ? 'count'
           : state.metricKey;
-      const mapped = mapTimelineEvents(state.calendarEvents, nextMetric);
+      const mapped = mapTimelineEvents(
+        state.calendarEvents,
+        nextMetric,
+        state.graphConfig.palette,
+      );
       const timelineEvents = mapped.filter(
         (event) =>
           event.startMs >= from &&
@@ -839,6 +871,22 @@ export const useStore = create<CalendarStore>((set, get) => {
     setCategoryFilter(category) {
       set({ categoryFilter: category });
       get().deriveTimeline();
+    },
+
+    updateGraphConfig(patch) {
+      const current = get().graphConfig;
+      const next = graphConfigWithPatch(current, patch);
+      set({ graphConfig: next });
+      if (next.palette !== current.palette) get().deriveTimeline();
+      void saveGraphConfig(next);
+      return next;
+    },
+
+    resetGraphConfig() {
+      const current = get().graphConfig;
+      set({ graphConfig: DEFAULT_GRAPH_CONFIG });
+      if (current.palette !== DEFAULT_GRAPH_CONFIG.palette) get().deriveTimeline();
+      void saveGraphConfig(DEFAULT_GRAPH_CONFIG);
     },
 
     selectEvent(id) {
@@ -1318,6 +1366,10 @@ export const useStore = create<CalendarStore>((set, get) => {
       set({ settings });
     },
 
+    openGraphSettings(open) {
+      set({ graphOpen: open });
+    },
+
     async refreshSecretPresence() {
       const presence = await secretPresence();
       set({ secretPresence: presence });
@@ -1445,6 +1497,9 @@ export const useStore = create<CalendarStore>((set, get) => {
           getWindow: () => get().window,
           stageMutation: (plan) => get().stageMutation(plan),
           focusView: (target) => get().focusView(target),
+          getGraphConfig: () => get().graphConfig,
+          configureGraph: (patch) => get().updateGraphConfig(patch),
+          resetGraphConfig: () => get().resetGraphConfig(),
           defaultTimezone: defaultTimeZone,
         });
         const dbState = get().dbState;
@@ -1461,6 +1516,7 @@ export const useStore = create<CalendarStore>((set, get) => {
             eventCount: dbState.eventCount,
             partitionCount: dbState.partitionCount,
             window: get().window,
+            graphConfig: get().graphConfig,
             zoom: {
               pixelsPerDay: get().pixelsPerDay,
               bend: get().bend,

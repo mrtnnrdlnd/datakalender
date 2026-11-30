@@ -20,9 +20,12 @@ import {
   type EventPatch,
 } from '../core/storage/events.repository';
 import type { NewEventInput } from '../core/schema/event.schema';
+import type { GraphConfig, GraphConfigPatch } from '../core/schema/graph.schema';
 import {
   AggregateMetricInputSchema,
   AggregateMetricOutputSchema,
+  ConfigureGraphInputSchema,
+  ConfigureGraphOutputSchema,
   CreateEventsInputSchema,
   DeleteEventsInputSchema,
   FindGapsInputSchema,
@@ -53,6 +56,9 @@ export interface AgentToolDeps {
     metric?: string;
     zoom?: 'year' | 'quarter' | 'month' | 'week';
   }) => { ok: true; message: string } | { error: string };
+  getGraphConfig: () => GraphConfig;
+  configureGraph: (patch: GraphConfigPatch) => GraphConfig;
+  resetGraphConfig: () => void;
   defaultTimezone?: () => string;
 }
 
@@ -337,6 +343,34 @@ export function createAgentTools(deps: AgentToolDeps) {
       }),
   });
 
+  const configureGraph = tool({
+    description:
+      'Konfigurera grafen utan att ändra data: aggregering per period (sum/mean/min/max/count), serieordning, dolda kategorier, linje/fyllning, brytning, punkter, händelsestaplar, Y-domän (auto/manual), ticks, nollinje, rutnät, värdeetiketter, dag-/vecko-/månadsregler, nu-linje och palett. Skicka bara ändrade fält; reset=true återställer först till standard.',
+    parameters: ConfigureGraphInputSchema,
+    execute: async (input) =>
+      runSafely(async () => {
+        const { reset, ...patch } = input;
+        if (reset) deps.resetGraphConfig();
+        const before = deps.getGraphConfig();
+        const config = deps.configureGraph(patch);
+        const changed = Object.keys(patch).filter((key) => {
+          const field = key as keyof GraphConfig;
+          return JSON.stringify(before[field]) !== JSON.stringify(config[field]);
+        });
+        return ConfigureGraphOutputSchema.parse({
+          ok: true,
+          message:
+            changed.length > 0
+              ? `Grafen uppdaterades: ${changed.join(', ')}.`
+              : reset
+                ? 'Grafinställningarna återställdes.'
+                : 'Grafen är oförändrad.',
+          changed,
+          config,
+        });
+      }),
+  });
+
   return {
     query_events: queryEvents,
     aggregate_metric: aggregateMetric,
@@ -345,6 +379,7 @@ export function createAgentTools(deps: AgentToolDeps) {
     update_events: updateEvents,
     delete_events: deleteEvents,
     focus_view: focusViewTool,
+    configure_graph: configureGraph,
   };
 }
 

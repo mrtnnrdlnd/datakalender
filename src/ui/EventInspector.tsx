@@ -35,6 +35,7 @@ export function EventInspector() {
     return state.windowEvents.find((item) => item.id === state.selectedEventId) ?? null;
   });
   const metricKey = useStore((state) => state.metricKey);
+  const palette = useStore((state) => state.graphConfig.palette);
   const selectEvent = useStore((state) => state.selectEvent);
   const deleteEvent = useStore((state) => state.deleteEvent);
   const openEventForm = useStore((state) => state.openEventForm);
@@ -46,7 +47,7 @@ export function EventInspector() {
 
   if (!selectedId || !event) return null;
 
-  const color = colorForCategory(event.category);
+  const color = colorForCategory(event.category, palette);
   const durationMinutes = event.end
     ? Math.round((Date.parse(event.end) - Date.parse(event.start)) / 60000)
     : null;

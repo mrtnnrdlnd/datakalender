@@ -18,6 +18,7 @@ import {
   tangentAngleAtPoint,
   type ProjectionFrame,
 } from './gog/projection';
+import type { GraphConfig } from '../core/schema/graph.schema';
 import type { GogScene } from './gog/schema';
 import { createMetricScale, createMetricTicks } from './gog/scales';
 import { buildWheelScene } from './gog/scene';
@@ -190,12 +191,17 @@ function drawBackground(
 function drawGuides(
   ctx: CanvasRenderingContext2D,
   frame: ProjectionFrame,
-  valueMin: number,
-  valueMax: number,
+  scene: GogScene,
+  config: GraphConfig,
 ): void {
-  const metricScale = createMetricScale({ min: valueMin, max: valueMax }, frame.plotHeight);
+  const metricScale = createMetricScale(
+    { min: scene.valueMin, max: scene.valueMax },
+    frame.plotHeight,
+  );
   const zeroY = metricScale(0);
-  const ticks = createMetricTicks({ min: valueMin, max: valueMax }, 5);
+  const ticks = config.showGrid
+    ? createMetricTicks({ min: scene.valueMin, max: scene.valueMax }, config.yTicks)
+    : [];
   ctx.save();
   if (frame.k < 1e-4) {
     // The calendar's top edge and the graph's top edge frame the whole area.
@@ -218,12 +224,14 @@ function drawGuides(
     ctx.lineTo(frame.width, frame.Yc + 0.5);
     ctx.stroke();
 
-    // The zero line moves up inside the plot when the metric has negatives.
-    ctx.strokeStyle = 'rgba(100, 116, 139, 0.8)';
-    ctx.beginPath();
-    ctx.moveTo(0, frame.Yc - zeroY + 0.5);
-    ctx.lineTo(frame.width, frame.Yc - zeroY + 0.5);
-    ctx.stroke();
+    if (config.showZeroLine) {
+      // The zero line moves up inside the plot when the metric has negatives.
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.8)';
+      ctx.beginPath();
+      ctx.moveTo(0, frame.Yc - zeroY + 0.5);
+      ctx.lineTo(frame.width, frame.Yc - zeroY + 0.5);
+      ctx.stroke();
+    }
 
     ctx.strokeStyle = 'rgba(30, 41, 59, 0.5)';
     for (const value of ticks) {
@@ -256,11 +264,13 @@ function drawGuides(
       ctx.stroke();
     }
 
-    // The zero-ring follows the same shared metric scale as the flat view.
-    ctx.strokeStyle = 'rgba(100, 116, 139, 0.75)';
-    ctx.beginPath();
-    ctx.arc(frame.Xc, frame.cy, Math.max(frame.R + zeroY, 0), 0, TAU);
-    ctx.stroke();
+    if (config.showZeroLine) {
+      // The zero-ring follows the same shared metric scale as the flat view.
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.75)';
+      ctx.beginPath();
+      ctx.arc(frame.Xc, frame.cy, Math.max(frame.R + zeroY, 0), 0, TAU);
+      ctx.stroke();
+    }
 
     ctx.strokeStyle = 'rgba(30, 41, 59, 0.5)';
     for (const value of ticks) {
@@ -284,17 +294,23 @@ const VALUE_FORMATTER = new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 
 function drawValueLabels(
   ctx: CanvasRenderingContext2D,
   frame: ProjectionFrame,
-  valueMin: number,
-  valueMax: number,
+  scene: GogScene,
+  config: GraphConfig,
 ): void {
-  if (frame.k > 0.08) return;
-  const metricScale = createMetricScale({ min: valueMin, max: valueMax }, frame.plotHeight);
+  if (frame.k > 0.08 || !config.showValueLabels) return;
+  const metricScale = createMetricScale(
+    { min: scene.valueMin, max: scene.valueMax },
+    frame.plotHeight,
+  );
   ctx.save();
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   ctx.font = `500 10px ${FONT}`;
   ctx.fillStyle = '#64748b';
-  for (const value of createMetricTicks({ min: valueMin, max: valueMax }, 5)) {
+  for (const value of createMetricTicks(
+    { min: scene.valueMin, max: scene.valueMax },
+    config.yTicks,
+  )) {
     const y = frame.Yc - metricScale(value);
     if (y < 0 || y > frame.height) continue;
     ctx.fillText(VALUE_FORMATTER.format(value), frame.contentLeft - 6, y);
@@ -564,6 +580,7 @@ function drawWheel(
   ctx: CanvasRenderingContext2D,
   frame: ProjectionFrame,
   scene: GogScene,
+  config: GraphConfig,
   dpr: number,
 ): void {
   drawBackground(ctx, frame);
@@ -575,10 +592,10 @@ function drawWheel(
     ctx.rect(frame.contentLeft, 0, frame.width - frame.contentLeft, frame.height);
     ctx.clip();
   }
-  drawGuides(ctx, frame, scene.valueMin, scene.valueMax);
+  drawGuides(ctx, frame, scene, config);
   drawMarks(ctx, scene, frame);
   ctx.restore();
-  drawValueLabels(ctx, frame, scene.valueMin, scene.valueMax);
+  drawValueLabels(ctx, frame, scene, config);
   drawCalendarDetails(ctx, frame, scene, dpr);
   drawLabels(ctx, frame, scene);
   drawYearLabels(ctx, frame, scene);
@@ -618,6 +635,7 @@ export function BendingWheelCanvas() {
   const windowRange = useStore((state) => state.window);
   const maxMetricValue = useStore((state) => state.maxMetricValue);
   const minMetricValue = useStore((state) => state.minMetricValue);
+  const graphConfig = useStore((state) => state.graphConfig);
   const selectedEventId = useStore((state) => state.selectedEventId);
   const centerMs = useStore((state) => state.centerMs);
   const pixelsPerDay = useStore((state) => state.pixelsPerDay);
@@ -677,10 +695,20 @@ export function BendingWheelCanvas() {
         window: windowRange,
         maxMetricValue,
         minMetricValue,
+        config: graphConfig,
         selectedEventId,
         nowMs,
       }),
-    [frame, sceneEvents, windowRange, maxMetricValue, minMetricValue, selectedEventId, nowMs],
+    [
+      frame,
+      sceneEvents,
+      windowRange,
+      maxMetricValue,
+      minMetricValue,
+      graphConfig,
+      selectedEventId,
+      nowMs,
+    ],
   );
 
   useLayoutEffect(() => {
@@ -698,8 +726,8 @@ export function BendingWheelCanvas() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawWheel(ctx, frame, scene, dpr);
-  }, [size, frame, scene]);
+    drawWheel(ctx, frame, scene, graphConfig, dpr);
+  }, [size, frame, scene, graphConfig]);
 
   const localPoint = useCallback((clientX: number, clientY: number): Coordinate => {
     const canvas = canvasRef.current;
@@ -1156,6 +1184,10 @@ export function BendingWheelCanvas() {
         data-event-count={timelineEventCount}
         data-value-min={scene.valueMin}
         data-value-max={scene.valueMax}
+        data-graph-aggregate={graphConfig.aggregate}
+        data-graph-fill={graphConfig.fillMode}
+        data-graph-points={graphConfig.pointMode}
+        data-graph-hidden-count={graphConfig.hiddenCategories.length}
         data-calendar-days={scene.days.length}
         data-content-left={frame.contentLeft.toFixed(1)}
         data-baseline={frame.Yc.toFixed(1)}
@@ -1173,18 +1205,24 @@ export function BendingWheelCanvas() {
             Periodserier
           </span>
           {categories.length === 0 && <span className="text-slate-500">Inga kategorier än</span>}
-          {categories.map((category) => (
-            <span
-              key={category.name}
-              className="inline-flex items-center gap-1.5 text-slate-400"
-            >
+          {categories.map((category) => {
+            const graphHidden = graphConfig.hiddenCategories.includes(category.name);
+            return (
               <span
-                className="h-2 w-2 rounded-sm"
-                style={{ backgroundColor: category.color }}
-              />
-              <span className="max-w-[8rem] truncate">{category.name}</span>
-            </span>
-          ))}
+                key={category.name}
+                className={`inline-flex items-center gap-1.5 ${
+                  graphHidden ? 'text-slate-600 line-through' : 'text-slate-400'
+                }`}
+                title={graphHidden ? 'Dold i grafen' : undefined}
+              >
+                <span
+                  className="h-2 w-2 rounded-sm"
+                  style={{ backgroundColor: category.color }}
+                />
+                <span className="max-w-[8rem] truncate">{category.name}</span>
+              </span>
+            );
+          })}
         </div>
       </div>
       <span className="sr-only" aria-live="polite">

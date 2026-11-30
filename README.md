@@ -52,6 +52,7 @@ Spara gärna den här sidan som app: öppna adressen i Chrome/Edge och välj **I
 - **Böjbart årshjul:** En hårdvaruaccelererad HTML5 2D-canvas renderar kalendern enligt Grammar of Graphics. När du zoomar in är tidslinjen helt platt; när du zoomar ut böjs den kontinuerligt ihop till ett slutet årshjul (`k` 0 → 1). Ett år är exakt ett varv: `365,25 × pixelsPerDay = 2πR`.
 - **Periodkalender i samma yta:** Under baslinjen ligger en kalender med en kolumn per period (1–10 dagar, standard 7) och en rad per dag i perioden. Den använder exakt samma tidsaxel, perioder och projektion som grafen: periodetiketterna i grafen sitter ovanför samma kolumner, och periodlinjerna fortsätter ner genom kalendern. Antalet perioder som visas anpassas efter skärmens bredd så att både grafen och kalendern fyller ytan. När hjulet sluts blir kalendern en inre ring och grafen en yttre ring.
 - **Grammar of Graphics:** Data → d3-skalor → marks (`interval`, `area`, `point`, `rule`) → projektion → canvas. Alla kategorier delar en gemensam y-skala och ritas som färgade periodserier i **samma grafarea** – inga separata banor. Mätvärden blir höjder och dag-/period-/månadslinjer blir regler. Y-domänen innehåller alltid `0`, så negativa mätvärden (t.ex. `weather_temp_min`) ritas under nolllinjen medan positiva värden ritas över; `createMetricTicks` ger negativa och decimala tickvärden. Scenerna byggs typat och verifieras mot Zod i testerna.
+- **Grafkonfiguration:** Topbar-knappen **Graf** öppnar en panel där du styr periodaggregering (**summa/medel/min/max/antal**), serieordning, dolda kategorier, linjer och fyllning, brytning, linjebredd, punkter, händelsestaplar, Y-domän (auto/manuell), antal ticks, nollinje, rutnät, värdeetiketter, dag-/period-/månadsregler, nu-linjen och färgpalett. Alla ändringar slår igenom direkt och sparas lokalt i IndexedDB. Agenten använder samma `GraphConfig` via verktyget `configure_graph`.
 - **Interaktion:** Dra för att panorera – i det böjda läget följer draget den böjda tidsaxeln. När hjulet är slutet kan du dra fingret runt ringen för att snurra det varv efter varv; ett lodrätt drag vid hjulets sida panorerar också. En snabb flick fortsätter en bit efter släpp (exponentiellt avtagande tröghet som avbryts av nästa gest). Skrolla eller nyp för att zooma/böja; nypets mittpunkt panorerar samtidigt längs bågen. Klicka på en dag eller händelse för att välja. Dra i veckoraden upp/ner för att ändra perioden mellan 1 och 10 dagar (upp ökar). Vågrät skroll (eller `Shift` + skroll) panorerar i sidled. Topbaren har **−**, **+**, **Årshjul** och **1:1**. Piltangenter, `+`/`−`, `Home` och `Escape` fungerar när canvasen är fokuserad.
 - **Analysgrafer:** `@observablehq/plot` ritar deklarativa grafer i chattpanelen (händelser per dag) och i detaljvyn (händelsens mätvärden).
 - **Egna händelser:** Topbaren och tomt-läget öppnar ett formulär för att skapa händelser med titel, datum/tid, kategori, taggar och egna mätvärden. Detaljvyn har **Redigera** och **Ta bort**. Allt sparas direkt i OPFS och kan auto-synkas till GitHub.
@@ -61,13 +62,15 @@ Spara gärna den här sidan som app: öppna adressen i Chrome/Edge och välj **I
 - **Lokal-först:** All data skrivs först till OPFS (`data/year=YYYY/month=MM/events.jsonl`). Inget backend-konto krävs.
 - **Frågemotor:** DuckDB-Wasm i en dedikerad worker (nästlad DuckDB-worker) med den **enkeltrådade EH-bundlen**. SQL ligger samlad i `src/core/db/queries.ts`. Workern bygger ett typat relationssnapshot (`event_rows`, `event_metrics`, `event_tags`) av OPFS-JSONL och exponerar vyn `events` – helt utan runtime-extensioner så att appen fungerar offline. Frågeresultat läses som Arrow-strömmar via `conn.send()`; `conn.query()` antog ibland att resultatet var en komplett Arrow-fil och gav då tyst en tom tabell.
 - **GitHub-backup:** Octokit Contents API med UTF-8-säker Base64, konflikthantering (merge per `event.id`, senaste `updated_at` vinner), tombstones och tydliga commit-meddelanden.
-- **Agent:** Vercel AI SDK med OpenAI, Anthropic eller Google Gemini. Nyckeln sparas bara i IndexedDB. Verktyg för att läsa, aggregera, hitta luckor, flytta/zooma vyn (`focus_view`) och förbereda ändringar.
+- **Agent:** Vercel AI SDK med OpenAI, Anthropic eller Google Gemini. Nyckeln sparas bara i IndexedDB. Verktyg för att läsa, aggregera, hitta luckor, flytta/zooma vyn (`focus_view`), konfigurera grafen (`configure_graph`) och förbereda ändringar. Systemprompten innehåller hela den aktiva `graphConfig` som JSON.
 - **PWA:** Installerbar med offline-cache för appskal, workers och Wasm.
 - **Exempeldata:** Knappen i tomt-läget/Inställningar skapar cirka 2 300 händelser över ±400 dagar – flera per dag, 26 mallar och fyra mätvärden – så att periodkalendern, grafen och hela årshjulet blir tätt fyllda. Alla exempelhändelser taggas med `exempeldata` så att de kan tas bort utan att röra egna händelser.
 
 ## Böjbart årshjul och GoG
 
 Vyn styrs av ett centrumdatum (`centerMs`), en skala (`pixelsPerDay`) och en period (`periodDays`). Projicerade datakoordinater `(x, y)` är pixlar relativt mitten respektive höjd över baslinjen. Grafen ligger ovanför baslinjen (`y ≥ 0`) och periodkalendern under den (`y < 0`), så båda delar samma koordinatsystem, skalor och projektion. När mätvärdet har negativa värden flyttas nolllinjen upp inuti grafytan och negativa värden sträcker sig ned mot kalendern, men lämnar en liten luftspalt ovanför baslinjen.
+
+Ovanpå detta styr `GraphConfig` hur data blir marks: periodaggregering (`sum | mean | min | max | count`), serieordning, dolda kategorier, linje/fyllning, brytning, punkter, händelsestaplar, Y-domän, ticks och guider. Scenen räknar om serierna från de synliga kategorierna och härleder en gemensam domän som alltid innehåller `0`; manuella `yMin`/`yMax` utökas till att omfatta nollan. Kalenderbandet påverkas inte av dolda kategorier.
 
 **Periodkalendern** har en kolumn per period (1–10 dagar, standard 7) och en rad per dag i perioden. Periodens bredd är `periodDays × pixelsPerDay`, så periodgränserna i grafen och kalenderkolumnerna sammanfaller. I platt läge är dagcellerna kvadratiska: cellens sida är exakt periodens bredd. När tidslinjen böjs kläms cellhöjden alltid mot periodens bredd, så en kort period aldrig blir höga smala staplar; i hjulläget delas ringen över periodens rader (`wheelCalendarHeight / periodDays`) och dagsiffrorna ritas bara så länge cellen är minst 11 px. Vid standardzoom fyller kalendern ungefär 44 % av den tillgängliga höjden; antalet synliga perioder blir `bredd / cellbredd` och anpassas automatiskt till enheten. Dra i periodetiketterna upp/ner för att ändra perioden: upp ökar (7 → 10), ned minskar (7 → 1). Att skrolla eller nypa zoomar kuberna – kalenderbandet växer och grafen krymper tills en minsta plotthöjd nås (`maxFlatPixelsPerDay`). Utanför vyn ritas 35 dagars overscan så att dagar glider in i stället för att poppa in, och grafens vänsterkant klipps mot veckodagsguttern. Dagens cell är ljusgrå, vald händelses dag vit, tomma dagar mörka och söndagens dagnummer rött med mörk kontur. Varje dag har `firstEventId`, så ett klick i kalendern väljer dagens första händelse.
 
@@ -176,7 +179,7 @@ Filer hamnar under `<prefix>/data/year=YYYY/month=MM/events.jsonl`. En konflikt 
 ```
 src/
 ├── core/                 # Ren TypeScript, inga React-beroenden
-│   ├── schema/           # Zod: JSONL-rader och LLM-verktyg
+│   ├── schema/           # Zod: JSONL-rader, grafkonfiguration och LLM-verktyg
 │   ├── storage/          # OPFS, mutationsplaner, IndexedDB-keystore
 │   ├── db/               # DuckDB-worker, klient, relationssnapshot och frågor
 │   ├── import/           # Open-Meteo-väder och API-import
@@ -195,8 +198,9 @@ src/
 │   │   └── scene.ts      # Data → skalor → marks (graf + periodkalender)
 │   ├── BendingWheelCanvas.tsx # Helskärmscanvas, DPR, gester, hit-test
 │   └── PlotChart.tsx     # Observable Plot-wrapper med ResizeObserver
-├── state/store.ts        # Zustand: vy, data, chatt, mutationer, synk
-├── ui/                   # Chatt, inspektör, händelseformulär, väderimport, inställningar
+├── state/store.ts        # Zustand: vy, data, chatt, grafkonfiguration, mutationer, synk
+├── state/graphConfig.storage.ts # Persistens för grafinställningarna
+├── ui/                   # Chatt, inspektör, händelseformulär, väderimport, grafpanel, inställningar
 ├── App.tsx
 └── main.tsx
 ```

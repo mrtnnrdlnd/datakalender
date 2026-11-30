@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DAY_MS } from '../../core/time';
+import { DEFAULT_GRAPH_CONFIG } from '../../core/schema/graph.schema';
 import { hitTestDays, hitTestIntervals } from './marks.canvas';
 import {
   computeProjection,
@@ -401,5 +402,122 @@ describe('wheel scene builder', () => {
     expect(cold?.y1 ?? Infinity).toBeLessThan(zeroY);
     expect(cold?.y1 ?? -1).toBeGreaterThanOrEqual(0);
     expect(() => GogSceneSchema.parse(scene)).not.toThrow();
+  });
+
+  it('aggregates each category period with the configured reducer', () => {
+    const { frame, window } = flatFrame();
+    const events: VizEvent[] = [
+      {
+        id: 'a',
+        title: 'A',
+        category: 'Fokus',
+        startMs: CENTER,
+        endMs: CENTER + 30 * 60 * 1000,
+        value: 2,
+        color: '#38bdf8',
+      },
+      {
+        id: 'b',
+        title: 'B',
+        category: 'Fokus',
+        startMs: CENTER + 60 * 60 * 1000,
+        endMs: CENTER + 90 * 60 * 1000,
+        value: 4,
+        color: '#38bdf8',
+      },
+      {
+        id: 'missing-metric',
+        title: 'Utan mätvärde',
+        category: 'Fokus',
+        startMs: CENTER + 2 * 60 * 60 * 1000,
+        endMs: CENTER + 2.5 * 60 * 60 * 1000,
+        value: 100,
+        color: '#38bdf8',
+        hasMetric: false,
+      },
+    ];
+    const build = (aggregate: 'sum' | 'mean' | 'min' | 'max' | 'count') =>
+      buildWheelScene({
+        frame,
+        events,
+        window,
+        maxMetricValue: 10,
+        minMetricValue: 0,
+        config: {
+          ...DEFAULT_GRAPH_CONFIG,
+          aggregate,
+          yDomainMode: 'manual',
+          yMin: 0,
+          yMax: 10,
+        },
+        selectedEventId: null,
+        nowMs: CENTER,
+      });
+    const lineY = (aggregate: 'sum' | 'mean' | 'min' | 'max' | 'count') => {
+      const mark = build(aggregate).marks.find(
+        (item) => item.kind === 'line' && item.fill !== undefined,
+      );
+      return mark?.kind === 'line'
+        ? Math.max(...mark.points.map((point) => point.y))
+        : 0;
+    };
+    const sumY = lineY('sum');
+    const meanY = lineY('mean');
+    const countY = lineY('count');
+    expect(sumY).toBeGreaterThan(0);
+    expect(meanY).toBeCloseTo(sumY / 2, 5);
+    expect(countY).toBeCloseTo(sumY / 3, 5);
+    expect(lineY('min')).toBeLessThan(meanY);
+    expect(lineY('max')).toBeGreaterThan(meanY);
+    expect(lineY('max')).toBeLessThan(sumY);
+  });
+
+  it('honors series visibility, marks and guide toggles', () => {
+    const { frame, window } = flatFrame();
+    const scene = buildWheelScene({
+      frame,
+      events: EVENTS,
+      window,
+      maxMetricValue: 8,
+      selectedEventId: null,
+      config: {
+        ...DEFAULT_GRAPH_CONFIG,
+        hiddenCategories: ['Möte'],
+        showSeriesLine: false,
+        fillMode: 'none',
+        showEventBars: false,
+        showDayRules: false,
+        showWeekRules: false,
+        showMonthRules: false,
+        showNowLine: false,
+      },
+      nowMs: CENTER,
+    });
+    expect(scene.marks.filter((mark) => mark.kind === 'line')).toHaveLength(0);
+    expect(scene.intervals).toHaveLength(0);
+    expect(scene.marks.filter((mark) => mark.kind === 'rule')).toHaveLength(0);
+    // The calendar still counts every category, including hidden ones.
+    expect(scene.days.some((day) => day.count > 0)).toBe(true);
+    expect(scene.days.find((day) => day.count > 0)?.color).toBeDefined();
+  });
+
+  it('uses manual y bounds but always keeps zero in the domain', () => {
+    const { frame, window } = flatFrame();
+    const scene = buildWheelScene({
+      frame,
+      events: EVENTS,
+      window,
+      maxMetricValue: 100,
+      selectedEventId: null,
+      config: {
+        ...DEFAULT_GRAPH_CONFIG,
+        yDomainMode: 'manual',
+        yMin: -5,
+        yMax: 10,
+      },
+      nowMs: CENTER,
+    });
+    expect(scene.valueMin).toBe(-5);
+    expect(scene.valueMax).toBe(10);
   });
 });

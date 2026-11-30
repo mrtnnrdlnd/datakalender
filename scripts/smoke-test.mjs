@@ -297,7 +297,7 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
 
-  await page.getByRole('button', { name: 'Inställningar' }).first().click();
+  await page.locator('button[title="Inställningar"]').click();
   await page.getByText('Inställningar', { exact: true }).first().waitFor({ timeout: 10_000 });
   await page.waitForTimeout(400);
   await page.screenshot({ path: resolve(outDir, 'smoke-settings.png') });

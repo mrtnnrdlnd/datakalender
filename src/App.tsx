@@ -15,6 +15,7 @@ import {
   RefreshCw,
   RotateCcw,
   Settings,
+  SlidersHorizontal,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import { BendingWheelCanvas } from './viz/BendingWheelCanvas';
 import { ChatDrawer } from './ui/ChatDrawer';
 import { EventInspector } from './ui/EventInspector';
 import { EventFormModal } from './ui/EventFormModal';
+import { GraphSettingsModal } from './ui/GraphSettingsModal';
 import { SettingsModal } from './ui/SettingsModal';
 import { EVENT_CACHE_LIMIT, useStore } from './state/store';
 import { dateInputValue, formatRangeLabel } from './core/time';
@@ -266,6 +268,7 @@ function TopBar() {
   const chatOpen = useStore((state) => state.chatOpen);
   const toggleChat = useStore((state) => state.toggleChat);
   const openEventForm = useStore((state) => state.openEventForm);
+  const openGraphSettings = useStore((state) => state.openGraphSettings);
   const pendingCount = useStore(
     (state) => state.pendingMutations.filter((item) => item.status === 'pending').length,
   );
@@ -313,6 +316,17 @@ function TopBar() {
         >
           <Plus className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Ny händelse</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => openGraphSettings(true)}
+          className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-white/[0.07] bg-white/[0.03] px-2.5 text-[11px] font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-slate-100"
+          title="Grafinställningar"
+          aria-label="Grafinställningar"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          <span className="hidden md:inline">Graf</span>
         </button>
 
         <button
@@ -557,6 +571,7 @@ export default function App() {
       </main>
       <ChatDrawer />
       <EventFormModal />
+      <GraphSettingsModal />
       <SettingsModal />
       <Toasts />
     </div>

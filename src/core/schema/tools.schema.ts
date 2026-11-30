@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MetricsSchema, TagSchema } from './event.schema';
+import { GraphConfigPatchSchema, GraphConfigSchema } from './graph.schema';
 
 /**
  * Zod contracts for every LLM tool. Inputs are also used by the AI SDK for
@@ -181,6 +182,20 @@ export const FocusViewOutputSchema = z.object({
   message: z.string(),
 });
 
+export const ConfigureGraphInputSchema = GraphConfigPatchSchema.extend({
+  reset: z
+    .boolean()
+    .optional()
+    .describe('Återställ alla grafikinställningar till standard innan patchen appliceras.'),
+});
+
+export const ConfigureGraphOutputSchema = z.object({
+  ok: z.literal(true),
+  message: z.string(),
+  changed: z.array(z.string()),
+  config: GraphConfigSchema,
+});
+
 export const ToolErrorSchema = z.object({
   error: z.string(),
 });
@@ -192,6 +207,7 @@ export type CreateEventsInput = z.infer<typeof CreateEventsInputSchema>;
 export type UpdateEventsInput = z.infer<typeof UpdateEventsInputSchema>;
 export type DeleteEventsInput = z.infer<typeof DeleteEventsInputSchema>;
 export type FocusViewInput = z.infer<typeof FocusViewInputSchema>;
+export type ConfigureGraphInput = z.infer<typeof ConfigureGraphInputSchema>;
 export type EventSummary = z.infer<typeof EventSummarySchema>;
 export type StagedMutationOutput = z.infer<typeof StagedMutationOutputSchema>;
 export type MetricRollupRow = z.infer<typeof MetricRollupRowSchema>;

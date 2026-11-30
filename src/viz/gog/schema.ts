@@ -64,11 +64,13 @@ export const LineMarkSchema = z.object({
   stroke: z.string().min(1),
   width: z.number().min(0.5).default(2),
   opacity: z.number().min(0).max(1).default(1),
+  strokeOpacity: z.number().min(0).max(1).default(1),
   dash: z.array(z.number().min(0)).default([]),
   fill: z.string().min(1).optional(),
   fillOpacity: z.number().min(0).max(1).default(0.16),
   /** Data-space y the filled area closes against (the metric zero line). */
   base: z.number().default(0),
+  curve: z.enum(['linear', 'monotone']).default('monotone'),
   selected: z.boolean().default(false),
 });
 export type LineMark = z.infer<typeof LineMarkSchema>;

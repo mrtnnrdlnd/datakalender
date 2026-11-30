@@ -2,6 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { createAgentTools } from './tools';
 import type { DuckDbCatalogState } from '../core/db/duckdb.protocol';
 import type { CalendarMutationPlan } from '../core/storage/events.repository';
+import {
+  DEFAULT_GRAPH_CONFIG,
+  graphConfigWithPatch,
+  type GraphConfig,
+  type GraphConfigPatch,
+} from '../core/schema/graph.schema';
 
 const EVENT_ROW: Record<string, unknown> = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -63,6 +69,15 @@ function createFakeDb() {
 function createTools(overrides: Partial<Parameters<typeof createAgentTools>[0]> = {}) {
   const stageMutation = vi.fn((plan: CalendarMutationPlan) => ({ token: `token-${plan.kind}` }));
   const focusView = vi.fn(() => ({ ok: true as const, message: 'Veckofönstret flyttat.' }));
+  let graphConfig: GraphConfig = DEFAULT_GRAPH_CONFIG;
+  const getGraphConfig = vi.fn(() => graphConfig);
+  const configureGraph = vi.fn((patch: GraphConfigPatch) => {
+    graphConfig = graphConfigWithPatch(graphConfig, patch);
+    return graphConfig;
+  });
+  const resetGraphConfig = vi.fn(() => {
+    graphConfig = DEFAULT_GRAPH_CONFIG;
+  });
   const tools = createAgentTools({
     db: createFakeDb(),
     getCatalog: () => CATALOG,
@@ -72,10 +87,13 @@ function createTools(overrides: Partial<Parameters<typeof createAgentTools>[0]> 
     }),
     stageMutation,
     focusView,
+    getGraphConfig,
+    configureGraph,
+    resetGraphConfig,
     defaultTimezone: () => 'Europe/Stockholm',
     ...overrides,
   });
-  return { tools, stageMutation, focusView };
+  return { tools, stageMutation, focusView, configureGraph, resetGraphConfig };
 }
 
 const OPTIONS = { toolCallId: 'test', messages: [] };
@@ -201,5 +219,40 @@ describe('agent tools', () => {
       metric: 'focus',
       zoom: 'month',
     });
+  });
+
+  it('configures the graph and reports the effective config', async () => {
+    const { tools, configureGraph } = createTools();
+    const result = await tools.configure_graph.execute(
+      {
+        aggregate: 'mean',
+        yDomainMode: 'manual',
+        yMin: -10,
+        yMax: 10,
+        hiddenCategories: ['Möte'],
+        fillMode: 'all',
+      },
+      OPTIONS,
+    );
+    if ('error' in result) throw new Error(result.error);
+    expect(result.ok).toBe(true);
+    expect(result.config.aggregate).toBe('mean');
+    expect(result.config.yDomainMode).toBe('manual');
+    expect(result.config.hiddenCategories).toEqual(['Möte']);
+    expect(result.changed).toEqual(
+      expect.arrayContaining(['aggregate', 'yDomainMode', 'yMin', 'yMax', 'hiddenCategories', 'fillMode']),
+    );
+    expect(configureGraph).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets the graph config through configure_graph', async () => {
+    const { tools, resetGraphConfig } = createTools();
+    const configured = await tools.configure_graph.execute({ fillMode: 'none' }, OPTIONS);
+    if ('error' in configured) throw new Error(configured.error);
+    expect(configured.config.fillMode).toBe('none');
+    const reset = await tools.configure_graph.execute({ reset: true }, OPTIONS);
+    if ('error' in reset) throw new Error(reset.error);
+    expect(reset.config.fillMode).toBe(DEFAULT_GRAPH_CONFIG.fillMode);
+    expect(resetGraphConfig).toHaveBeenCalledTimes(1);
   });
 });
