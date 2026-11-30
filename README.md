@@ -35,19 +35,19 @@ Appen har flera **vyer**, och varje vy har sin egen datakontext:
 - lager i årshjulets yttre spår, kalenderkolumn (`week`/`day`/`hour`), zoom och fokus.
 - en analysgraf (Plot-spec) som hör till vyn.
 
-Byt vy i listen uppe i mitten, eller under **Inställningar → Vyer** där du också byter namn, skapar och tar bort vyer. En ny vy ärver den aktiva vyns innehåll. Rubriken visar hur många poster vyn visar av totalen när den är filtrerad.
+Byt vy i **vymmenyn**, som öppnas med knappen till vänster i headern (den visar den aktiva vyns namn). Där byter du vy, skapar nya, byter namn, tar bort, filtrerar vyns streams och väljer kalenderkolumn. En ny vy ärver den aktiva vyns innehåll, och varje vy visar hur många poster den innehåller.
 
 Agenten får den aktiva vyn som kontext — namn, streams (även de som inte syns), lager, kalenderläge, zoom och fokus. Den kan sätta vyns data med `set_view` (`streams`, `[]` = all data) och byta vy med `switch_view`. När du säger "vyn" eller "den här datan" utgår agenten från vyns streams, inte bara det som ritas i hjulet.
 
 ### Filtrera vyn själv
 
-Under **Inställningar → Vyer** visas den aktiva vyns data:
+I **vymmenyn** under "Data i vyn":
 
 - Klicka på en stream-chip för att lägga till den i filtret — i en oskopad vy filtrerar första klicket till just den streamen. Klicka igen för att ta bort den.
 - **Visa all data** rensar filtret, så att vyn blir en översikt igen.
 - Streams som ännu inte har några poster kan läggas till i textfältet (Enter), till exempel inför en koppling som inte körts än.
 
-Hjulet filtreras direkt och rubriken visar `X av Y poster` när vyn är filtrerad.
+Hjulet filtreras direkt och vymmenyn visar `X av Y poster` för vyn.
 
 ### Samma data, olika visualisering
 
