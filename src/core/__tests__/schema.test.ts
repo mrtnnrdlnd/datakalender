@@ -18,6 +18,38 @@ describe('ViewSpec', () => {
     expect(parsed.streams).toEqual(['fokus']);
   });
 
+  it('tar emot Plot-lika kanaler och de nya marktyperna', () => {
+    const parsed = ViewSpecSchema.parse({
+      wheel: {
+        tracks: [
+          {
+            id: 'box',
+            mark: 'boxplot',
+            x: 'start',
+            y: 'temp_c',
+            color: 'stream',
+            facet: 'stream',
+            yTrack: 1,
+            y1: 'temp_min',
+            y2: 'temp_max',
+            text: '{value}',
+          },
+        ],
+      },
+    });
+
+    const track = parsed.wheel?.tracks?.[0];
+    expect(track?.mark).toBe('boxplot');
+    expect(track?.x).toBe('start');
+    expect(track?.y).toBe('temp_c');
+    expect(track?.color).toBe('stream');
+    expect(track?.facet).toBe('stream');
+    expect(track?.yTrack).toBe(1);
+    expect(track?.y1).toBe('temp_min');
+    expect(track?.y2).toBe('temp_max');
+    expect(track?.text).toBe('{value}');
+  });
+
   it('tar inte emot graf-specar för chatten', () => {
     const parsed = ViewSpecSchema.parse({
       plot: { marks: [{ type: 'dot' }] },

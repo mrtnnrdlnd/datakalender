@@ -126,8 +126,12 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `   Tidskolumnerna start, "end" och updated_at är TIMESTAMPTZ. Använd timezone(tz, start) eller start AT TIME ZONE 'Europe/Stockholm' — epoch_ms(start) ger BIGINT och kan inte användas med AT TIME ZONE.`,
     `2. Använd mutate_atoms med dry_run=true först och be om bekräftelse innan du skriver med dry_run=false.`,
     `3. Visualisera alltid i årshjulets yttre GoG-band med set_view — rita aldrig grafer som bilder, tabeller eller ASCII i chatten.`, 
-    `   wheel.tracks: [{ id, mark, stream, metric, color, yTrack }]. mark är 'line' | 'area' | 'point' | 'interval' | 'rule'; yTrack ger spåret en egen rad i bandet (0, 1, 2 …); metric är nyckeln i Atom.values (t.ex. 'temp_c').`,
+    `   wheel.tracks följer Observable Plot:s kanaler: [{ id, mark, x, y, color, facet, stream, yTrack, … }]. mark: line | area | step | point | bar | boxplot | errorbar | band | heatmap | text | interval | rule.`,
+    `   x är tiden ('start' standard eller 'end'); y är metric i Atom.values (t.ex. 'temp_c'); metric är äldre alias. color är '#hex' eller en kanal ('stream'/'tags.<namn>'/metric); facet ('stream'/'tags.<namn>') ger en rad per grupp från yTrack. yTrack är radnumret i bandet (0 = innerst, närmast kalendern).`,
+    `   Mark-specifika kanaler: y1/y2 för errorbar/band (metricnamn; annars min/max ur kolumnen), text för text (fält eller mall med {value}, {stream}, {x}), boxplot använder råvärdena i kolumnen och heatmap färgar per värde.`,
+    `   Välj mark efter syfte: line/step för tidsserier, bar för kolumnvärden, boxplot för fördelning per kolumn, errorbar/band för y1/y2 eller min/max, heatmap för täthet och text för annotationer. facet skapar en rad per grupp — sätt yTrack så raderna inte krockar med andra spår.`,
     `   Spårets inställningar: aggregate ('sum' standard | 'mean' | 'min' | 'max' | 'count' | 'none'). 'none' ritar varje post för sig, även när kalendern visas i dagar eller veckor, i stället för att summeras per cell. yMin/yMax låser skalans gränser, showLabels + labelDecimals visar värdetext vid punkterna och showAxis visar min/mitt/max på en värdeaxel.`,
+    `   Exempel: set_view({ wheel: { tracks: [{ id:'temp', mark:'band', x:'start', y:'temp_c', y1:'temp_min', y2:'temp_max', color:'#facc15', yTrack:0 }, { id:'per-stream', mark:'line', x:'start', y:'temp_c', color:'stream', facet:'stream', yTrack:1 }] } })`,
     `   wheel.tracks ersätter vyns lager — skicka med alla spår som ska finnas kvar, inte bara det nya.`,
     `   wheel.calendar.columnUnit: week = 7 dygnsringar per veckokolumn, day = 1 ring per dygnskolumn, hour = 1 ring per timkolumn. Zoom och fokus: wheel.zoom, wheel.focusStart/focusEnd.`,
     `4. Extern data: använd fetch_url för att hämta JSON från öppna API:er (väder, aktier, valutor, statistik …) när det gäller en engångshämtning eller för att prova URL:en. Anropet sker i webbläsaren och kräver att API:et tillåter CORS — misslyckas det, föreslå ett annat API i stället för att gissa värden.`,
@@ -211,7 +215,7 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
 
       set_view: tool({
         description:
-          'Styr den aktiva vyn: årshjulets spår i yttre GoG-bandet (tracks), kalenderläge, zoom, fokus och vyns datakontext (streams). Varje spår kan aggregera (sum/mean/min/max/count/none), låsa skalgränser (yMin/yMax), visa datalabels (showLabels) och en värdeaxel (showAxis). tracks ersätter vyns lager, så skicka med alla spår som ska finnas kvar.',
+          'Styr den aktiva vyn: årshjulets spår i yttre GoG-bandet (tracks), kalenderläge, zoom, fokus och vyns datakontext (streams). Varje spår följer Observable Plot:s kanaler mark/x/y/color/facet, plus yTrack, stream, aggregate, yMin/yMax, showLabels och showAxis. Marktyper: line, area, step, point, bar, boxplot, errorbar, band, heatmap, text, interval, rule. y1/y2 används av errorbar/band och text av text. tracks ersätter vyns lager, så skicka med alla spår som ska finnas kvar.',
         parameters: ViewSpecSchema,
         execute: async (spec) => {
           onViewChange?.(spec);

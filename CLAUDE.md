@@ -23,3 +23,9 @@ Backend-fri Progressive Web App (PWA) för en generell datakalender med lokal la
 ## 4. Visualisering: Böjbart Årshjul & Grammar of Graphics (`src/viz/`)
 - Årshjulet består av 52 veckosektorer × 7 koncentriska veckodagsringar (måndag ytterst/överst, söndag innerst/nederst) med rundade hörn och luftmellanrum samt ett yttre/övre Grammar of Graphics-spår för veckoaggregerade mätvärden.
 - Draggester roterar hjulet runt krökningscentrum $(cx, cy)$ med tröghetsmoment (`requestAnimationFrame`-dämpning). Zoom böjer ut krökningen $k(\text{zoom}) \in [0, 1]$ utan att orsaka kraftig rotation.
+
+## 5. GoG-spec: följ Observable Plot, hitta inte på ett eget graf-JSON
+- Agentens `set_view` och `GogLayerSchema` ska använda Observable Plot:s kanalspråk: **`mark`, `x`, `y`, `color`, `facet`** (plus årshjulets egna fält `yTrack`, `stream`, `aggregate`, `yMin`/`yMax`).
+- `x` är tiden (`start`/`end`), `y` är mätvärdet, `color` är en fast färg eller en kanal (`stream`, `tags.<namn>` eller ett metricnamn) och `facet` delar in spåret i rader (`stream`/`tags.<namn>`).
+- Mark-specifika kanaler får heta samma sak som i Plot, t.ex. `y1`/`y2` för `errorbar`/`band` och `text` för `text`.
+- Nya marktyper läggs i `GogMarkSchema` och får en renderer i `src/viz/gog/markRenderers.ts`; inför inte ett parallellt JSON-format för grafer.

@@ -1,4 +1,5 @@
 import { Atom, GogLayer } from '../../core/schema';
+import { isColorLiteral, metricField } from './channels';
 
 const PALETTE = [
   '#38bdf8',
@@ -177,12 +178,16 @@ export function computeCellColors(
 
   for (const layer of layers) {
     if (!layer.stream) continue;
-    if (layer.color) colorOverrides.set(layer.stream, layer.color);
-    if (layer.metric) metricByStream.set(layer.stream, layer.metric);
+    if (isColorLiteral(layer.color)) colorOverrides.set(layer.stream, layer.color!);
+    const metric = metricField(layer);
+    if (metric) metricByStream.set(layer.stream, metric);
   }
   if (activeLayer?.stream) {
-    if (activeLayer.color) colorOverrides.set(activeLayer.stream, activeLayer.color);
-    if (activeLayer.metric) metricByStream.set(activeLayer.stream, activeLayer.metric);
+    if (isColorLiteral(activeLayer.color)) {
+      colorOverrides.set(activeLayer.stream, activeLayer.color!);
+    }
+    const metric = metricField(activeLayer);
+    if (metric) metricByStream.set(activeLayer.stream, metric);
   }
 
   const colorForStream = (stream: string): string =>

@@ -1,0 +1,276 @@
+import type { Atom, GogLayer } from '../../core/schema';
+import { channelValue, isColorLiteral, metricField } from './channels';
+import type { WheelData } from './wheelData';
+import { indexAtomsByCell, valueForAtom } from './wheelData';
+
+/** Ett värde i ett Plot-likt spår, i hjulets lokala x-koordinat. */
+export interface PlotDatum {
+  x: number;
+  value: number;
+  /** Råvärden i kolumnen; används av boxplot och som fallback för errorbar/band. */
+  samples: number[];
+  lower?: number;
+  upper?: number;
+  primaryAtom?: Atom;
+  textValue?: string;
+  /** Numeriskt color-värde (t.ex. heatmap). */
+  colorValue?: number;
+}
+
+export interface PlotGroup {
+  key: string;
+  color: string;
+  points: PlotDatum[];
+}
+
+export interface PlotFacet {
+  key: string;
+  groups: PlotGroup[];
+}
+
+export interface PlotSeriesContext {
+  data: WheelData;
+  centerTime: number;
+  centerColumnMs: number;
+  columnMs: number;
+  cellMs: number;
+  rings: number;
+  columnWidth: number;
+  halfColumns: number;
+  stride: number;
+}
+
+const PALETTE = [
+  '#38bdf8',
+  '#f472b6',
+  '#a3e635',
+  '#fb923c',
+  '#c084fc',
+  '#facc15',
+  '#2dd4bf',
+  '#fb7185',
+  '#60a5fa',
+  '#f97316',
+];
+
+const isCategoricalField = (field: string | undefined): boolean =>
+  !!field && (field === 'stream' || field.startsWith('tags.'));
+
+const isMetricField = (field: string | undefined, atoms: Atom[]): boolean =>
+  !!field &&
+  !isColorLiteral(field) &&
+  !isCategoricalField(field) &&
+  atoms.some((atom) => typeof atom.values[field] === 'number');
+
+function aggregateValue(
+  mode: NonNullable<GogLayer['aggregate']>,
+  values: number[]
+): number {
+  if (values.length === 0) return 0;
+  switch (mode) {
+    case 'mean':
+      return values.reduce((sum, value) => sum + value, 0) / values.length;
+    case 'min':
+      return Math.min(...values);
+    case 'max':
+      return Math.max(...values);
+    case 'count':
+      return values.length;
+    case 'sum':
+    default:
+      return values.reduce((sum, value) => sum + value, 0);
+  }
+}
+
+function groupColor(key: string, fixed: string | undefined): string {
+  if (isColorLiteral(fixed)) return fixed!;
+  if (!key) return '#facc15';
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0;
+  return PALETTE[Math.abs(hash) % PALETTE.length];
+}
+
+function uniqueValues(atoms: Atom[], field: string): string[] {
+  const values = new Set<string>();
+  for (const atom of atoms) {
+    const value = channelValue(atom, field);
+    if (value !== undefined && value !== null) values.add(String(value));
+  }
+  return [...values].sort((a, b) => a.localeCompare(b));
+}
+
+function atomTime(atom: Atom, xField: string | undefined): number {
+  const useEnd = xField === 'end' && atom.end;
+  return Date.parse(useEnd ? atom.end! : atom.start);
+}
+
+function numericChannel(atom: Atom, field: string | undefined): number | undefined {
+  if (!field) return undefined;
+  const value = channelValue(atom, field);
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function textChannel(atom: Atom, field: string | undefined): string | undefined {
+  if (!field || field.includes('{')) return undefined;
+  const value = channelValue(atom, field);
+  return value === undefined || value === null ? undefined : String(value);
+}
+
+/**
+ * Bygger Plot-lika grupper för ett spår:
+ * - `facet` delar upp i rader (en per grupp),
+ * - `color` som är `stream`/`tags.<namn>` delar upp i flera serier i samma rad,
+ * - `aggregate` styr kolumnvärdet; `none` behåller varje post.
+ *
+ * Nya marks behöver bara konsumera `PlotDatum`; de behöver inte känna till
+ * atomer, celler eller fältnamn.
+ */
+export function buildPlotSeries(
+  layer: GogLayer,
+  ctx: PlotSeriesContext
+): PlotFacet[] {
+  const atoms = layer.stream
+    ? ctx.data.atoms.filter((atom) => atom.stream === layer.stream)
+    : ctx.data.atoms;
+  if (atoms.length === 0) return [];
+
+  const facetField = isCategoricalField(layer.facet) ? layer.facet : undefined;
+  const colorField = isCategoricalField(layer.color) ? layer.color : undefined;
+  const colorMetric = isMetricField(layer.color, atoms) ? layer.color : undefined;
+  const facetKeys = facetField ? uniqueValues(atoms, facetField) : [''];
+
+  const facets: PlotFacet[] = [];
+
+  for (const facetKey of facetKeys) {
+    const facetAtoms = facetField
+      ? atoms.filter((atom) => String(channelValue(atom, facetField)) === facetKey)
+      : atoms;
+    if (facetAtoms.length === 0) continue;
+
+    const colorKeys = colorField ? uniqueValues(facetAtoms, colorField) : [''];
+    const groups: PlotGroup[] = [];
+
+    for (const colorKey of colorKeys) {
+      const groupAtoms = colorField
+        ? facetAtoms.filter((atom) => String(channelValue(atom, colorField)) === colorKey)
+        : facetAtoms;
+      if (groupAtoms.length === 0) continue;
+
+      const key = colorField ? colorKey : facetField ? facetKey : '';
+      groups.push({
+        key,
+        color: groupColor(key, layer.color),
+        points: buildPoints(layer, groupAtoms, ctx, colorMetric),
+      });
+    }
+
+    if (groups.length > 0) facets.push({ key: facetKey, groups });
+  }
+
+  return facets;
+}
+
+function buildPoints(
+  layer: GogLayer,
+  atoms: Atom[],
+  ctx: PlotSeriesContext,
+  colorMetric: string | undefined
+): PlotDatum[] {
+  const aggregate = layer.aggregate ?? 'sum';
+  const metric = metricField(layer);
+  const xField = layer.x === 'end' ? 'end' : 'start';
+
+  if (aggregate === 'none') {
+    const minX = -ctx.halfColumns * ctx.columnWidth;
+    const maxX = ctx.halfColumns * ctx.columnWidth;
+    return atoms
+      .map((atom) => {
+        const time = atomTime(atom, xField);
+        const value = valueForAtom(atom, metric);
+        return {
+          x: ((time - ctx.centerTime) / ctx.columnMs) * ctx.columnWidth,
+          value,
+          samples: [value],
+          lower: numericChannel(atom, layer.y1),
+          upper: numericChannel(atom, layer.y2),
+          primaryAtom: atom,
+          textValue: textChannel(atom, layer.text),
+          colorValue: numericChannel(atom, colorMetric),
+        };
+      })
+      .filter((point) => Number.isFinite(point.x) && point.x >= minX && point.x <= maxX)
+      .sort((a, b) => a.x - b.x);
+  }
+
+  const buckets = indexAtomsByCell(atoms, ctx.cellMs);
+  const points: PlotDatum[] = [];
+
+  for (let c = -ctx.halfColumns; c < ctx.halfColumns; c += ctx.stride) {
+    const columnStartMs = ctx.centerColumnMs + c * ctx.columnMs;
+    const x =
+      ((columnStartMs - ctx.centerTime) / ctx.columnMs) * ctx.columnWidth +
+      ctx.columnWidth * 0.5;
+
+    const samples: number[] = [];
+    const lowerValues: number[] = [];
+    const upperValues: number[] = [];
+    const colorValues: number[] = [];
+    let primaryAtom: Atom | undefined;
+    let textValue: string | undefined;
+
+    for (let ringIndex = 0; ringIndex < ctx.rings; ringIndex++) {
+      const cellStartMs = columnStartMs + ringIndex * ctx.cellMs;
+      const cellKey = String(Math.floor(cellStartMs / ctx.cellMs));
+      const atomsInCell = buckets.get(cellKey);
+      if (!atomsInCell) continue;
+
+      for (const atom of atomsInCell) {
+        if (!primaryAtom) primaryAtom = atom;
+        if (!textValue) textValue = textChannel(atom, layer.text);
+        samples.push(valueForAtom(atom, metric));
+        const lower = numericChannel(atom, layer.y1);
+        if (lower !== undefined) lowerValues.push(lower);
+        const upper = numericChannel(atom, layer.y2);
+        if (upper !== undefined) upperValues.push(upper);
+        const color = numericChannel(atom, colorMetric);
+        if (color !== undefined) colorValues.push(color);
+      }
+    }
+
+    const value =
+      samples.length > 0
+        ? aggregateValue(aggregate, samples)
+        : lowerValues.length > 0 && upperValues.length > 0
+          ? (aggregateValue(aggregate, lowerValues) +
+              aggregateValue(aggregate, upperValues)) /
+            2
+          : 0;
+
+    const lower =
+      lowerValues.length > 0
+        ? Math.min(...lowerValues)
+        : samples.length > 0
+          ? Math.min(...samples)
+          : undefined;
+    const upper =
+      upperValues.length > 0
+        ? Math.max(...upperValues)
+        : samples.length > 0
+          ? Math.max(...samples)
+          : undefined;
+
+    points.push({
+      x,
+      value,
+      samples,
+      lower,
+      upper,
+      primaryAtom,
+      textValue,
+      colorValue:
+        colorValues.length > 0 ? aggregateValue(aggregate, colorValues) : undefined,
+    });
+  }
+
+  return points;
+}

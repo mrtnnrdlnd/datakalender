@@ -24,13 +24,65 @@ export const AtomMutationSchema = AtomSchema.partial({
 export const GogAggregateSchema = z.enum(['sum', 'mean', 'min', 'max', 'count', 'none']);
 export type GogAggregate = z.infer<typeof GogAggregateSchema>;
 
+/** Marktyperna följer Observable Plot:s mark-namn där de finns. */
+export const GogMarkSchema = z.enum([
+  'interval',
+  'point',
+  'area',
+  'rule',
+  'line',
+  'bar',
+  'boxplot',
+  'errorbar',
+  'band',
+  'heatmap',
+  'step',
+  'text',
+]);
+export type GogMark = z.infer<typeof GogMarkSchema>;
+
 export const GogLayerSchema = z.object({
   id: z.string(),
-  mark: z.enum(['interval', 'point', 'area', 'rule', 'line']),
-  stream: z.string().optional(),
-  metric: z.string().optional(),
-  color: z.string().optional(),
-  yTrack: z.number().default(0),
+  mark: GogMarkSchema.describe(
+    'Plot-marktyp: line, area, point, interval, rule, bar, boxplot, errorbar, band, heatmap, step eller text.'
+  ),
+  x: z
+    .string()
+    .optional()
+    .describe("Plot x-kanal. I hjulet är x tiden: 'start' (standard) eller 'end'."),
+  y: z
+    .string()
+    .optional()
+    .describe("Plot y-kanal: metric i Atom.values, t.ex. 'temp_c'. metric är ett äldre alias."),
+  color: z
+    .string()
+    .optional()
+    .describe(
+      "Plot color-kanal: '#facc15' som fast färg, 'stream'/'tags.<namn>' för kategorier, eller ett metricnamn för heatmap."
+    ),
+  facet: z
+    .string()
+    .optional()
+    .describe(
+      "Plot facet-kanal: 'stream' eller 'tags.<namn>'. Varje grupp får en egen rad i bandet, med början på yTrack."
+    ),
+  y1: z
+    .string()
+    .optional()
+    .describe('Undre kanal för errorbar/band: metric i Atom.values. Standard: min ur kolumnens värden.'),
+  y2: z
+    .string()
+    .optional()
+    .describe('Övre kanal för errorbar/band: metric i Atom.values. Standard: max ur kolumnens värden.'),
+  text: z
+    .string()
+    .optional()
+    .describe(
+      "Textkanal för mark 'text': metricnamn eller mall med {value}, {stream} och {x}."
+    ),
+  stream: z.string().optional().describe('Datafilter: bara atomer från den här streamen.'),
+  metric: z.string().optional().describe('Äldre alias för y.'),
+  yTrack: z.number().default(0).describe('Rad i GoG-bandet (0 = innerst, närmast kalenderbandet).'),
   aggregate: GogAggregateSchema.optional().describe(
     "sum (standard) | mean | min | max | count | none. 'none' ritar varje post för sig i stället för att summeras per cell — även i vecko- och dygnsvy."
   ),
@@ -56,7 +108,10 @@ export const CalendarSpecSchema = z.object({
 export type CalendarSpec = z.infer<typeof CalendarSpecSchema>;
 
 export const WheelViewSchema = z.object({
-  tracks: z.array(GogLayerSchema).optional().describe('Spår i årshjulets yttre GoG-band.'),
+  tracks: z
+    .array(GogLayerSchema)
+    .optional()
+    .describe('Spår i årshjulets yttre GoG-band, med Plot-lika kanaler (mark/x/y/color/facet).'),
   calendar: CalendarSpecSchema.optional(),
   zoom: z.number().min(1.0).max(6.0).optional(),
   focusStart: z.string().datetime({ offset: true }).optional(),

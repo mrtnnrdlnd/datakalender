@@ -16,6 +16,8 @@ export interface LayerPoint {
 }
 
 export interface WheelData {
+  /** Alla synliga atomer, för marks som behöver råvärden (boxplot, heatmap, facet). */
+  atoms: Atom[];
   cellAtoms: Map<string, Atom[]>;
   cellColors: Map<string, DayColor>;
   layerValues: Map<string, Map<string, CellValue>>;
@@ -40,7 +42,7 @@ export function indexAtomsByCell(atoms: Atom[], cellMs: number): Map<string, Ato
   return byCell;
 }
 
-function valueForAtom(atom: Atom, metric: string | undefined): number {
+export function valueForAtom(atom: Atom, metric: string | undefined): number {
   if (metric && typeof atom.values[metric] === 'number') {
     return atom.values[metric];
   }
@@ -92,6 +94,7 @@ export function prepareWheelData(
 
   for (const layer of layers) {
     const aggregate = layer.aggregate ?? 'sum';
+    const metric = layer.y ?? layer.metric;
     const atomsForLayer = layer.stream
       ? atoms.filter((atom) => atom.stream === layer.stream)
       : atoms;
@@ -100,7 +103,7 @@ export function prepareWheelData(
       const points = atomsForLayer
         .map((atom) => ({
           timeMs: Date.parse(atom.start),
-          value: valueForAtom(atom, layer.metric),
+          value: valueForAtom(atom, metric),
           primaryAtom: atom,
         }))
         .filter((point) => Number.isFinite(point.timeMs) && Number.isFinite(point.value))
@@ -123,7 +126,7 @@ export function prepareWheelData(
 
       for (const atom of atomsInCell) {
         if (!primaryAtom) primaryAtom = atom;
-        const value = valueForAtom(atom, layer.metric);
+        const value = valueForAtom(atom, metric);
         sum += value;
         count += 1;
         if (value < min) min = value;
@@ -141,5 +144,5 @@ export function prepareWheelData(
     layerPoints.set(layer.id, []);
   }
 
-  return { cellAtoms, cellColors, layerValues, layerPoints };
+  return { atoms, cellAtoms, cellColors, layerValues, layerPoints };
 }
