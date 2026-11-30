@@ -3,7 +3,12 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+// GitHub Pages project sites serveras från /<repo>/. Workflowen skickar den
+// sökvägen som APP_BASE; lokalt och för custom domain blir den '/'.
+const base = process.env.APP_BASE || '/';
+
 export default defineConfig({
+  base,
   plugins: [
     react(),
     tailwindcss(),
@@ -33,7 +38,8 @@ export default defineConfig({
         background_color: '#060b14',
         display: 'standalone',
         orientation: 'portrait',
-        start_url: '/',
+        start_url: base,
+        scope: base,
         icons: []
       }
     })
