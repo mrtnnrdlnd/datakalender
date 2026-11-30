@@ -28,4 +28,5 @@ Backend-fri Progressive Web App (PWA) för en generell datakalender med lokal la
 - Agentens `set_view` och `GogLayerSchema` ska använda Observable Plot:s kanalspråk: **`mark`, `x`, `y`, `color`, `facet`** (plus årshjulets egna fält `yTrack`, `stream`, `aggregate`, `yMin`/`yMax`).
 - `x` är tiden (`start`/`end`), `y` är mätvärdet, `color` är en fast färg eller en kanal (`stream`, `tags.<namn>` eller ett metricnamn) och `facet` delar in spåret i rader (`stream`/`tags.<namn>`).
 - Mark-specifika kanaler får heta samma sak som i Plot, t.ex. `y1`/`y2` för `errorbar`/`band` och `text` för `text`.
+- Datumcellernas färg är kalenderns fill-kanal: `wheel.calendar.color` (`by`, `colors`, `palette`, `range`, `min`/`max`) styr cellernas färg i stället för den automatiska blandningen. `by` är `stream`, `tags.<namn>` (kategoriellt) eller ett metricnamn (sekventiell skala). Utan `color` gäller automatiken.
 - Nya marktyper läggs i `GogMarkSchema` och får en renderer i `src/viz/gog/markRenderers.ts`; inför inte ett parallellt JSON-format för grafer.

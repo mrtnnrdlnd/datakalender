@@ -46,8 +46,9 @@ export const BendingWheelCanvas: React.FC = () => {
   // Tung databearbetning (cellindex, färger, spårvärden) cachas mellan frames.
   // Den beror inte på centerTime/zoom och behöver därför inte räknas om vid panering.
   const wheelData = useMemo(
-    () => prepareWheelData(atoms, layers, getCalendarLayout(calendar).cellMs),
-    [atoms, layers, calendar.columnUnit]
+    () =>
+      prepareWheelData(atoms, layers, getCalendarLayout(calendar).cellMs, calendar.color),
+    [atoms, layers, calendar]
   );
 
   const stopInertia = useCallback(() => {

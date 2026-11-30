@@ -103,20 +103,60 @@ export type GogLayer = z.infer<typeof GogLayerSchema>;
 export const CalendarColumnUnitSchema = z.enum(['week', 'day', 'hour']);
 export type CalendarColumnUnit = z.infer<typeof CalendarColumnUnitSchema>;
 
+/**
+ * Datumcellernas färgkanal (motsvarar Plot:s fill-kanal på kalendern).
+ * Kategoriell kanal ger en färg per värde; en metric ger en sekventiell skala.
+ */
+export const CalendarColorSchema = z.object({
+  by: z
+    .string()
+    .optional()
+    .describe(
+      "Kanal som styr färgen: 'stream' (standard när colors/palette anges), 'tags.<namn>' eller ett metricnamn (t.ex. 'temp_c') för en sekventiell skala."
+    ),
+  colors: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe('Kategorivärde → färg, t.ex. { "fokus": "#facc15", "träning": "#f472b6" }.'),
+  palette: z
+    .array(z.string())
+    .optional()
+    .describe('Färger för kategorier som saknar en egen färg i colors, t.ex. ["#facc15", "#38bdf8"].'),
+  range: z
+    .tuple([z.string(), z.string()])
+    .optional()
+    .describe('Sekventiell skala från lågt till högt värde, t.ex. ["#1d4ed8", "#f97316"].'),
+  min: z.number().optional().describe('Låst nedre gräns för den sekventiella skalan.'),
+  max: z.number().optional().describe('Låst övre gräns för den sekventiella skalan.'),
+});
+
+export type CalendarColor = z.infer<typeof CalendarColorSchema>;
+
 export const CalendarSpecSchema = z.object({
   columnUnit: CalendarColumnUnitSchema.default('week').describe(
     'Kolumnens tidsenhet: week = 7 dagar med 7 dygnsringar, day = 1 dag med 1 ring, hour = 1 timme med 1 ring.'
   ),
+  color: CalendarColorSchema.optional().describe(
+    'Datumcellernas färg. Utan color färgas cellerna automatiskt av streams och temperatur.'
+  ),
 });
 
 export type CalendarSpec = z.infer<typeof CalendarSpecSchema>;
+
+/** Kalenderändring i set_view: fält som utelämnas behåller vyns värden. color: null återställer automatik. */
+export const CalendarPatchSchema = z.object({
+  columnUnit: CalendarColumnUnitSchema.optional(),
+  color: CalendarColorSchema.nullable().optional(),
+});
 
 export const WheelViewSchema = z.object({
   tracks: z
     .array(GogLayerSchema)
     .optional()
     .describe('Spår i årshjulets yttre GoG-band, med Plot-lika kanaler (mark/x/y/color/facet).'),
-  calendar: CalendarSpecSchema.optional(),
+  calendar: CalendarPatchSchema.optional().describe(
+    'Kalenderläge och datumcellernas färg. Utelämnade fält behålls; color: null återställer automatisk färg.'
+  ),
   zoom: z.number().min(1.0).max(6.0).optional(),
   focusStart: z.string().datetime({ offset: true }).optional(),
   focusEnd: z.string().datetime({ offset: true }).optional(),
@@ -126,7 +166,7 @@ export type WheelView = z.infer<typeof WheelViewSchema>;
 
 export const ViewSpecSchema = z.object({
   wheel: WheelViewSchema.optional().describe(
-    'Årshjulets spår, zoom och fokus. Grafer ritas som spår (tracks) i hjulets yttre GoG-band.'
+    'Årshjulets spår, zoom, fokus, kalenderläge och datumcellernas färg. Grafer ritas som spår (tracks) i hjulets yttre GoG-band.'
   ),
   streams: z
     .array(z.string())

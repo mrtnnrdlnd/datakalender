@@ -70,6 +70,9 @@ export function describeViewForPrompt(
     `Lager som ritas (skicka med dem som ska finnas kvar i wheel.tracks):`,
     ...(layerLines.length > 0 ? layerLines : ['  (inga)']),
     `Kalenderkolumn: ${view.calendar.columnUnit}. Zoom: ${zoom.toFixed(2)}.`,
+    view.calendar.color
+      ? `Datumcellernas färg: ${JSON.stringify(view.calendar.color)}.`
+      : `Datumcellernas färg: automatisk (streamfärger och temperatur).`,
     view.focusStart
       ? `Vyns fokus: ${view.focusStart} – ${view.focusEnd ?? view.focusStart}.`
       : `Vyn har inget sparat fokus; hjulet står på den tid användaren navigerat till.`,

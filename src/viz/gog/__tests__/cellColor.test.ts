@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { Atom } from '../../../core/schema';
 import { computeCellColors } from '../cellColor';
 
-function atom(stream: string, date: string, values: Record<string, number>): Atom {
+function atom(
+  stream: string,
+  date: string,
+  values: Record<string, number>,
+  tags: Atom['tags'] = {}
+): Atom {
   return {
     id: `${stream}-${date}`,
     stream,
@@ -10,7 +15,7 @@ function atom(stream: string, date: string, values: Record<string, number>): Ato
     end: null,
     tz: 'Europe/Stockholm',
     values,
-    tags: {},
+    tags,
     updated_at: `${date}T08:00:00.000Z`,
     deleted_at: null,
   };
@@ -65,6 +70,61 @@ describe('datadrivna cellfärger', () => {
     const [r, g, b] = channels(colors.get('2026-02-02')!.color);
     expect(r).toBeGreaterThan(g);
     expect(b).toBeGreaterThan(g);
+  });
+
+  it('låter vyn sätta en fast färg per stream', () => {
+    const colors = computeCellColors(
+      index([atom('fokus', '2026-04-01', { minutes: 60 })]),
+      [],
+      undefined,
+      { by: 'stream', colors: { fokus: '#facc15' } }
+    );
+
+    expect(colors.get('2026-04-01')?.color).toBe('#facc15');
+  });
+
+  it('färgar efter tags-kanal', () => {
+    const colors = computeCellColors(
+      index([
+        atom('träning', '2026-04-02', { minutes: 30 }, { typ: 'styrka' }),
+        atom('promenad', '2026-04-03', { minutes: 30 }, { typ: 'kondition' }),
+      ]),
+      [],
+      undefined,
+      {
+        by: 'tags.typ',
+        colors: { styrka: '#ef4444', kondition: '#22c55e' },
+      }
+    );
+
+    expect(colors.get('2026-04-02')?.color).toBe('#ef4444');
+    expect(colors.get('2026-04-03')?.color).toBe('#22c55e');
+  });
+
+  it('färgar celler efter en sekventiell metricskala', () => {
+    const colors = computeCellColors(
+      index([
+        atom('väder', '2026-05-01', { temp_c: 0 }),
+        atom('väder', '2026-05-02', { temp_c: 20 }),
+      ]),
+      [],
+      undefined,
+      { by: 'temp_c', range: ['#000000', '#ffffff'], min: 0, max: 20 }
+    );
+
+    expect(colors.get('2026-05-01')?.color).toBe('#000000');
+    expect(colors.get('2026-05-02')?.color).toBe('#ffffff');
+  });
+
+  it('låter vyns färg vinna över automatisk temperaturfärg', () => {
+    const colors = computeCellColors(
+      index([atom('väder', '2026-06-01', { temp_c: 25 })]),
+      [],
+      undefined,
+      { by: 'stream', colors: { väder: '#38bdf8' } }
+    );
+
+    expect(colors.get('2026-06-01')?.color).toBe('#38bdf8');
   });
 
   it('färgar temperaturmätvärden från kallt till varmt', () => {

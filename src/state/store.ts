@@ -198,10 +198,18 @@ export const useAppStore = create<AppState>()(
   setCamera: (camera) => set({ camera }),
 
   setCalendar: (calendar) =>
-    set((s) => ({
-      calendar,
-      views: s.views.map((v) => (v.id === s.activeViewId ? { ...v, calendar } : v)),
-    })),
+    set((s) => {
+      // Behåll färgkanalen när bara kalenderläget byts i menyn.
+      const next: CalendarSpec = {
+        ...s.calendar,
+        ...calendar,
+        color: calendar.color ?? s.calendar.color,
+      };
+      return {
+        calendar: next,
+        views: s.views.map((v) => (v.id === s.activeViewId ? { ...v, calendar: next } : v)),
+      };
+    }),
 
   setCenterTime: (centerTime) => set({ centerTime }),
 
@@ -231,7 +239,18 @@ export const useAppStore = create<AppState>()(
       }
 
       const layers = wheel?.tracks ?? s.layers;
-      const calendar = wheel?.calendar ?? s.calendar;
+      // Kalenderpatchen ändrar bara det den anger; color: null rensar färgkanalen.
+      const calendarPatch = wheel?.calendar;
+      const calendar: CalendarSpec = calendarPatch
+        ? {
+            ...s.calendar,
+            ...(calendarPatch.columnUnit ? { columnUnit: calendarPatch.columnUnit } : {}),
+            color:
+              calendarPatch.color === null
+                ? undefined
+                : calendarPatch.color ?? s.calendar.color,
+          }
+        : s.calendar;
 
       // Skriv igenom till den aktiva vyn, så att den behåller sina lager,
       // sin datakontext och sin graf när man växlar bort och tillbaka.

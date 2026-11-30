@@ -136,6 +136,7 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `   Exempel: set_view({ wheel: { tracks: [{ id:'temp', mark:'band', x:'start', y:'temp_c', y1:'temp_min', y2:'temp_max', color:'#facc15', unit:'°C', yTrack:0 }, { id:'per-stream', mark:'line', x:'start', y:'temp_c', color:'stream', facet:'stream', yTrack:1 }] } })`,
     `   wheel.tracks ersätter vyns lager — skicka med alla spår som ska finnas kvar, inte bara det nya.`,
     `   wheel.calendar.columnUnit: week = 7 dygnsringar per veckokolumn, day = 1 ring per dygnskolumn, hour = 1 ring per timkolumn. Zoom och fokus: wheel.zoom, wheel.focusStart/focusEnd.`,
+    `   wheel.calendar.color sätter datumcellernas färg: { by: 'stream' | 'tags.<namn>' | '<metric>', colors: { värde: '#hex' }, palette: ['#…'], range: ['#låg', '#hög'], min, max }. Kategoriell by (stream/tags) tar colors först, sedan palette, sedan lagrets färg; sekventiell by (metric) färgar cellens medelvärde på en skala (range/min/max valfritt). Utan color färgas cellerna automatiskt. Sätt color: null för att återgå till automatik. Exempel: set_view({ wheel: { calendar: { color: { by: 'stream', colors: { fokus: '#facc15', träning: '#f472b6' } } } } }).`,
     `4. Extern data: använd fetch_url för att hämta JSON från öppna API:er (väder, aktier, valutor, statistik …) när det gäller en engångshämtning eller för att prova URL:en. Anropet sker i webbläsaren och kräver att API:et tillåter CORS — misslyckas det, föreslå ett annat API i stället för att gissa värden.`,
     `5. Återkommande data: när användaren vill ha data löpande (väder varje timme, kurser varje dag …) sätter du upp en sparad koppling med save_connection i stället för att hämta manuellt. Användaren ska inte behöva be dig ladda in samma data igen.`, 
     `   En koppling anger url, path, layout ('rows' = array av poster, 'columns' = parallella arrayer som i Open-Meteos hourly), timeField, timeFormat, valueFields (API-fält → metriknamn) och intervalMinutes (0 = bara manuellt). Kör run_connection direkt efteråt för att verifiera.`,
@@ -217,7 +218,7 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
 
       set_view: tool({
         description:
-          'Styr den aktiva vyn: årshjulets spår i yttre GoG-bandet (tracks), kalenderläge, zoom, fokus och vyns datakontext (streams). Varje spår följer Observable Plot:s kanaler mark/x/y/color/facet, plus yTrack, stream, aggregate, yMin/yMax, showLabels och showAxis. Marktyper: line, area, step, point, bar, boxplot, errorbar, band, heatmap, text, interval, rule. y1/y2 används av errorbar/band och text av text. tracks ersätter vyns lager, så skicka med alla spår som ska finnas kvar.',
+          'Styr den aktiva vyn: årshjulets spår i yttre GoG-bandet (tracks), kalenderläge, datumcellernas färg (wheel.calendar.color), zoom, fokus och vyns datakontext (streams). Varje spår följer Observable Plot:s kanaler mark/x/y/color/facet, plus yTrack, stream, aggregate, yMin/yMax, unit, showLabels och showAxis. Marktyper: line, area, step, point, bar, boxplot, errorbar, band, heatmap, text, interval, rule. y1/y2 används av errorbar/band och text av text. tracks ersätter vyns lager, så skicka med alla spår som ska finnas kvar.',
         parameters: ViewSpecSchema,
         execute: async (spec) => {
           onViewChange?.(spec);

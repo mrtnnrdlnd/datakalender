@@ -1,5 +1,5 @@
-import { Atom, GogLayer } from '../../core/schema';
-import { isColorLiteral, metricField } from './channels';
+import { Atom, CalendarColor, GogLayer } from '../../core/schema';
+import { channelValue, isColorLiteral, metricField } from './channels';
 
 const PALETTE = [
   '#38bdf8',
@@ -162,13 +162,167 @@ function magnitudeOf(atom: Atom, metric: string | undefined): number {
 }
 
 /**
- * Beräknar en datadriven färg per cell (dygn eller timme):
+ * Beräknar en datadriven färg per cell (dygn eller timme).
+ * Utan `colorSpec` gäller automatiken:
  * - varje stream/aktivitet har en egen färg (lagrets färg eller deterministisk palett)
  * - flera aktiviteter i samma cell blandas viktat efter mängd
  * - mängden styr intensiteten (mättnad/ljushet)
  * - mätvärden som innehåller "temp" färgas på en köld→värme-skala
+ * Med `colorSpec` styr vyn färgen via en kanal (stream, tags.<namn> eller metric).
  */
 export function computeCellColors(
+  atomsByCell: Map<string, Atom[]>,
+  layers: GogLayer[],
+  activeLayer?: GogLayer,
+  colorSpec?: CalendarColor
+): Map<string, DayColor> {
+  switch (colorMode(colorSpec)) {
+    case 'categorical':
+      return computeCategoricalColors(atomsByCell, layers, colorSpec!, activeLayer);
+    case 'sequential':
+      return computeSequentialColors(atomsByCell, colorSpec!);
+    default:
+      return computeAutoColors(atomsByCell, layers, activeLayer);
+  }
+}
+
+/** Kategoriell kanal (stream/tags) eller sekventiell metric; annars automatiken. */
+function colorMode(spec: CalendarColor | undefined): 'auto' | 'categorical' | 'sequential' {
+  if (!spec) return 'auto';
+  if (spec.by) {
+    return spec.by === 'stream' || spec.by.startsWith('tags.') ? 'categorical' : 'sequential';
+  }
+  return spec.colors || spec.palette ? 'categorical' : 'auto';
+}
+
+function dayColorForHex(color: string): DayColor {
+  const rgb = hexToRgb(color);
+  return {
+    color,
+    textColor: rgb && relativeLuminance(rgb) > 0.12 ? '#09090b' : '#f8fafc',
+  };
+}
+
+function dayColorForRgb(rgb: [number, number, number]): DayColor {
+  return {
+    color: rgbToHex(rgb),
+    textColor: relativeLuminance(rgb) > 0.12 ? '#09090b' : '#f8fafc',
+  };
+}
+
+function defaultSequentialRange(): [string, string] {
+  return [rgbToHex(hslToRgb(heatHsl(0))), rgbToHex(hslToRgb(heatHsl(1)))];
+}
+
+/** Färg per kategori (stream/tagg): colors vinner, sedan palette, sedan lagrets färg. */
+function computeCategoricalColors(
+  atomsByCell: Map<string, Atom[]>,
+  layers: GogLayer[],
+  spec: CalendarColor,
+  activeLayer?: GogLayer
+): Map<string, DayColor> {
+  const by = spec.by ?? 'stream';
+  const colorOverrides = new Map<string, string>();
+  for (const layer of activeLayer ? [...layers, activeLayer] : layers) {
+    if (layer.stream && isColorLiteral(layer.color)) {
+      colorOverrides.set(layer.stream, layer.color!);
+    }
+  }
+
+  const palette = spec.palette && spec.palette.length > 0 ? spec.palette : PALETTE;
+  const colorFor = (value: string): string => {
+    const explicit = spec.colors?.[value];
+    if (explicit) return explicit;
+    if (spec.palette && spec.palette.length > 0) {
+      return spec.palette[hashString(value) % spec.palette.length];
+    }
+    if (by === 'stream') {
+      return colorOverrides.get(value) ?? palette[hashString(value) % palette.length];
+    }
+    return palette[hashString(value) % palette.length];
+  };
+
+  const result = new Map<string, DayColor>();
+  for (const [dateKey, atoms] of atomsByCell) {
+    const counts = new Map<string, number>();
+    for (const atom of atoms) {
+      const raw = channelValue(atom, by);
+      if (raw === undefined || raw === null || raw === '') continue;
+      const key = String(raw);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    if (counts.size === 0) continue;
+
+    if (counts.size === 1) {
+      const [value] = counts.keys();
+      result.set(dateKey, dayColorForHex(colorFor(value)));
+      continue;
+    }
+
+    const parts = [...counts].map(([value, count]) => ({
+      hsl: colorToHsl(colorFor(value)),
+      w: Math.sqrt(count),
+    }));
+    result.set(dateKey, dayColorForRgb(hslToRgb(mixHsl(parts))));
+  }
+  return result;
+}
+
+/** Sekventiell skala över cellens medelvärde för en metric. */
+function computeSequentialColors(
+  atomsByCell: Map<string, Atom[]>,
+  spec: CalendarColor
+): Map<string, DayColor> {
+  const by = spec.by;
+  if (!by) return new Map();
+  const metric = by.startsWith('values.') ? by.slice(7) : by;
+
+  const averages = new Map<string, number>();
+  let dataMin = Infinity;
+  let dataMax = -Infinity;
+
+  for (const [dateKey, atoms] of atomsByCell) {
+    let sum = 0;
+    let count = 0;
+    for (const atom of atoms) {
+      const value = atom.values[metric];
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      sum += value;
+      count += 1;
+    }
+    if (count === 0) continue;
+    const average = sum / count;
+    averages.set(dateKey, average);
+    if (average < dataMin) dataMin = average;
+    if (average > dataMax) dataMax = average;
+  }
+  if (averages.size === 0) return new Map();
+
+  const rawMin = spec.min ?? dataMin;
+  const rawMax = spec.max ?? dataMax;
+  const low = Math.min(rawMin, rawMax);
+  const high = Math.max(rawMin, rawMax);
+  const span = high - low;
+  const [fromHex, toHex] = spec.range ?? defaultSequentialRange();
+  const from = hexToRgb(fromHex) ?? [0.1, 0.1, 0.12];
+  const to = hexToRgb(toHex) ?? [0.98, 0.8, 0.08];
+
+  const result = new Map<string, DayColor>();
+  for (const [dateKey, average] of averages) {
+    const t = span > 0 ? Math.max(0, Math.min(1, (average - low) / span)) : 0.5;
+    result.set(
+      dateKey,
+      dayColorForRgb([
+        from[0] + (to[0] - from[0]) * t,
+        from[1] + (to[1] - from[1]) * t,
+        from[2] + (to[2] - from[2]) * t,
+      ])
+    );
+  }
+  return result;
+}
+
+function computeAutoColors(
   atomsByCell: Map<string, Atom[]>,
   layers: GogLayer[],
   activeLayer?: GogLayer

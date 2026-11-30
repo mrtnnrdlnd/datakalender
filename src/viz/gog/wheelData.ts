@@ -1,4 +1,4 @@
-import { Atom, GogLayer } from '../../core/schema';
+import { Atom, CalendarColor, GogLayer } from '../../core/schema';
 import { computeCellColors, DayColor } from './cellColor';
 
 export interface CellValue {
@@ -75,7 +75,7 @@ function aggregateValue(
 /**
  * Förberäknar allt som inte beror på panorering/zoom:
  * - atomindex per cell (för färger och träffytor)
- * - cellfärger (mix, mängd, temperatur)
+ * - cellfärger (vyns färgkanal, annars mix/mängd/temperatur)
  * - aggregerat värde per cell och lager (sum/mean/min/max/count)
  * - enskilda punkter per lager när spåret är satt till aggregate: 'none'
  *
@@ -85,10 +85,11 @@ function aggregateValue(
 export function prepareWheelData(
   atoms: Atom[],
   layers: GogLayer[],
-  cellMs: number
+  cellMs: number,
+  calendarColor?: CalendarColor
 ): WheelData {
   const cellAtoms = indexAtomsByCell(atoms, cellMs);
-  const cellColors = computeCellColors(cellAtoms, layers);
+  const cellColors = computeCellColors(cellAtoms, layers, undefined, calendarColor);
   const layerValues = new Map<string, Map<string, CellValue>>();
   const layerPoints = new Map<string, LayerPoint[]>();
 

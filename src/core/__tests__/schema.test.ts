@@ -52,6 +52,32 @@ describe('ViewSpec', () => {
     expect(track?.unit).toBe('°C');
   });
 
+  it('tar emot datumcellernas färgkanal som en delvis kalenderpatch', () => {
+    const parsed = ViewSpecSchema.parse({
+      wheel: {
+        calendar: {
+          color: {
+            by: 'stream',
+            colors: { fokus: '#facc15' },
+            palette: ['#38bdf8'],
+          },
+        },
+      },
+    });
+
+    // Utelämnad columnUnit ska inte skriva över vyns kalenderläge.
+    expect(parsed.wheel?.calendar?.columnUnit).toBeUndefined();
+    expect(parsed.wheel?.calendar?.color?.by).toBe('stream');
+    expect(parsed.wheel?.calendar?.color?.colors).toEqual({ fokus: '#facc15' });
+    expect(parsed.wheel?.calendar?.color?.palette).toEqual(['#38bdf8']);
+  });
+
+  it('kan rensa datumcellernas färg med color: null', () => {
+    const parsed = ViewSpecSchema.parse({ wheel: { calendar: { color: null } } });
+
+    expect(parsed.wheel?.calendar?.color).toBeNull();
+  });
+
   it('tar inte emot graf-specar för chatten', () => {
     const parsed = ViewSpecSchema.parse({
       plot: { marks: [{ type: 'dot' }] },

@@ -39,6 +39,16 @@ describe('prepareWheelData', () => {
     expect(data.cellColors.size).toBeGreaterThan(0);
   });
 
+  it('skickar vyns färgkanal till cellfärgerna', () => {
+    const colored = prepareWheelData(atoms, layers, MS_PER_DAY, {
+      by: 'stream',
+      colors: { fokus: '#facc15' },
+    });
+
+    // 2026-01-06 har bara fokus, så den explicita färgen syns exakt.
+    expect(colored.cellColors.get(keyFor('2026-01-06T00:00:00.000Z'))?.color).toBe('#facc15');
+  });
+
   it('summerar varje lager per cell', () => {
     const fokus = data.layerValues.get('fokus');
     const träning = data.layerValues.get('träning');
