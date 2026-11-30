@@ -75,7 +75,9 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
       setFeedback({
         ok: result.ok,
         text: result.ok
-          ? `${connection.name}: ${result.count} rader uppdaterade`
+          ? `${connection.name}: ${result.count} rader uppdaterade${
+              result.removed ? `, ${result.removed} borttagna` : ''
+            }`
           : `${connection.name}: ${result.message ?? 'körningen misslyckades'}`,
       });
     } catch (err) {
@@ -93,17 +95,22 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
   const handleRunAllConnections = async () => {
     setBusyConnectionId('all');
     let written = 0;
+    let removed = 0;
     let failed = 0;
     try {
       for (const connection of connections) {
         const result = await runConnection(connection);
-        if (result.ok) written += result.count ?? 0;
-        else failed += 1;
+        if (result.ok) {
+          written += result.count ?? 0;
+          removed += result.removed ?? 0;
+        } else failed += 1;
       }
       await reloadAtoms();
       setFeedback({
         ok: failed === 0,
-        text: `${written} rader uppdaterade${failed > 0 ? `, ${failed} koppling(ar) misslyckades` : ''}`,
+        text: `${written} rader uppdaterade${
+          removed > 0 ? `, ${removed} borttagna` : ''
+        }${failed > 0 ? `, ${failed} koppling(ar) misslyckades` : ''}`,
       });
     } finally {
       setBusyConnectionId(null);
@@ -256,7 +263,8 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
             {connections.length === 0 ? (
               <p className="text-[11px] text-zinc-500">
                 Inga kopplingar än. Be agenten sätta upp en, t.ex. ”sätt upp en koppling mot
-                Open-Meteo för dygnstemperatur i Stockholm som uppdateras varje timme”.
+                Open-Meteo för dygnstemperatur i Stockholm som uppdateras varje timme” eller
+                ”prenumerera på kalendern på den här ICS-länken”.
               </p>
             ) : (
               <ul className="space-y-1.5">
@@ -271,7 +279,7 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
                           {connection.name}
                         </p>
                         <p className="truncate text-[11px] text-zinc-500">
-                          {connection.stream} ·{' '}
+                          {connection.kind === 'ics' ? 'kalender' : 'API'} · {connection.stream} ·{' '}
                           {connection.intervalMinutes > 0
                             ? `var ${connection.intervalMinutes} min`
                             : 'manuell'}

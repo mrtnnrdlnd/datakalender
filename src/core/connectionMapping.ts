@@ -91,7 +91,7 @@ export function mapRowsToAtoms(
       start,
       tz: connection.tz,
       values,
-      tags: connection.tags,
+      tags: { ...connection.tags, source: connection.id },
       updated_at: updatedAt,
     });
 
@@ -99,4 +99,38 @@ export function mapRowsToAtoms(
   }
 
   return [...byId.values()];
+}
+
+/** En rad läst ur active_atoms, redo att mjukraderas. */
+export interface StoredAtomRow {
+  id: string;
+  stream: string;
+  start: string;
+  tz: string;
+  values: string;
+  tags: string;
+  note: string | null;
+}
+
+/** Bygger en tombstone: samma post igen, men med deleted_at satt. */
+export function buildTombstoneAtom(row: StoredAtomRow, deletedAt: string): Atom {
+  return AtomSchema.parse({
+    id: row.id,
+    stream: row.stream,
+    start: row.start,
+    tz: row.tz || 'Europe/Stockholm',
+    values: parseJsonObject(row.values),
+    tags: parseJsonObject(row.tags),
+    note: row.note ?? undefined,
+    updated_at: deletedAt,
+    deleted_at: deletedAt,
+  });
+}
+
+function parseJsonObject(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {};
+  }
 }

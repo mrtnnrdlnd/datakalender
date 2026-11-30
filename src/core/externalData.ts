@@ -89,20 +89,49 @@ export function summarizePayload(
  * API:et måste tillåta requests från appens origin — det felet förklaras i svaret.
  */
 export async function fetchExternalData(input: FetchUrlInput): Promise<ExternalDataResult> {
+  const response = await requestText(input.url, input.headers, ACCEPT_JSON);
+  if (!response.ok) return response;
+
+  return {
+    ok: true,
+    status: response.status,
+    url: response.url,
+    contentType: response.contentType,
+    ...summarizePayload(response.text, { path: input.path, limit: input.limit }),
+  };
+}
+
+/** Rå texthämtning, t.ex. för ICS-kalendrar som inte är JSON. */
+export async function fetchExternalText(input: {
+  url: string;
+  headers?: Record<string, string>;
+}): Promise<TextFetchResult> {
+  return requestText(input.url, input.headers, ACCEPT_TEXT);
+}
+
+export type TextFetchResult =
+  | { ok: true; status: number; url: string; contentType: string; text: string }
+  | { ok: false; status?: number; url: string; error: string; hint?: string };
+
+const ACCEPT_JSON = 'application/json, text/plain;q=0.9, */*;q=0.5';
+const ACCEPT_TEXT = 'text/calendar, text/plain;q=0.9, */*;q=0.5';
+
+async function requestText(
+  url: string,
+  headers: Record<string, string> | undefined,
+  accept: string
+): Promise<TextFetchResult> {
   let target: URL;
   try {
-    target = new URL(input.url);
+    // Kalenderlänkar kopieras ofta som webcal:// — samma resurs över https.
+    target = new URL(url.trim().replace(/^webcals?:\/\//i, 'https://'));
   } catch {
-    return { ok: false, url: input.url, error: 'Ogiltig URL.' };
+    return { ok: false, url, error: 'Ogiltig URL.' };
   }
 
   const isLocal = target.hostname === 'localhost' || target.hostname === '127.0.0.1';
   if (target.protocol !== 'https:' && !(target.protocol === 'http:' && isLocal)) {
-    return {
-      ok: false,
-      url: input.url,
-      error: 'Endast https-URL:er (eller http mot localhost) tillåts.',
-    };
+    return { ok: false, url, error: 'Endast https-URL:er (eller http mot localhost) tillåts.' };
   }
 
   const controller = new AbortController();
@@ -111,28 +140,25 @@ export async function fetchExternalData(input: FetchUrlInput): Promise<ExternalD
   try {
     const response = await fetch(target.toString(), {
       method: 'GET',
-      headers: {
-        Accept: 'application/json, text/plain;q=0.9, */*;q=0.5',
-        ...input.headers,
-      },
+      headers: { Accept: accept, ...headers },
       signal: controller.signal,
     });
 
-    const body = await response.text();
+    const text = await response.text();
     if (!response.ok) {
       return {
         ok: false,
         status: response.status,
         url: response.url,
-        error: body.slice(0, 300) || `HTTP ${response.status}`,
+        error: text.slice(0, 300) || `HTTP ${response.status}`,
       };
     }
-    if (body.length > MAX_BODY_CHARS) {
+    if (text.length > MAX_BODY_CHARS) {
       return {
         ok: false,
         status: response.status,
         url: response.url,
-        error: `Svaret är ${Math.round(body.length / 1000)} kB. Begär en mindre mängd data, t.ex. med limit eller datumfilter i URL:en.`,
+        error: `Svaret är ${Math.round(text.length / 1000)} kB. Begär en mindre mängd data, t.ex. med limit eller datumfilter i URL:en.`,
       };
     }
 
@@ -141,13 +167,13 @@ export async function fetchExternalData(input: FetchUrlInput): Promise<ExternalD
       status: response.status,
       url: response.url,
       contentType: response.headers.get('content-type') ?? '',
-      ...summarizePayload(body, { path: input.path, limit: input.limit }),
+      text,
     };
   } catch (err) {
     const aborted = err instanceof DOMException && err.name === 'AbortError';
     return {
       ok: false,
-      url: input.url,
+      url,
       error: aborted
         ? `API:et svarade inte inom ${TIMEOUT_MS / 1000} sekunder.`
         : err instanceof Error

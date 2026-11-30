@@ -23,18 +23,32 @@ Under **Inställningar → LLM-leverantör** väljs OpenAI, Anthropic, Google el
 
 DeepSeek anropas via sitt OpenAI-kompatibla API (`https://api.deepseek.com/v1`) och använder `deepseek-chat` som standardmodell; `deepseek-reasoner` går också att skriva in.
 
-## Datakopplingar (API:er)
+## Datakopplingar (API:er och kalendrar)
 
-Agenten kan sätta upp en **koppling** mot ett API en gång — sedan hämtar appen data själv enligt kopplingens intervall, utan att du behöver be agenten igen.
+Agenten kan sätta upp en **koppling** en gång — sedan hämtar appen data själv enligt kopplingens intervall, utan att du behöver be agenten igen. Det finns två slag: `kind: 'json'` för data-API:er och `kind: 'ics'` för kalenderprenumerationer.
+
+### API-koppling (JSON)
 
 En koppling beskriver:
 
 - `url` och valfria `headers` (för API-nycklar)
 - `path` och `layout`: `rows` när svaret är en array av poster, `columns` när svaret är parallella arrayer som Open-Meteos `hourly`
 - `timeField`/`timeFormat` (`iso`, `date`, `epoch_s`, `epoch_ms`) och `valueFields` (API-fält → metriknamn, t.ex. `{ temperature_2m: "temp_c" }`)
-- `stream` (t.ex. `weather` eller `stock:AAPL`), `tz`, `intervalMinutes` och `enabled`
+- `stream` (t.ex. `weather` eller `stock:AAPL`), `tz`, `intervalMinutes`, `enabled` och `reconcile`
+
+`reconcile` är på som standard: poster som kopplingen skrev vid ett tidigare tillfälle men som inte längre finns i svaret mjukraderas, så flödet speglar nuläget. Om hämtningen blev avkortad (fler rader än `limit`) hoppas avstämningen över, så att inte data utanför fönstret raderas. För rullande fönster — prognoser eller "senaste N dagar" — sätts `reconcile: false`, eftersom en utebliven rad där inte betyder borttagen data.
 
 Exempelprompt: *"Sätt upp en koppling mot Open-Meteo för dygnstemperatur i Stockholm som uppdateras varje timme."* Agenten skapar kopplingen med `save_connection` och verifierar den direkt med `run_connection`. Därefter syns den under **Inställningar → Datakopplingar**, där du kan pausa, köra eller ta bort den.
+
+### Kalenderprenumeration (ICS)
+
+En koppling med `kind: 'ics'` prenumererar på en iCal/ICS-länk — `https://` eller `webcal://` (som byts till https automatiskt). Appen läser `VEVENT`, tolkar `TZID` och heldagshändelser och expanderar enklare upprepningar (`RRULE` med DAILY/WEEKLY/MONTHLY/YEARLY samt `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY`, och `EXDATE`). Varje händelse blir en post med start, slut och titel, så den syns i årshjulet och i inspektören.
+
+Exempelprompt: *"Prenumerera på https://example.com/arbete.ics som `kalender:arbete` och uppdatera var 6:e timme."*
+
+Upprepningar expanderas runt dagens datum (90 dagar bakåt, 400 dagar framåt), så flödet fyller årshjulet utan att fylla minnet. Händelser som försvinner ur flödet mjukraderas vid nästa hämtning (så länge `reconcile` är på och hämtningen inte blev avkortad), och händelser som kommer tillbaka blir synliga igen.
+
+### Gemensamt
 
 Kopplingar sparas lokalt i webbläsaren (som API-nycklarna) och uppdateras medan appen är öppen — webbläsaren kan inte hämta data när appen är stängd. Varje rad får ett deterministiskt id per koppling och tidpunkt, så en ny hämtning uppdaterar samma post i stället för att dubbla den.
 

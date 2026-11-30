@@ -1,13 +1,20 @@
 import { get, set } from 'idb-keyval';
 import {
+  Atom,
   DataConnection,
   DataConnectionSchema,
   SaveConnectionInput,
 } from './schema';
 import { appendAtoms } from './storage';
-import { refreshDb } from './db';
-import { fetchExternalData } from './externalData';
-import { mapRowsToAtoms, rowsFromPayload } from './connectionMapping';
+import { querySql, refreshDb } from './db';
+import { fetchExternalData, fetchExternalText } from './externalData';
+import {
+  buildTombstoneAtom,
+  mapRowsToAtoms,
+  rowsFromPayload,
+  StoredAtomRow,
+} from './connectionMapping';
+import { mapIcsEventsToAtoms, parseIcsEvents } from './ics';
 
 const CONNECTIONS_KEY = 'datakalender_connections_v1';
 
@@ -15,6 +22,8 @@ export interface ConnectionRunResult {
   ok: boolean;
   id: string;
   count?: number;
+  /** Poster som mjukraderades för att de inte längre finns i källan. */
+  removed?: number;
   message?: string;
 }
 
@@ -102,54 +111,161 @@ async function updateConnectionState(
 }
 
 /**
- * Kör en koppling: hämtar API:et, mappar posterna till Atom-rader och skriver
- * dem. Rader med samma id uppdateras, så upprepade körningar dubblar inte data.
+ * Kör en koppling: hämtar API:et eller kalendern, mappar till Atom-rader och
+ * skriver dem. Rader med samma id uppdateras, så upprepade körningar dubblar
+ * inte data.
  */
 export async function runConnection(
   connection: DataConnection,
   limit = 1000
 ): Promise<ConnectionRunResult> {
+  const nowIso = new Date().toISOString();
+  const loaded =
+    connection.kind === 'ics'
+      ? await loadCalendarAtoms(connection, limit, nowIso)
+      : await loadJsonAtoms(connection, limit, nowIso);
+
+  if (!loaded.ok) {
+    await updateConnectionState(connection.id, {
+      lastRunAt: nowIso,
+      lastError: loaded.message,
+    });
+    return { ok: false, id: connection.id, message: loaded.message };
+  }
+
+  const keep = new Set(loaded.atoms.map((atom) => atom.id));
+  const staleRows =
+    !connection.reconcile || loaded.truncated ? [] : await findStaleRows(connection, keep);
+  const tombstones: Atom[] = [];
+  for (const row of staleRows) {
+    try {
+      tombstones.push(buildTombstoneAtom(row, nowIso));
+    } catch {
+      // En rad som inte går att återskapa får ligga kvar hellre än att stoppa körningen.
+    }
+  }
+
+  await appendAtoms([...loaded.atoms, ...tombstones]);
+  await refreshDb();
+  await updateConnectionState(connection.id, {
+    lastRunAt: nowIso,
+    lastCount: loaded.atoms.length,
+    lastError: undefined,
+  });
+
+  return {
+    ok: true,
+    id: connection.id,
+    count: loaded.atoms.length,
+    removed: tombstones.length,
+  };
+}
+
+type LoadedAtoms =
+  | { ok: true; atoms: Atom[]; truncated?: boolean }
+  | { ok: false; message: string };
+
+/**
+ * Poster som kopplingen skrev vid ett tidigare tillfälle men som inte finns i
+ * den senaste hämtningen. Slås upp via källtaggen i active_atoms.
+ */
+async function findStaleRows(
+  connection: DataConnection,
+  keep: Set<string>
+): Promise<StoredAtomRow[]> {
+  try {
+    const rows = await querySql<StoredAtomRow>(`
+      SELECT
+        id,
+        stream,
+        strftime(start AT TIME ZONE 'UTC', '%Y-%m-%dT%H:%M:%SZ') AS start,
+        tz,
+        CAST(values AS VARCHAR) AS values,
+        CAST(tags AS VARCHAR) AS tags,
+        note
+      FROM active_atoms
+      WHERE stream = ${sqlString(connection.stream)}
+        AND json_extract_string(tags, '$.source') = ${sqlString(connection.id)}
+    `);
+
+    return rows.filter((row) => !keep.has(row.id));
+  } catch {
+    // Avstämningen är en bonus; en trasig fråga ska inte stoppa hämtningen.
+    return [];
+  }
+}
+
+function sqlString(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+async function loadJsonAtoms(
+  connection: DataConnection,
+  limit: number,
+  nowIso: string
+): Promise<LoadedAtoms> {
   const response = await fetchExternalData({
     url: connection.url,
     headers: connection.headers,
     path: connection.path,
     limit,
   });
-  const nowIso = new Date().toISOString();
 
   if (!response.ok) {
-    await updateConnectionState(connection.id, {
-      lastRunAt: nowIso,
-      lastError: response.error,
-    });
-    return { ok: false, id: connection.id, message: response.error };
+    return { ok: false, message: withHint(response.error, response.hint) };
   }
 
   if (response.format !== 'json' || response.preview === undefined) {
-    const message = 'Svaret var inte JSON — kopplingen kräver ett API som svarar med JSON.';
-    await updateConnectionState(connection.id, { lastRunAt: nowIso, lastError: message });
-    return { ok: false, id: connection.id, message };
+    return {
+      ok: false,
+      message: 'Svaret var inte JSON — kopplingen kräver ett API som svarar med JSON.',
+    };
   }
 
-  const rows = rowsFromPayload(connection.layout, response.preview).slice(0, limit);
-  const atoms = mapRowsToAtoms(connection, rows, nowIso);
+  const rows = rowsFromPayload(connection.layout, response.preview);
+  const atoms = mapRowsToAtoms(connection, rows.slice(0, limit), nowIso);
 
   if (atoms.length === 0) {
-    const message =
-      'Inga rader med både tid och numeriska värden hittades — kontrollera layout, path, timeField och valueFields.';
-    await updateConnectionState(connection.id, { lastRunAt: nowIso, lastError: message });
-    return { ok: false, id: connection.id, message };
+    return {
+      ok: false,
+      message:
+        'Inga rader med både tid och numeriska värden hittades — kontrollera layout, path, timeField och valueFields.',
+    };
   }
 
-  await appendAtoms(atoms);
-  await refreshDb();
-  await updateConnectionState(connection.id, {
-    lastRunAt: nowIso,
-    lastCount: atoms.length,
-    lastError: undefined,
+  return { ok: true, atoms, truncated: rows.length > limit || response.truncated === true };
+}
+
+async function loadCalendarAtoms(
+  connection: DataConnection,
+  limit: number,
+  nowIso: string
+): Promise<LoadedAtoms> {
+  const response = await fetchExternalText({
+    url: connection.url,
+    headers: connection.headers,
   });
 
-  return { ok: true, id: connection.id, count: atoms.length };
+  if (!response.ok) {
+    return { ok: false, message: withHint(response.error, response.hint) };
+  }
+
+  const events = parseIcsEvents(response.text, { tz: connection.tz });
+  const atoms = mapIcsEventsToAtoms(connection, events, nowIso);
+
+  if (atoms.length === 0) {
+    return {
+      ok: false,
+      message:
+        'Inga VEVENT-händelser hittades — kontrollera att URL:en pekar på en ICS-kalender (webcal:// byts automatiskt till https://).',
+    };
+  }
+
+  return { ok: true, atoms: atoms.slice(0, limit), truncated: atoms.length > limit };
+}
+
+function withHint(error: string, hint?: string): string {
+  return hint ? `${error} (${hint})` : error;
 }
 
 /**

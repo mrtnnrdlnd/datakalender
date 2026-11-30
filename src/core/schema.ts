@@ -119,15 +119,24 @@ export type FetchUrlInput = z.infer<typeof FetchUrlInputSchema>;
 /** Hur ett API-svar blir poster: array av objekt, eller parallella arrayer som zippas. */
 export const ConnectionLayoutSchema = z.enum(['rows', 'columns']);
 
+/** json = API som svarar med JSON, ics = prenumeration på en iCal/ICS-kalender. */
+export const ConnectionKindSchema = z.enum(['json', 'ics']);
+
 /** En sparad datakoppling: hur ett API-svar blir Atom-rader och hur ofta det hämtas. */
 export const ConnectionDefinitionSchema = z.object({
   id: z
     .string()
     .min(1)
     .describe('Stabilt id (a-z, 0-9, bindestreck). Återanvänd samma id för att uppdatera kopplingen.'),
-  name: z.string().min(1).describe('Visningsnamn, t.ex. "Stockholm väder".'),
-  url: z.string().url().describe('Fullständig https-URL som svarar med JSON.'),
-  stream: z.string().min(1).describe('Atom-stream som posterna skrivs till, t.ex. "weather".'),
+  name: z.string().min(1).describe('Visningsnamn, t.ex. "Stockholm väder" eller "Arbetskalender".'),
+  kind: ConnectionKindSchema.default('json').describe(
+    'json = data-API som svarar med JSON; ics = iCal/ICS-kalender att prenumerera på. För ics används bara url, stream, tz och intervall — fältmappningen ignoreras.'
+  ),
+  url: z.string().url().describe('Fullständig https-URL som svarar med JSON (json) eller ICS (ics).'),
+  stream: z
+    .string()
+    .min(1)
+    .describe('Atom-stream som posterna skrivs till, t.ex. "weather" eller "kalender:arbete".'),
   layout: ConnectionLayoutSchema.default('rows').describe(
     'rows = svaret/`path` är en array av poster; columns = svaret/`path` är parallella arrayer (t.ex. Open-Meteos hourly) som zippas till poster.'
   ),
@@ -142,6 +151,7 @@ export const ConnectionDefinitionSchema = z.object({
     .describe('iso = ISO 8601, date = YYYY-MM-DD (lokal midnatt), epoch_s/epoch_ms = sekunder/millisekunder.'),
   valueFields: z
     .record(z.string(), z.string())
+    .default({})
     .describe('Postfält → metriknamn, t.ex. { "temperature_2m": "temp_c" }. Endast numeriska fält.'),
   headers: z
     .record(z.string(), z.string())
@@ -155,6 +165,12 @@ export const ConnectionDefinitionSchema = z.object({
     .max(10080)
     .default(0)
     .describe('Automatisk uppdatering i minuter medan appen är öppen; 0 = bara manuellt.'),
+  reconcile: z
+    .boolean()
+    .default(true)
+    .describe(
+      'Ta bort poster som kopplingen skrev tidigare men som inte längre finns i svaret. Sätt false för rullande fönster (prognoser, "senaste N dagar") där en utebliven rad inte betyder borttagen data.'
+    ),
   enabled: z.boolean().default(true),
   tags: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
 });
@@ -166,6 +182,7 @@ export const DataConnectionSchema = ConnectionDefinitionSchema.extend({
 });
 
 export type ConnectionLayout = z.infer<typeof ConnectionLayoutSchema>;
+export type ConnectionKind = z.infer<typeof ConnectionKindSchema>;
 export type ConnectionDefinition = z.infer<typeof ConnectionDefinitionSchema>;
 export type DataConnection = z.infer<typeof DataConnectionSchema>;
 

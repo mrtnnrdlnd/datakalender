@@ -75,6 +75,8 @@ export async function runAgentTurn(
     `4. Extern data: använd fetch_url för att hämta JSON från öppna API:er (väder, aktier, valutor, statistik …) när det gäller en engångshämtning eller för att prova URL:en. Anropet sker i webbläsaren och kräver att API:et tillåter CORS — misslyckas det, föreslå ett annat API i stället för att gissa värden.`,
     `5. Återkommande data: när användaren vill ha data löpande (väder varje timme, kurser varje dag …) sätter du upp en sparad koppling med save_connection i stället för att hämta manuellt. Användaren ska inte behöva be dig ladda in samma data igen.`, 
     `   En koppling anger url, path, layout ('rows' = array av poster, 'columns' = parallella arrayer som i Open-Meteos hourly), timeField, timeFormat, valueFields (API-fält → metriknamn) och intervalMinutes (0 = bara manuellt). Kör run_connection direkt efteråt för att verifiera.`,
+    `   reconcile (standard true) tar bort poster som kopplingen skrev tidigare men som inte längre finns i svaret. Sätt reconcile=false för rullande fönster (prognoser eller "senaste N dagar") där en utebliven rad inte betyder borttagen data.`,
+    `   Kalenderprenumeration: för en ICS/iCal-länk sätter du kind='ics' med url, stream (t.ex. "kalender:arbete"), tz och intervalMinutes (t.ex. 360). timeField och valueFields behövs inte, och webcal:// fungerar också. Händelserna blir poster med tid, slut och titel i note.`,
     `6. Skriv extern data som Atom-rader med mutate_atoms eller via en koppling: stream = datakällans namn (t.ex. "weather" eller "stock:AAPL"), start = ISO 8601 med offset, values = numeriska fält med enhet i namnet (t.ex. { temp_c: 4.2 }).`, 
     `7. Skicka aldrig användarens kalenderinnehåll eller poster till ett externt API utan att användaren uttryckligen bett om det.`,
   ].join('\n');
@@ -151,7 +153,7 @@ export async function runAgentTurn(
 
       save_connection: tool({
         description:
-          'Skapar eller uppdaterar en sparad datakoppling som appen sedan hämtar själv enligt intervalMinutes. Kopplingen beskriver hur API-svaret blir Atom-rader (layout, path, timeField, valueFields).',
+          'Skapar eller uppdaterar en sparad koppling som appen sedan hämtar själv enligt intervalMinutes. kind="json" beskriver hur ett API-svar blir Atom-rader; kind="ics" prenumererar på en iCal/ICS-kalender.',
         parameters: SaveConnectionInputSchema,
         execute: async (input) => {
           const connection = await upsertConnection(input);

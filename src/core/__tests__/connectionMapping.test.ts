@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DataConnectionSchema } from '../schema';
 import {
+  buildTombstoneAtom,
   mapRowsToAtoms,
   parseConnectionTime,
   rowsFromColumns,
   rowsFromPayload,
+  StoredAtomRow,
 } from '../connectionMapping';
 
 const weather = DataConnectionSchema.parse({
@@ -121,5 +123,44 @@ describe('mapRowsToAtoms', () => {
 
     expect(atoms).toHaveLength(1);
     expect(atoms[0].values).toEqual({ close_usd: 101 });
+  });
+
+  it('märker raderna med kopplingens id så att de kan städas', () => {
+    const atoms = mapRowsToAtoms(stocks, [{ date: '2026-11-27', close: 100 }]);
+
+    expect(atoms[0].tags).toMatchObject({ source: 'stock-aapl' });
+  });
+});
+
+describe('buildTombstoneAtom', () => {
+  const row: StoredAtomRow = {
+    id: 'stock-aapl:2026-11-27T00:00:00.000Z',
+    stream: 'stock:AAPL',
+    start: '2026-11-27T00:00:00Z',
+    tz: 'Europe/Stockholm',
+    values: '{"close_usd":101.5}',
+    tags: '{"source":"stock-aapl"}',
+    note: null,
+  };
+
+  it('mjukraderar samma rad med nytt updated_at', () => {
+    const atom = buildTombstoneAtom(row, '2026-11-30T12:00:00Z');
+
+    expect(atom).toMatchObject({
+      id: row.id,
+      stream: row.stream,
+      start: row.start,
+      values: { close_usd: 101.5 },
+      tags: { source: 'stock-aapl' },
+      updated_at: '2026-11-30T12:00:00Z',
+      deleted_at: '2026-11-30T12:00:00Z',
+    });
+  });
+
+  it('faller tillbaka på tomma objekt om JSON-kolumnerna är trasiga', () => {
+    const atom = buildTombstoneAtom({ ...row, values: 'inte json', tags: '' }, '2026-11-30T12:00:00Z');
+
+    expect(atom.values).toEqual({});
+    expect(atom.tags).toEqual({});
   });
 });
