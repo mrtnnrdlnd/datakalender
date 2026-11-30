@@ -266,7 +266,7 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
     const colorScale = colorScaleOf(layer.color);
     for (const group of facet.groups) {
       const datum =
-        layer.aggregate === 'none' || KEEP_ZERO_MARKS.has(layer.mark)
+        layer.aggregate === 'none' || KEEP_ZERO_MARKS.has(layer.mark) || layer.transform
           ? group.points
           : group.points.filter((point) => point.value !== 0);
       const points = renderPoints(datum, layer, yScale, geom, colorDomain);

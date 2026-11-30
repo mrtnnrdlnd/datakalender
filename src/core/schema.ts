@@ -69,10 +69,7 @@ export type GogColorScale = z.infer<typeof GogColorScaleSchema>;
  * träningsbelastning (CTL/ATL).
  */
 export const GogResponseTransformSchema = z.object({
-  type: z
-    .literal('response')
-    .default('response')
-    .describe('Impuls-respons: doser avklingar exponentiellt och summeras.'),
+  type: z.literal('response').describe('Impuls-respons: doser avklingar exponentiellt och summeras.'),
   halfLife: z
     .string()
     .optional()
@@ -92,6 +89,51 @@ export const GogResponseTransformSchema = z.object({
 });
 
 export type GogResponseTransform = z.infer<typeof GogResponseTransformSchema>;
+
+/**
+ * Trendlinje/regression över spårets råvärden, i Plot-anda.
+ * Anpassas till det som syns i vyn och ritas över datans utsträckning.
+ */
+export const GogTrendTransformSchema = z.object({
+  type: z.literal('trend').describe('Beräknad trendlinje/regression över spårets råvärden.'),
+  method: z
+    .enum(['linear', 'polynomial', 'loess', 'movingAverage'])
+    .default('linear')
+    .describe(
+      'linear = minsta kvadraters räta linje, polynomial = gradtal, loess = lokal regression, movingAverage = rullande medelvärde.'
+    ),
+  degree: z
+    .number()
+    .int()
+    .min(2)
+    .max(5)
+    .optional()
+    .describe('Gradtal för polynomial (2–5, standard 2).'),
+  bandwidth: z
+    .number()
+    .min(0.05)
+    .max(1)
+    .optional()
+    .describe('Andel närmaste punkter som vägs in i loess (standard 0.35).'),
+  window: z
+    .string()
+    .optional()
+    .describe('Tidsfönster för movingAverage som varaktighet, t.ex. "7d" (standard).'),
+  anchor: z
+    .enum(['middle', 'trailing'])
+    .optional()
+    .describe('Om movingAverage-fönstret är centrerat (standard) eller släpar efter värdet.'),
+});
+
+export type GogTrendTransform = z.infer<typeof GogTrendTransformSchema>;
+
+/** Alla spår-transformer. `type` avgör vilka fält som används. */
+export const GogTransformSchema = z.discriminatedUnion('type', [
+  GogResponseTransformSchema,
+  GogTrendTransformSchema,
+]);
+
+export type GogTransform = z.infer<typeof GogTransformSchema>;
 
 export const GogLayerSchema = z.object({
   id: z.string(),
@@ -134,8 +176,8 @@ export const GogLayerSchema = z.object({
     ),
   stream: z.string().optional().describe('Datafilter: bara atomer från den här streamen.'),
   metric: z.string().optional().describe('Äldre alias för y.'),
-  transform: GogResponseTransformSchema.optional().describe(
-    'Beräknad kurva i stället för aggregerade kolumnvärden: varje post är en dos (y-metric) som avklingar och summeras. Använd för koffein, läkemedel eller träningsbelastning (CTL/ATL).'
+  transform: GogTransformSchema.optional().describe(
+    'Beräknad kurva i stället för aggregerade kolumnvärden: respons (doser som avklingar och summeras) eller trend (linear/polynomial/loess/movingAverage över råvärdena).'
   ),
   yTrack: z.number().default(0).describe('Rad i GoG-bandet (0 = innerst, närmast kalenderbandet).'),
   aggregate: GogAggregateSchema.optional().describe(

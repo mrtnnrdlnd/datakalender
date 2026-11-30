@@ -73,6 +73,27 @@ describe('ViewSpec', () => {
     });
   });
 
+  it('tar emot en trend-transform', () => {
+    const parsed = ViewSpecSchema.parse({
+      wheel: {
+        tracks: [
+          {
+            id: 'trend',
+            mark: 'line',
+            y: 'vikt_kg',
+            transform: { type: 'trend', method: 'loess', bandwidth: 0.4 },
+          },
+        ],
+      },
+    });
+
+    expect(parsed.wheel?.tracks?.[0].transform).toMatchObject({
+      type: 'trend',
+      method: 'loess',
+      bandwidth: 0.4,
+    });
+  });
+
   it('tar emot en tröskelfärg i color-kanalen', () => {
     const parsed = ViewSpecSchema.parse({
       wheel: {

@@ -1,11 +1,19 @@
-import type { Atom, GogLayer, GogResponseTransform } from '../../core/schema';
+import type {
+  Atom,
+  GogLayer,
+  GogResponseTransform,
+  GogTransform,
+  GogTrendTransform,
+} from '../../core/schema';
 import { channelValue, colorChannelOf, isColorLiteral, metricField } from './channels';
 import {
   createResponseModel,
+  parseDurationMs,
   responseAt,
   responseDoses,
   responsePeakTimeMs,
 } from './response';
+import { createTrendFit, trendPoints } from './trend';
 import type { WheelData } from './wheelData';
 import { indexAtomsByCell, valueForAtom } from './wheelData';
 
@@ -145,7 +153,7 @@ export function buildPlotSeries(
   const colorChannel = colorChannelOf(layer.color);
   const colorField = isCategoricalField(colorChannel) ? colorChannel : undefined;
   const colorMetric = isMetricField(colorChannel, atoms) ? colorChannel : undefined;
-  const responseTransform = layer.transform?.type === 'response' ? layer.transform : undefined;
+  const transform = layer.transform;
   const facetKeys = facetField ? uniqueValues(atoms, facetField) : [''];
 
   const facets: PlotFacet[] = [];
@@ -169,8 +177,8 @@ export function buildPlotSeries(
       groups.push({
         key,
         color: groupColor(key, colorChannel),
-        points: responseTransform
-          ? buildResponsePoints(layer, groupAtoms, ctx, responseTransform)
+        points: transform
+          ? buildTransformPoints(layer, groupAtoms, ctx, transform)
           : buildPoints(layer, groupAtoms, ctx, colorMetric),
       });
     }
@@ -179,6 +187,64 @@ export function buildPlotSeries(
   }
 
   return facets;
+}
+
+function buildTransformPoints(
+  layer: GogLayer,
+  atoms: Atom[],
+  ctx: PlotSeriesContext,
+  transform: GogTransform
+): PlotDatum[] {
+  return transform.type === 'response'
+    ? buildResponsePoints(layer, atoms, ctx, transform)
+    : buildTrendPoints(layer, atoms, ctx, transform);
+}
+
+/**
+ * Trendlinje över råvärdena i det synliga intervallet. Anpassningen görs på
+ * punkterna i vyn och ritas över datans utsträckning, så en zoomad vy inte
+ * extrapolerar långt utanför mätpunkterna.
+ */
+function buildTrendPoints(
+  layer: GogLayer,
+  atoms: Atom[],
+  ctx: PlotSeriesContext,
+  transform: GogTrendTransform
+): PlotDatum[] {
+  const start = ctx.centerTime - ctx.halfColumns * ctx.columnMs;
+  const end = ctx.centerTime + ctx.halfColumns * ctx.columnMs;
+
+  // Ett rullande medelvärde behöver halva fönstret utanför kanten för att bli
+  // definierat ända ut i vyn.
+  const marginMs =
+    transform.method === 'movingAverage'
+      ? parseDurationMs(transform.window ?? '7d') ?? 7 * 86_400_000
+      : 0;
+  const points = trendPoints(atoms, metricField(layer), start - marginMs, end + marginMs);
+  if (points.length === 0) return [];
+
+  const fit = createTrendFit(points, transform);
+  if (!fit) return [];
+
+  const fitStart = Math.max(start, points[0].x);
+  const fitEnd = Math.min(end, points[points.length - 1].x);
+  if (fitEnd <= fitStart) return [];
+
+  const visibleWidth = ctx.halfColumns * ctx.columnWidth * 2;
+  const steps = Math.max(2, Math.min(400, Math.round(visibleWidth / 3)));
+
+  const result: PlotDatum[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const time = fitStart + ((fitEnd - fitStart) * i) / steps;
+    const value = fit(time);
+    if (!Number.isFinite(value)) continue;
+    result.push({
+      x: ((time - ctx.centerTime) / ctx.columnMs) * ctx.columnWidth,
+      value,
+      samples: [],
+    });
+  }
+  return result;
 }
 
 /**

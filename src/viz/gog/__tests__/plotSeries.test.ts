@@ -104,6 +104,22 @@ describe('buildPlotSeries', () => {
     expect(facets[0].groups).toHaveLength(1);
   });
 
+  it('ritar en trendlinje över råvärdena', () => {
+    const trendAtoms = [
+      atom('t1', 'T', '2026-06-01', 8, { value: 2 }),
+      atom('t2', 'T', '2026-06-02', 8, { value: 4 }),
+      atom('t3', 'T', '2026-06-03', 8, { value: 6 }),
+    ];
+    const facets = make(
+      { mark: 'line', y: 'value', stream: 'T', transform: { type: 'trend', method: 'linear' } },
+      trendAtoms
+    );
+
+    const points = facets[0].groups[0].points;
+    expect(points.length).toBeGreaterThan(10);
+    expect(points[points.length - 1].value).toBeGreaterThan(points[0].value);
+  });
+
   it('ritar en beräknad responskurva med puckel vid dosen', () => {
     const responseAtoms = [atom('r1', 'R', '2026-06-03', 12, { value: 100 })];
     const facets = make(
