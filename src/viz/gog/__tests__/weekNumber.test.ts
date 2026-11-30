@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isoWeekNumber } from '../marks.canvas';
+import { isoWeekNumber } from '../labels';
 
 const at = (iso: string) => Date.parse(iso);
 

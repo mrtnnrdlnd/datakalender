@@ -12,7 +12,8 @@ import {
   MIN_ZOOM,
   unprojectPoint,
 } from './projection';
-import { renderBendingWheel, RenderedHitBox } from './gog/marks.canvas';
+import { renderBendingWheel } from './gog/marks.canvas';
+import type { RenderedHitBox } from './gog/types';
 import { prepareWheelData } from './gog/wheelData';
 
 const MS_PER_DAY = 86_400_000;

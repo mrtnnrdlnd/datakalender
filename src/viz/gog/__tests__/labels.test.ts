@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeWheelLabelLayout } from '../marks.canvas';
+import { computeWheelLabelLayout } from '../labels';
 
 // Grov men konsekvent bredd för versaler: 0.62 em per tecken.
 const measure = (text: string, fontPx: number) => text.length * fontPx * 0.62;
