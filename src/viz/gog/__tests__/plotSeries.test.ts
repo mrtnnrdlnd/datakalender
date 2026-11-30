@@ -104,6 +104,23 @@ describe('buildPlotSeries', () => {
     expect(facets[0].groups).toHaveLength(1);
   });
 
+  it('ritar en beräknad responskurva med puckel vid dosen', () => {
+    const responseAtoms = [atom('r1', 'R', '2026-06-03', 12, { value: 100 })];
+    const facets = make(
+      {
+        mark: 'area',
+        y: 'value',
+        stream: 'R',
+        transform: { type: 'response', halfLife: '5h' },
+      },
+      responseAtoms
+    );
+
+    const points = facets[0].groups[0].points;
+    expect(points.length).toBeGreaterThan(100);
+    expect(Math.max(...points.map((point) => point.value))).toBeGreaterThan(95);
+  });
+
   it('använder y1/y2 som undre och övre gräns', () => {
     const facets = make({ mark: 'errorbar', y: 'value', y1: 'lo', y2: 'hi', stream: 'A' });
     const week = facets[0].groups[0].points.find((p) => p.samples.length > 0);

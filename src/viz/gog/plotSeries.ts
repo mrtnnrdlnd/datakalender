@@ -1,5 +1,11 @@
-import type { Atom, GogLayer } from '../../core/schema';
+import type { Atom, GogLayer, GogResponseTransform } from '../../core/schema';
 import { channelValue, colorChannelOf, isColorLiteral, metricField } from './channels';
+import {
+  createResponseModel,
+  responseAt,
+  responseDoses,
+  responsePeakTimeMs,
+} from './response';
 import type { WheelData } from './wheelData';
 import { indexAtomsByCell, valueForAtom } from './wheelData';
 
@@ -120,7 +126,8 @@ function textChannel(atom: Atom, field: string | undefined): string | undefined 
  * Bygger Plot-lika grupper för ett spår:
  * - `facet` delar upp i rader (en per grupp),
  * - `color` som är `stream`/`tags.<namn>` delar upp i flera serier i samma rad,
- * - `aggregate` styr kolumnvärdet; `none` behåller varje post.
+ * - `aggregate` styr kolumnvärdet; `none` behåller varje post,
+ * - `transform: response` byter ut kolumnvärdena mot en beräknad impulskurva.
  *
  * Nya marks behöver bara konsumera `PlotDatum`; de behöver inte känna till
  * atomer, celler eller fältnamn.
@@ -138,6 +145,7 @@ export function buildPlotSeries(
   const colorChannel = colorChannelOf(layer.color);
   const colorField = isCategoricalField(colorChannel) ? colorChannel : undefined;
   const colorMetric = isMetricField(colorChannel, atoms) ? colorChannel : undefined;
+  const responseTransform = layer.transform?.type === 'response' ? layer.transform : undefined;
   const facetKeys = facetField ? uniqueValues(atoms, facetField) : [''];
 
   const facets: PlotFacet[] = [];
@@ -161,7 +169,9 @@ export function buildPlotSeries(
       groups.push({
         key,
         color: groupColor(key, colorChannel),
-        points: buildPoints(layer, groupAtoms, ctx, colorMetric),
+        points: responseTransform
+          ? buildResponsePoints(layer, groupAtoms, ctx, responseTransform)
+          : buildPoints(layer, groupAtoms, ctx, colorMetric),
       });
     }
 
@@ -169,6 +179,58 @@ export function buildPlotSeries(
   }
 
   return facets;
+}
+
+/**
+ * Beräknad kurva över hela det synliga intervallet: varje atom är en dos och
+ * värdet vid varje sampling är summan av dosernas exponentialsvansar.
+ * Samplingen följer både skärmens pixlar och modellens halveringstid, så kurvan
+ * blir mjuk utan att datan byggs om.
+ */
+function buildResponsePoints(
+  layer: GogLayer,
+  atoms: Atom[],
+  ctx: PlotSeriesContext,
+  transform: GogResponseTransform
+): PlotDatum[] {
+  const doses = responseDoses(atoms, metricField(layer));
+  const model = createResponseModel(transform);
+  const start = ctx.centerTime - ctx.halfColumns * ctx.columnMs;
+  const end = ctx.centerTime + ctx.halfColumns * ctx.columnMs;
+  const visibleWidth = ctx.halfColumns * ctx.columnWidth * 2;
+
+  // Rutnätet måste lösa upp modellens snabbaste svans, inte bara skärmens pixlar.
+  const fastestHalfLife = Math.min(
+    model.halfLifeMs,
+    model.absorptionHalfLifeMs ?? model.halfLifeMs
+  );
+  const pixelSteps = Math.round(visibleWidth / 3);
+  const modelSteps = Math.ceil((end - start) / (fastestHalfLife / 8));
+  const steps = Math.max(48, Math.min(1200, Math.max(pixelSteps, modelSteps)));
+
+  const times = new Set<number>();
+  for (let i = 0; i <= steps; i++) {
+    times.add(start + ((end - start) * i) / steps);
+  }
+
+  // Ta alltid med doserna och absorptions-topparna, så att varje puckel syns
+  // även när det fasta rutnätet är grovt (t.ex. ett helt år i vyn).
+  const peak = responsePeakTimeMs(model);
+  for (const dose of doses) {
+    if (dose.time < start || dose.time > end) continue;
+    times.add(dose.time);
+    if (peak !== undefined && dose.time + peak <= end) {
+      times.add(dose.time + peak);
+    }
+  }
+
+  return [...times]
+    .sort((a, b) => a - b)
+    .map((time) => ({
+      x: ((time - ctx.centerTime) / ctx.columnMs) * ctx.columnWidth,
+      value: responseAt(time, doses, model),
+      samples: [],
+    }));
 }
 
 function buildPoints(

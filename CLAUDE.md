@@ -30,4 +30,5 @@ Backend-fri Progressive Web App (PWA) för en generell datakalender med lokal la
 - Mark-specifika kanaler får heta samma sak som i Plot, t.ex. `y1`/`y2` för `errorbar`/`band` och `text` för `text`.
 - Datumcellernas färg är kalenderns fill-kanal: `wheel.calendar.color` (`by`, `colors`, `palette`, `range`, `min`/`max`) styr cellernas färg i stället för den automatiska blandningen. `by` är `stream`, `tags.<namn>` (kategoriellt) eller ett metricnamn (sekventiell skala). Utan `color` gäller automatiken.
 - `color` i ett spår får även vara en färgskala i Plot-anda: `{ type: 'threshold' | 'linear', domain, range }`. Tröskelfärger klipps i renderaren (band/area/linje delas vid tröskeln) i stället för att datan dupliceras i flera serier eller fält.
+- Beräknade kurvor är en spår-transform, inte nya data: `transform: { type: 'response', halfLife/timeConstant, absorption, baseline }` räknar en impuls-responskurva (koffein, CTL/ATL) från atomerna i renderaren i stället för att kurvan lagras som egna rader.
 - Nya marktyper läggs i `GogMarkSchema` och får en renderer i `src/viz/gog/markRenderers.ts`; inför inte ett parallellt JSON-format för grafer.

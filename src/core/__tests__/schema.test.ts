@@ -52,6 +52,27 @@ describe('ViewSpec', () => {
     expect(track?.unit).toBe('°C');
   });
 
+  it('tar emot en respons-transform för beräknade kurvor', () => {
+    const parsed = ViewSpecSchema.parse({
+      wheel: {
+        tracks: [
+          {
+            id: 'koffein',
+            mark: 'area',
+            y: 'caffeine_mg',
+            transform: { type: 'response', halfLife: '5h', absorption: '15m' },
+          },
+        ],
+      },
+    });
+
+    expect(parsed.wheel?.tracks?.[0].transform).toMatchObject({
+      type: 'response',
+      halfLife: '5h',
+      absorption: '15m',
+    });
+  });
+
   it('tar emot en tröskelfärg i color-kanalen', () => {
     const parsed = ViewSpecSchema.parse({
       wheel: {

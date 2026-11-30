@@ -63,6 +63,36 @@ export const GogColorScaleSchema = z.object({
 
 export type GogColorScale = z.infer<typeof GogColorScaleSchema>;
 
+/**
+ * Beräknad impulskurva: varje post är en dos som avklingar exponentiellt och
+ * summeras (superposition). Samma modell används för koffein i kroppen och för
+ * träningsbelastning (CTL/ATL).
+ */
+export const GogResponseTransformSchema = z.object({
+  type: z
+    .literal('response')
+    .default('response')
+    .describe('Impuls-respons: doser avklingar exponentiellt och summeras.'),
+  halfLife: z
+    .string()
+    .optional()
+    .describe('Halveringstid som varaktighet, t.ex. "5h" (koffein) eller "29d".'),
+  timeConstant: z
+    .string()
+    .optional()
+    .describe('Tidskonstant (tau) som varaktighet, t.ex. "42d". Alternativ till halfLife.'),
+  absorption: z
+    .string()
+    .optional()
+    .describe('Upptagstid som halveringstid, t.ex. "15m". Standard 0 = momentan dos.'),
+  baseline: z
+    .number()
+    .optional()
+    .describe('Konstant nivå som läggs till kurvan (t.ex. en grundbelastning).'),
+});
+
+export type GogResponseTransform = z.infer<typeof GogResponseTransformSchema>;
+
 export const GogLayerSchema = z.object({
   id: z.string(),
   mark: GogMarkSchema.describe(
@@ -104,6 +134,9 @@ export const GogLayerSchema = z.object({
     ),
   stream: z.string().optional().describe('Datafilter: bara atomer från den här streamen.'),
   metric: z.string().optional().describe('Äldre alias för y.'),
+  transform: GogResponseTransformSchema.optional().describe(
+    'Beräknad kurva i stället för aggregerade kolumnvärden: varje post är en dos (y-metric) som avklingar och summeras. Använd för koffein, läkemedel eller träningsbelastning (CTL/ATL).'
+  ),
   yTrack: z.number().default(0).describe('Rad i GoG-bandet (0 = innerst, närmast kalenderbandet).'),
   aggregate: GogAggregateSchema.optional().describe(
     "sum (standard) | mean | min | max | count | none. 'none' ritar varje post för sig i stället för att summeras per cell — även i vecko- och dygnsvy."
