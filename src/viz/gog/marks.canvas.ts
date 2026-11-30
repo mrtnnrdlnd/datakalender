@@ -68,6 +68,95 @@ function startOfColumnUtc(ms: number, columnUnit: CalendarSpec['columnUnit']): n
   }
 }
 
+export interface WheelLabelLayout {
+  weekFont: number;
+  monthFont: number;
+  /** 1 = veckosiffrorna syns fullt, 0 = de har tonat bort. */
+  weekAlpha: number;
+  weekY: number;
+  monthY: number;
+  yearY: number;
+}
+
+/**
+ * Placering av veckosiffror, månadsnamn och årtal innanför kalenderbandet.
+ *
+ * Etiketterna sitter på mindre radie än bandet, så ju längre in de ligger
+ * desto kortare båge har de till grannarna. Utrymmet mäts som ett mjukt
+ * `tightness` i [0, 1]: 0 när etiketterna har god marginal, 1 när den trängsta
+ * av dem precis ryms. Därpå glider månadsnamnen (och årtalet med dem) ut mot
+ * bandet medan veckosiffrorna tonar bort — ingen tröskel att hoppa över och
+ * ingen fördröjning mellan de två.
+ */
+export function computeWheelLabelLayout(opts: {
+  columnWidth: number;
+  /** Hjulets innerradie (geom.R); Infinity när hjulet är uträtat. */
+  radius: number;
+  zoom: number;
+  /** Antal kolumner mellan två veckosiffror (1 för veckoläge, 7 för dygn, 168 för timmar). */
+  weekNumberSpanColumns: number;
+  /** Uppmätt textbredd i pixlar för en given text och teckenstorlek. */
+  measure: (text: string, fontPx: number) => number;
+}): WheelLabelLayout {
+  const { columnWidth, radius, zoom, weekNumberSpanColumns, measure } = opts;
+  const zoomScale = Math.sqrt(zoom);
+  const weekFont = Math.max(6, Math.min(10, 7.5 * zoomScale));
+  const monthFont = Math.max(8, Math.min(13, 9 * zoomScale));
+
+  // Båglängden per kolumn på radiellt avstånd y: etiketten ligger på radien R + y.
+  const arcPerColumn = (y: number) =>
+    Number.isFinite(radius)
+      ? (columnWidth * Math.max(1, radius + y)) / radius
+      : columnWidth;
+
+  const weekY = -9 * zoomScale;
+  const defaultMonthY = -24 * zoomScale;
+  const defaultYearY = -40 * zoomScale;
+
+  const widestMonth = Math.max(...MONTHS_SV.map((name) => measure(name, monthFont)));
+  // Kortaste månaden är fyra veckokolumner (28 dygn), så det är den trängsta luckan.
+  const monthGapColumns = 4;
+  // Marginal som texten behöver utöver sin egen bredd.
+  const weekPadding = 3;
+  const monthPadding = 4;
+
+  // 1 = etiketten ryms precis, över 1 = den har marginal kvar.
+  const weekFit =
+    (arcPerColumn(weekY) * weekNumberSpanColumns) /
+    (measure('53', weekFont) + weekPadding);
+  const monthFit =
+    (monthGapColumns * arcPerColumn(defaultMonthY)) / (widestMonth + monthPadding);
+
+  // Omläggningen tar slut när den trängsta etiketten precis ryms och börjar
+  // först när båda har rejält med luft, så att den aldrig sker i ett hopp.
+  const comfort = 1.35;
+  const tightness = clamp01(
+    (comfort - Math.min(weekFit, monthFit)) / (comfort - 1)
+  );
+
+  // Närmast bandet som månadstexten kan sitta utan att gå in i bandet.
+  const monthYLimit = -(monthFont * 0.5 + 4);
+  const monthY = defaultMonthY + (monthYLimit - defaultMonthY) * tightness;
+  // Årtalet följer med månaderna med samma inbördes avstånd som förut.
+  const yearY = monthY + (defaultYearY - defaultMonthY);
+  // Veckosiffrorna hålls kvar medan månadsnamnen börjar glida ut och tonar
+  // bort innan de hinner fram till siffrornas gamla plats (~40 % av vägen).
+  const weekAlpha = clamp01((0.4 - tightness) / 0.2);
+
+  return {
+    weekFont,
+    monthFont,
+    weekAlpha,
+    weekY,
+    monthY,
+    yearY
+  };
+}
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
 function drawCurvedText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -313,6 +402,21 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
     ctx.restore();
   }
 
+  // Etiketterna innanför bandet har kortare båge ju djupare de sitter, så smala
+  // kolumner gör veckosiffror och månadsnamn oläsliga. Layouten avgör om
+  // veckosiffrorna får plats och hur långt månadsnamnen behöver flyttas ut.
+  const labels = computeWheelLabelLayout({
+    columnWidth,
+    radius: geom.R,
+    zoom: camera.zoom,
+    weekNumberSpanColumns:
+      calendar.columnUnit === 'week' ? 1 : calendar.columnUnit === 'day' ? 7 : 7 * 24,
+    measure: (text, fontPx) => {
+      ctx.font = `600 ${fontPx}px ui-sans-serif, system-ui, sans-serif`;
+      return ctx.measureText(text).width;
+    }
+  });
+
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
@@ -328,11 +432,12 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
       (columnWeekday === 0 &&
         (calendar.columnUnit !== 'hour' || columnDate.getUTCHours() === 0));
 
-    if (showWeekNumber) {
-      const weekFont = Math.max(6, Math.min(10, 7.5 * Math.sqrt(camera.zoom)));
-      ctx.font = `600 ${weekFont}px ui-sans-serif, system-ui, sans-serif`;
+    if (showWeekNumber && labels.weekAlpha > 0.02) {
+      ctx.font = `600 ${labels.weekFont}px ui-sans-serif, system-ui, sans-serif`;
       ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
-      drawCurvedText(ctx, String(isoWeekNumber(columnStartMs)), xMid, -9 * Math.sqrt(camera.zoom), geom);
+      ctx.globalAlpha = labels.weekAlpha;
+      drawCurvedText(ctx, String(isoWeekNumber(columnStartMs)), xMid, labels.weekY, geom);
+      ctx.globalAlpha = 1;
     }
 
     if (Math.abs(c) % 2 === 0) {
@@ -414,10 +519,9 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
         (calendar.columnUnit !== 'hour' || cellDate.getUTCHours() === 0);
       if (isMonthStart) {
         const m = cellDate.getUTCMonth();
-        const monthFont = Math.max(8, Math.min(13, 9 * Math.sqrt(camera.zoom)));
-        ctx.font = `600 ${monthFont}px ui-sans-serif, system-ui, sans-serif`;
+        ctx.font = `600 ${labels.monthFont}px ui-sans-serif, system-ui, sans-serif`;
         ctx.fillStyle = 'rgba(212, 212, 216, 0.82)';
-        drawCurvedText(ctx, MONTHS_SV[m], xMid, -24 * Math.sqrt(camera.zoom), geom);
+        drawCurvedText(ctx, MONTHS_SV[m], xMid, labels.monthY, geom);
 
         if (m === 0) {
           const yearFont = Math.max(9, Math.min(14, 10 * Math.sqrt(camera.zoom)));
@@ -427,7 +531,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
             ctx,
             String(cellDate.getUTCFullYear()),
             xMid,
-            -40 * Math.sqrt(camera.zoom),
+            labels.yearY,
             geom
           );
         }
