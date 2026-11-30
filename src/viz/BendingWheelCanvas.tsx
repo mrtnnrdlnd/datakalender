@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useGesture } from '@use-gesture/react';
-import { useAppStore } from '../state/store';
+import { useAppStore, useVisibleAtoms } from '../state/store';
 import {
   computeDragDeltaDays,
   computeTimeScrollDeltaMs,
@@ -32,7 +32,7 @@ export const BendingWheelCanvas: React.FC = () => {
   const inertiaRafRef = useRef<number | null>(null);
   const lastPinchAtRef = useRef<number>(0);
 
-  const atoms = useAppStore((s) => s.atoms);
+  const atoms = useVisibleAtoms();
   const layers = useAppStore((s) => s.layers);
   const calendar = useAppStore((s) => s.calendar);
   const centerTime = useAppStore((s) => s.centerTime);

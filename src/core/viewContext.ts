@@ -1,0 +1,73 @@
+import { AppView, Atom, GogLayer } from './schema';
+
+/**
+ * Poster som hör till vyn. Ett tomt streamfilter betyder "all data", så en
+ * ny/oskopad vy fungerar som översikt.
+ */
+export function filterAtomsForStreams(atoms: Atom[], streams: string[]): Atom[] {
+  if (streams.length === 0) return atoms;
+  const scope = new Set(streams);
+  return atoms.filter((atom) => scope.has(atom.stream));
+}
+
+/** Lägger till eller tar bort en stream i vyns filter; tomt filter = all data. */
+export function toggleViewStream(streams: string[], stream: string): string[] {
+  return streams.includes(stream)
+    ? streams.filter((s) => s !== stream)
+    : [...streams, stream];
+}
+
+/** Mitten av vyns fokus, eller null när vyn inte har något sparat fokus. */
+export function focusCenterTime(
+  view: Pick<AppView, 'focusStart' | 'focusEnd'>
+): number | null {
+  if (!view.focusStart) return null;
+  const start = Date.parse(view.focusStart);
+  if (Number.isNaN(start)) return null;
+
+  const end = view.focusEnd ? Date.parse(view.focusEnd) : start;
+  return Number.isNaN(end) ? start : (start + end) / 2;
+}
+
+/**
+ * Vyns datakontext: streams som redan hör till vyn, streams som ritas i lagren
+ * och eventuellt nya streams — utan dubbletter och i stabil ordning.
+ */
+export function collectViewStreams(
+  existing: string[],
+  layers: Pick<GogLayer, 'stream'>[],
+  extra: string[] = []
+): string[] {
+  const streams = new Set(existing);
+  for (const layer of layers) {
+    if (layer.stream) streams.add(layer.stream);
+  }
+  for (const stream of extra) {
+    if (stream) streams.add(stream);
+  }
+  return [...streams];
+}
+
+/** Kort beskrivning av en vy för agentens systemprompt. */
+export function describeViewForPrompt(
+  view: Pick<AppView, 'name' | 'streams' | 'layers' | 'calendar' | 'focusStart' | 'focusEnd'>,
+  zoom: number
+): string[] {
+  const layers = view.layers.map((layer) => {
+    const stream = layer.stream ?? '(valfri stream)';
+    const metric = layer.metric ? `/${layer.metric}` : '';
+    return `${layer.mark} ${stream}${metric}`;
+  });
+
+  return [
+    `Aktiv vy: "${view.name}".`,
+    view.streams.length > 0
+      ? `Vyns datakontext (hjulet visar bara dessa streams, även de som inte ritas): ${view.streams.join(', ')}.`
+      : `Vyns datakontext: inga streams angivna — hjulet visar all data.`,
+    `Lager som ritas: ${layers.length > 0 ? layers.join(', ') : '(inga)'}.`,
+    `Kalenderkolumn: ${view.calendar.columnUnit}. Zoom: ${zoom.toFixed(2)}.`,
+    view.focusStart
+      ? `Vyns fokus: ${view.focusStart} – ${view.focusEnd ?? view.focusStart}.`
+      : `Vyn har inget sparat fokus; hjulet står på den tid användaren navigerat till.`,
+  ];
+}

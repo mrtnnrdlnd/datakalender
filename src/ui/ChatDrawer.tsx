@@ -24,6 +24,7 @@ export const ChatDrawer: React.FC = () => {
 
   const reloadAtoms = useAppStore((s) => s.reloadAtoms);
   const applyViewSpec = useAppStore((s) => s.applyViewSpec);
+  const activateViewByName = useAppStore((s) => s.activateViewByName);
   const activePlotSpec = useAppStore((s) => s.activePlotSpec);
 
   const handleSend = async (e: React.FormEvent) => {
@@ -37,7 +38,27 @@ export const ChatDrawer: React.FC = () => {
     setMessages((m) => [...m, { role: 'user', text: prompt }]);
 
     try {
-      const result = await runAgentTurn(nextHistory, reloadAtoms, applyViewSpec);
+      const state = useAppStore.getState();
+      const activeView = state.views.find((view) => view.id === state.activeViewId);
+
+      const result = await runAgentTurn(nextHistory, {
+        view: activeView
+          ? {
+              name: activeView.name,
+              streams: activeView.streams,
+              layers: state.layers,
+              calendar: state.calendar,
+              zoom: state.camera.zoom,
+              centerTime: state.centerTime,
+              focusStart: activeView.focusStart,
+              focusEnd: activeView.focusEnd,
+            }
+          : undefined,
+        viewNames: state.views.map((view) => view.name),
+        onDataChanged: reloadAtoms,
+        onViewChange: applyViewSpec,
+        onSwitchView: activateViewByName,
+      });
       const replyText = result.text || 'Klart.';
       setHistory([...nextHistory, ...result.response.messages]);
       setMessages((m) => [...m, { role: 'assistant', text: replyText }]);

@@ -1,10 +1,12 @@
 import { create } from 'zustand';
+import { useMemo } from 'react';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { StateStorage } from 'zustand/middleware';
-import { Atom, CalendarSpec, GogLayer, PlotSpec, ViewSpec } from '../core/schema';
+import { Atom, AppView, CalendarSpec, GogLayer, PlotSpec, ViewSpec } from '../core/schema';
 import { initDb, loadActiveAtoms, refreshDb } from '../core/db';
 import { seedDemoAtoms, syncWithGithub } from '../core/storage';
 import { WheelCamera } from '../viz/projection';
+import { collectViewStreams, filterAtomsForStreams, focusCenterTime } from '../core/viewContext';
 
 const DEMO_LAYERS: GogLayer[] = [
   {
@@ -89,6 +91,8 @@ interface AppState {
   camera: WheelCamera;
   selectedAtom: Atom | null;
   activePlotSpec: PlotSpec | null;
+  views: AppView[];
+  activeViewId: string;
   isSyncing: boolean;
   statusMessage: string | null;
 
@@ -102,6 +106,16 @@ interface AppState {
   applyViewSpec: (spec: ViewSpec) => void;
   selectAtom: (atom: Atom | null) => void;
   triggerSync: () => Promise<void>;
+
+  /** Skapar en första vy åt befintlig state när ingen sparad vy finns. */
+  ensureViews: () => void;
+  activateView: (id: string) => void;
+  activateViewByName: (name: string) => boolean;
+  createView: () => void;
+  renameView: (id: string, name: string) => void;
+  deleteView: (id: string) => void;
+  /** Sätter vyns streamfilter; tom lista betyder all data. */
+  setViewStreams: (id: string, streams: string[]) => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -114,11 +128,14 @@ export const useAppStore = create<AppState>()(
   camera: { zoom: 1 },
   selectedAtom: null,
   activePlotSpec: null,
+  views: [],
+  activeViewId: '',
   isSyncing: false,
   statusMessage: null,
 
   initialize: async () => {
     try {
+      get().ensureViews();
       await initDb();
       await get().reloadAtoms();
     } catch (err) {
@@ -163,7 +180,11 @@ export const useAppStore = create<AppState>()(
 
   setCamera: (camera) => set({ camera }),
 
-  setCalendar: (calendar) => set({ calendar }),
+  setCalendar: (calendar) =>
+    set((s) => ({
+      calendar,
+      views: s.views.map((v) => (v.id === s.activeViewId ? { ...v, calendar } : v)),
+    })),
 
   setCenterTime: (centerTime) => set({ centerTime }),
 
@@ -192,12 +213,40 @@ export const useAppStore = create<AppState>()(
         nextCamera = { zoom: wheel.zoom };
       }
 
+      const layers = wheel?.tracks ?? s.layers;
+      const calendar = wheel?.calendar ?? s.calendar;
+      const plot = spec.plot ?? s.activePlotSpec;
+
+      // Skriv igenom till den aktiva vyn, så att den behåller sina lager,
+      // sin datakontext och sin graf när man växlar bort och tillbaka.
+      const views = s.views.map((view) => {
+        if (view.id !== s.activeViewId) return view;
+        // Anges streams explicit ersätter de vyns datakontext; annars ärvs den
+        // och lagrens streams läggs till.
+        const streams = collectViewStreams(
+          spec.streams !== undefined ? [] : view.streams,
+          layers,
+          spec.streams ?? []
+        );
+        return {
+          ...view,
+          layers,
+          calendar,
+          zoom: nextCamera.zoom,
+          plot: plot ?? undefined,
+          focusStart: wheel?.focusStart ?? view.focusStart,
+          focusEnd: wheel?.focusEnd ?? view.focusEnd,
+          streams,
+        };
+      });
+
       return {
         centerTime: nextCenter,
         camera: nextCamera,
-        layers: wheel?.tracks ?? s.layers,
-        calendar: wheel?.calendar ?? s.calendar,
-        activePlotSpec: spec.plot ?? s.activePlotSpec,
+        layers,
+        calendar,
+        activePlotSpec: plot,
+        views,
       };
     }),
 
@@ -220,12 +269,147 @@ export const useAppStore = create<AppState>()(
       });
     }
   },
+
+  ensureViews: () =>
+    set((s) => {
+      if (s.views.length > 0) return {};
+      const view: AppView = {
+        id: createViewId(),
+        name: 'Översikt',
+        // Oskopad vy: hjulet visar all data tills vyn får egna streams.
+        streams: [],
+        layers: s.layers,
+        calendar: s.calendar,
+        zoom: s.camera.zoom,
+      };
+      return { views: [view], activeViewId: view.id };
+    }),
+
+  activateView: (id) =>
+    set((s) => {
+      if (id === s.activeViewId) return {};
+      const target = s.views.find((v) => v.id === id);
+      if (!target) return {};
+
+      // Spara zoom och graf för vyn vi lämnar, så att de följer med tillbaka.
+      const views = s.views.map((v) =>
+        v.id === s.activeViewId
+          ? {
+              ...v,
+              layers: s.layers,
+              calendar: s.calendar,
+              zoom: s.camera.zoom,
+              plot: s.activePlotSpec ?? undefined,
+            }
+          : v
+      );
+      const center = focusCenterTime(target);
+
+      return {
+        views,
+        activeViewId: target.id,
+        layers: target.layers,
+        calendar: target.calendar,
+        camera: { zoom: target.zoom },
+        centerTime: center ?? s.centerTime,
+        activePlotSpec: target.plot ?? null,
+      };
+    }),
+
+  activateViewByName: (name) => {
+    const view = get().views.find(
+      (v) => v.name.trim().toLowerCase() === name.trim().toLowerCase()
+    );
+    if (!view) return false;
+    get().activateView(view.id);
+    return true;
+  },
+
+  createView: () =>
+    set((s) => {
+      const active = s.views.find((v) => v.id === s.activeViewId);
+      const view: AppView = {
+        id: createViewId(),
+        name: `Vy ${s.views.length + 1}`,
+        streams: active?.streams ?? collectViewStreams([], s.layers),
+        layers: s.layers,
+        calendar: s.calendar,
+        zoom: s.camera.zoom,
+        plot: s.activePlotSpec ?? undefined,
+      };
+      const views = s.views.map((v) =>
+        v.id === s.activeViewId
+          ? {
+              ...v,
+              layers: s.layers,
+              calendar: s.calendar,
+              zoom: s.camera.zoom,
+              plot: s.activePlotSpec ?? undefined,
+            }
+          : v
+      );
+      return { views: [...views, view], activeViewId: view.id };
+    }),
+
+  renameView: (id, name) =>
+    set((s) => ({
+      views: s.views.map((v) => (v.id === id ? { ...v, name: name.trim() || v.name } : v)),
+    })),
+
+  setViewStreams: (id, streams) =>
+    set((s) => ({
+      views: s.views.map((v) =>
+        v.id === id ? { ...v, streams: [...new Set(streams.filter(Boolean))] } : v
+      ),
+    })),
+
+  deleteView: (id) =>
+    set((s) => {
+      if (s.views.length <= 1) return {};
+      const views = s.views.filter((v) => v.id !== id);
+      if (views.length === s.views.length) return {};
+      if (id !== s.activeViewId) return { views };
+
+      const next = views[0];
+      const center = focusCenterTime(next);
+      return {
+        views,
+        activeViewId: next.id,
+        layers: next.layers,
+        calendar: next.calendar,
+        camera: { zoom: next.zoom },
+        centerTime: center ?? s.centerTime,
+        activePlotSpec: next.plot ?? null,
+      };
+    }),
     }),
     {
       name: 'datakalender-view-v1',
       version: 1,
       storage: createJSONStorage(() => viewStorage),
-      partialize: (state) => ({ layers: state.layers, calendar: state.calendar }),
+      partialize: (state) => ({
+        layers: state.layers,
+        calendar: state.calendar,
+        views: state.views,
+        activeViewId: state.activeViewId,
+      }),
     }
   )
 );
+
+function createViewId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `view-${Date.now().toString(36)}`;
+}
+
+const NO_STREAMS: string[] = [];
+
+/** Poster som den aktiva vyn visar — vyns streams, eller all data när vyn är oskopad. */
+export function useVisibleAtoms(): Atom[] {
+  const atoms = useAppStore((s) => s.atoms);
+  const streams = useAppStore(
+    (s) => s.views.find((view) => view.id === s.activeViewId)?.streams ?? NO_STREAMS
+  );
+  return useMemo(() => filterAtomsForStreams(atoms, streams), [atoms, streams]);
+}

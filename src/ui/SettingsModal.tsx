@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { X, Database, Save, RefreshCw, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { X, Database, Save, RefreshCw, Trash2, Plus } from 'lucide-react';
 import { AppConfig, CalendarColumnUnit, DEFAULT_MODELS, DataConnection } from '../core/schema';
 import { getConfig, saveConfig } from '../core/storage';
 import {
@@ -8,6 +8,7 @@ import {
   runConnection,
   setConnectionEnabled,
 } from '../core/connections';
+import { toggleViewStream } from '../core/viewContext';
 import { useAppStore } from '../state/store';
 
 export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
@@ -30,6 +31,28 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
   const reloadAtoms = useAppStore((s) => s.reloadAtoms);
   const calendar = useAppStore((s) => s.calendar);
   const setCalendar = useAppStore((s) => s.setCalendar);
+  const views = useAppStore((s) => s.views);
+  const activeViewId = useAppStore((s) => s.activeViewId);
+  const activateView = useAppStore((s) => s.activateView);
+  const createView = useAppStore((s) => s.createView);
+  const renameView = useAppStore((s) => s.renameView);
+  const deleteView = useAppStore((s) => s.deleteView);
+  const setViewStreams = useAppStore((s) => s.setViewStreams);
+  const allAtoms = useAppStore((s) => s.atoms);
+  const [streamDraft, setStreamDraft] = useState('');
+
+  const activeView = views.find((view) => view.id === activeViewId);
+  const availableStreams = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const atom of allAtoms) counts.set(atom.stream, (counts.get(atom.stream) ?? 0) + 1);
+    // Ta med vyns egna streams även om de saknar poster än.
+    for (const stream of activeView?.streams ?? []) {
+      if (!counts.has(stream)) counts.set(stream, 0);
+    }
+    return [...counts.entries()]
+      .map(([stream, count]) => ({ stream, count }))
+      .sort((a, b) => a.stream.localeCompare(b.stream, 'sv'));
+  }, [allAtoms, activeView?.streams]);
 
   useEffect(() => {
     if (!open) return;
@@ -129,6 +152,23 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
     await reloadConnections();
   };
 
+  const toggleStream = (stream: string) => {
+    if (!activeView) return;
+    // Första valet i en oskopad vy sätter filtret till just den streamen.
+    if (activeView.streams.length === 0) {
+      setViewStreams(activeView.id, [stream]);
+      return;
+    }
+    setViewStreams(activeView.id, toggleViewStream(activeView.streams, stream));
+  };
+
+  const addStream = () => {
+    const stream = streamDraft.trim();
+    if (!activeView || !stream) return;
+    setViewStreams(activeView.id, [...activeView.streams, stream]);
+    setStreamDraft('');
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
       <div className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl">
@@ -206,6 +246,125 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
             <p className="mt-1 text-[11px] text-zinc-500">
               Utzoomad visar hjulet alltid ett helt år; kolumnenheten styr detaljnivån när du zoomar in.
             </p>
+          </div>
+
+          <hr className="border-zinc-800 my-2" />
+
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-xs text-zinc-400">Vyer</span>
+              <button
+                type="button"
+                onClick={createView}
+                className="flex items-center gap-1 rounded-lg border border-zinc-700 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800"
+              >
+                <Plus className="h-3 w-3" />
+                <span>Ny vy</span>
+              </button>
+            </div>
+
+            <ul className="space-y-1.5">
+              {views.map((view) => (
+                <li
+                  key={view.id}
+                  className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-2 py-1.5"
+                >
+                  <input
+                    defaultValue={view.name}
+                    onBlur={(e) => renameView(view.id, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                    }}
+                    className="min-w-0 flex-1 bg-transparent text-xs text-zinc-100 outline-none"
+                  />
+                  <span className="shrink-0 text-[10px] text-zinc-500">
+                    {view.streams.length} streams · {view.layers.length} lager
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => activateView(view.id)}
+                    disabled={view.id === activeViewId}
+                    className="shrink-0 rounded-lg border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800 disabled:border-emerald-500/40 disabled:text-emerald-300"
+                  >
+                    {view.id === activeViewId ? 'Aktiv' : 'Öppna'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteView(view.id)}
+                    disabled={views.length <= 1}
+                    title="Ta bort vyn"
+                    className="shrink-0 rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 disabled:opacity-40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-[11px] text-zinc-500">
+              Vyns streams styr vilka data hjulet visar och vad agenten utgår från — även streams
+              som inte ritas. Tomt filter visar all data.
+            </p>
+
+            {activeView && (
+              <div className="mt-2 rounded-xl border border-zinc-800 bg-zinc-900/50 p-2">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="truncate text-[11px] text-zinc-400">
+                    Data i ”{activeView.name}”
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setViewStreams(activeView.id, [])}
+                    disabled={activeView.streams.length === 0}
+                    className="shrink-0 rounded-lg border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
+                  >
+                    Visa all data
+                  </button>
+                </div>
+
+                {availableStreams.length > 0 ? (
+                  <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto">
+                    {availableStreams.map(({ stream, count }) => {
+                      const checked = activeView.streams.includes(stream);
+                      return (
+                        <button
+                          key={stream}
+                          type="button"
+                          onClick={() => toggleStream(stream)}
+                          title={`${count} poster`}
+                          className={`rounded-full border px-2 py-0.5 text-[11px] ${
+                            checked
+                              ? 'border-sky-500/60 bg-sky-500/15 text-sky-200'
+                              : 'border-zinc-700 text-zinc-400 hover:bg-zinc-800'
+                          }`}
+                        >
+                          {stream}
+                          <span className="ml-1 opacity-60">{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-zinc-500">Inga streams i datan än.</p>
+                )}
+
+                <input
+                  value={streamDraft}
+                  onChange={(e) => setStreamDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    e.preventDefault();
+                    addStream();
+                  }}
+                  placeholder="Lägg till stream…"
+                  className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-200"
+                />
+                <p className="mt-1 text-[10px] text-zinc-500">
+                  {activeView.streams.length === 0
+                    ? 'Tomt filter visar all data. Klicka på en stream för att filtrera.'
+                    : `Visar ${activeView.streams.length} stream(s). Klicka på en stream för att ta bort den.`}
+                </p>
+              </div>
+            )}
           </div>
 
           <hr className="border-zinc-800 my-2" />

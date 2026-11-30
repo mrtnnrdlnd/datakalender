@@ -78,9 +78,31 @@ export type WheelView = z.infer<typeof WheelViewSchema>;
 export const ViewSpecSchema = z.object({
   plot: PlotSpecSchema.optional().describe('Analysgraf i chatten, som en serialiserbar Plot-spec.'),
   wheel: WheelViewSchema.optional().describe('Årshjulets spår, zoom och fokus.'),
+  streams: z
+    .array(z.string())
+    .optional()
+    .describe('Streams som hör till vyns datakontext, även sådana som inte ritas i hjulet.'),
 });
 
 export type ViewSpec = z.infer<typeof ViewSpecSchema>;
+
+/** En sparad vy: egen datakontext, lager, kalenderläge, zoom, fokus och graf. */
+export const AppViewSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  streams: z
+    .array(z.string())
+    .default([])
+    .describe('Streams som hör till vyns datakontext, även sådana som inte ritas.'),
+  layers: z.array(GogLayerSchema).default([]),
+  calendar: CalendarSpecSchema.default({ columnUnit: 'week' }),
+  zoom: z.number().min(1).max(6).default(1),
+  focusStart: z.string().datetime({ offset: true }).optional(),
+  focusEnd: z.string().datetime({ offset: true }).optional(),
+  plot: PlotSpecSchema.optional(),
+});
+
+export type AppView = z.infer<typeof AppViewSchema>;
 
 export interface AppConfig {
   provider: 'openai' | 'anthropic' | 'google' | 'deepseek';

@@ -6,8 +6,10 @@ import { z } from 'zod';
 import {
   AtomMutationSchema,
   AtomSchema,
+  CalendarSpec,
   DEFAULT_MODELS,
   FetchUrlInputSchema,
+  GogLayer,
   RunConnectionInputSchema,
   SaveConnectionInputSchema,
   ViewSpecSchema,
@@ -22,6 +24,28 @@ import {
   runConnection,
   upsertConnection,
 } from './connections';
+import { describeViewForPrompt } from './viewContext';
+
+/** Den aktiva vyns kontext, så att agenten vet vad användaren tittar på. */
+export interface AgentViewContext {
+  name: string;
+  streams: string[];
+  layers: GogLayer[];
+  calendar: CalendarSpec;
+  zoom: number;
+  centerTime: number;
+  focusStart?: string;
+  focusEnd?: string;
+}
+
+export interface AgentTurnOptions {
+  view?: AgentViewContext;
+  viewNames?: string[];
+  onDataChanged?: () => Promise<void>;
+  onViewChange?: (spec: ViewSpec) => void;
+  /** Returnerar false när ingen vy har det namnet. */
+  onSwitchView?: (name: string) => boolean;
+}
 
 function resolveModel(cfg: NonNullable<Awaited<ReturnType<typeof getConfig>>>) {
   switch (cfg.provider) {
@@ -47,20 +71,23 @@ function resolveModel(cfg: NonNullable<Awaited<ReturnType<typeof getConfig>>>) {
   }
 }
 
-export async function runAgentTurn(
-  messages: CoreMessage[],
-  onDataChanged?: () => Promise<void>,
-  onViewChange?: (spec: ViewSpec) => void
-) {
+export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOptions = {}) {
+  const { view, viewNames = [], onDataChanged, onViewChange, onSwitchView } = options;
   const cfg = await getConfig();
   if (!cfg?.apiKey) throw new Error('API-nyckel saknas i inställningarna.');
 
   const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Stockholm';
   const nowIso = new Date().toISOString();
 
+  const viewLines = view ? describeViewForPrompt(view, view.zoom) : [];
+  if (viewNames.length > 0) {
+    viewLines.push(`Sparade vyer: ${viewNames.join(', ')}.`);
+  }
+
   const systemPrompt = [
     `Du är en analytisk kalender- och dataagent.`,
     `Aktuell tid (UTC): ${nowIso}. Användarens tidszon: ${localTz}.`,
+    ...viewLines,
     `Databasvyer i DuckDB:`,
     `- active_atoms(id, stream, start, "end", tz, values, tags, note)`,
     `- metrics_long(id, stream, start, "end", tz, tags, metric, value)`,
@@ -79,6 +106,8 @@ export async function runAgentTurn(
     `   Kalenderprenumeration: för en ICS/iCal-länk sätter du kind='ics' med url, stream (t.ex. "kalender:arbete"), tz och intervalMinutes (t.ex. 360). timeField och valueFields behövs inte, och webcal:// fungerar också. Händelserna blir poster med tid, slut och titel i note.`,
     `6. Skriv extern data som Atom-rader med mutate_atoms eller via en koppling: stream = datakällans namn (t.ex. "weather" eller "stock:AAPL"), start = ISO 8601 med offset, values = numeriska fält med enhet i namnet (t.ex. { temp_c: 4.2 }).`, 
     `7. Skicka aldrig användarens kalenderinnehåll eller poster till ett externt API utan att användaren uttryckligen bett om det.`,
+    `8. Vyer: appen har flera vyer, och din kontext är den aktiva vyn. Vyn filtrerar hjulet — bara poster från vyns streams visas, och tomt filter betyder all data. Streams kan även innehålla data som inte ritas.`, 
+    `   Svara utifrån vyn när användaren säger "vyn" eller "den här datan", filtrera query_sql mot vyns streams när frågan gäller vyn, och använd set_view med streams för att sätta vyns data (skicka [] för att visa all data) samt switch_view för att byta vy.`,
   ].join('\n');
 
   return generateText({
@@ -136,11 +165,26 @@ export async function runAgentTurn(
 
       set_view: tool({
         description:
-          'Styr årshjulet eller rita en analysgraf. plot skickas nästan 1:1 till @observablehq/plot (options + marks med typ, data och mark-options, inkl. facet); wheel styr spår, zoom och fokus i årshjulet.',
+          'Styr den aktiva vyn: årshjul, analysgraf och vyns datakontext (streams). plot skickas nästan 1:1 till @observablehq/plot; wheel styr spår, zoom och fokus; streams lägger till data som hör till vyn utan att ritas.',
         parameters: ViewSpecSchema,
         execute: async (spec) => {
           onViewChange?.(spec);
           return { status: 'updated', applied: spec };
+        },
+      }),
+
+      switch_view: tool({
+        description:
+          'Byter aktiv vy i appen. Använd när användaren vill arbeta i en annan sparad vy.',
+        parameters: z.object({
+          name: z.string().describe('Vyns namn, som i listan över sparade vyer.'),
+        }),
+        execute: async ({ name }) => {
+          if (!onSwitchView) return { ok: false, error: 'Vybyte är inte tillgängligt.' };
+          const switched = onSwitchView(name);
+          return switched
+            ? { ok: true, view: name }
+            : { ok: false, error: `Ingen vy heter "${name}".` };
         },
       }),
 

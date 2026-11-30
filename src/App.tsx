@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw, Settings, RotateCcw, Database } from 'lucide-react';
-import { useAppStore } from './state/store';
+import { RefreshCw, Settings, RotateCcw, Database, Plus } from 'lucide-react';
+import { useAppStore, useVisibleAtoms } from './state/store';
 import { refreshDueConnections } from './core/connections';
 import { BendingWheelCanvas } from './viz/BendingWheelCanvas';
 import { EventInspector } from './ui/EventInspector';
@@ -11,7 +11,8 @@ export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const initialize = useAppStore((s) => s.initialize);
-  const atoms = useAppStore((s) => s.atoms);
+  const atoms = useVisibleAtoms();
+  const totalAtoms = useAppStore((s) => s.atoms.length);
   const loadDemoData = useAppStore((s) => s.loadDemoData);
   const centerTime = useAppStore((s) => s.centerTime);
   const camera = useAppStore((s) => s.camera);
@@ -20,6 +21,10 @@ export const App: React.FC = () => {
   const isSyncing = useAppStore((s) => s.isSyncing);
   const statusMessage = useAppStore((s) => s.statusMessage);
   const reloadAtoms = useAppStore((s) => s.reloadAtoms);
+  const views = useAppStore((s) => s.views);
+  const activeViewId = useAppStore((s) => s.activeViewId);
+  const activateView = useAppStore((s) => s.activateView);
+  const createView = useAppStore((s) => s.createView);
 
   useEffect(() => {
     initialize();
@@ -70,7 +75,11 @@ export const App: React.FC = () => {
               month: 'short',
             })}
           </span>
-          <span className="text-xs text-zinc-400">{atoms.length} poster</span>
+          <span className="text-xs text-zinc-400">
+            {atoms.length === totalAtoms
+              ? `${atoms.length} poster`
+              : `${atoms.length} av ${totalAtoms} poster`}
+          </span>
           {atoms.length === 0 && (
             <button
               onClick={loadDemoData}
@@ -80,6 +89,28 @@ export const App: React.FC = () => {
               <span>Ladda demodata</span>
             </button>
           )}
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900/85 px-2 py-1 backdrop-blur">
+          <select
+            value={activeViewId}
+            onChange={(e) => activateView(e.target.value)}
+            title="Aktiv vy"
+            className="max-w-[9rem] bg-transparent text-xs font-medium text-zinc-100 outline-none"
+          >
+            {views.map((view) => (
+              <option key={view.id} value={view.id} className="bg-zinc-900 text-zinc-100">
+                {view.name}
+              </option>
+            ))}
+          </select>
+          <button
+            onClick={createView}
+            title="Ny vy"
+            className="rounded-full p-0.5 text-sky-300 hover:bg-zinc-800"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
         </div>
 
         <div className="pointer-events-auto flex items-center gap-2">
