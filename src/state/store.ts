@@ -4,7 +4,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import type { StateStorage } from 'zustand/middleware';
 import { Atom, AppView, CalendarSpec, GogLayer, ViewSpec } from '../core/schema';
 import { initDb, loadActiveAtoms, refreshDb } from '../core/db';
-import type { EventDraft } from '../core/eventDraft';
+import type { CellSelection, EventDraft } from '../core/eventDraft';
 import { seedDemoAtoms, syncWithGithub } from '../core/storage';
 import { WheelCamera } from '../viz/projection';
 import { collectViewStreams, allStreams, filterAtomsForStreams, focusCenterTime } from '../core/viewContext';
@@ -93,6 +93,8 @@ interface AppState {
   selectedAtom: Atom | null;
   /** Öppen snabbregistrering från ett klick på en kalendercell. */
   eventDraft: EventDraft | null;
+  /** Öppen väljare när en cell innehåller flera poster. */
+  cellSelection: CellSelection | null;
   views: AppView[];
   activeViewId: string;
   /** Sant när den första vyn fått sina streams från datan. */
@@ -112,6 +114,8 @@ interface AppState {
   openEventDraft: (startMs: number, endMs: number) => void;
   openEventEdit: (atom: Atom) => void;
   closeEventDraft: () => void;
+  openCellSelection: (atoms: Atom[], startMs: number, endMs: number) => void;
+  closeCellSelection: () => void;
   triggerSync: () => Promise<void>;
 
   /** Skapar en första vy åt befintlig state när ingen sparad vy finns. */
@@ -135,6 +139,7 @@ export const useAppStore = create<AppState>()(
   camera: { zoom: 1 },
   selectedAtom: null,
   eventDraft: null,
+  cellSelection: null,
   views: [],
   activeViewId: '',
   streamsSeeded: false,
@@ -292,10 +297,14 @@ export const useAppStore = create<AppState>()(
       };
     }),
 
-  selectAtom: (atom) => set({ selectedAtom: atom }),
+  selectAtom: (atom) => set({ selectedAtom: atom, cellSelection: null }),
 
   openEventDraft: (startMs, endMs) =>
-    set({ eventDraft: { startMs, endMs }, selectedAtom: null }),
+    set({
+      eventDraft: { startMs, endMs },
+      selectedAtom: null,
+      cellSelection: null,
+    }),
 
   openEventEdit: (atom) => {
     const startMs = Date.parse(atom.start);
@@ -310,10 +319,20 @@ export const useAppStore = create<AppState>()(
             : startMs + 3_600_000,
         atom,
       },
+      cellSelection: null,
     });
   },
 
   closeEventDraft: () => set({ eventDraft: null }),
+
+  openCellSelection: (atoms, startMs, endMs) =>
+    set({
+      cellSelection: { atoms, startMs, endMs },
+      selectedAtom: null,
+      eventDraft: null,
+    }),
+
+  closeCellSelection: () => set({ cellSelection: null }),
 
   triggerSync: async () => {
     set({ isSyncing: true, statusMessage: 'Synkar med GitHub...' });

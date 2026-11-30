@@ -247,6 +247,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
       if (drawCells) {
         hitBoxes.push({
           atom: cellAtoms[0] ?? null,
+          atoms: cellAtoms,
           cellStartMs,
           cellEndMs: cellStartMs + cellMs,
           x0: cx0,

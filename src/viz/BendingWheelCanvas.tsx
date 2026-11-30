@@ -44,6 +44,7 @@ export const BendingWheelCanvas: React.FC = () => {
   const setCenterTime = useAppStore((s) => s.setCenterTime);
   const selectAtom = useAppStore((s) => s.selectAtom);
   const openEventDraft = useAppStore((s) => s.openEventDraft);
+  const openCellSelection = useAppStore((s) => s.openCellSelection);
 
   // Tung databearbetning (cellindex, färger, spårvärden) cachas mellan frames.
   // Den beror inte på centerTime/zoom och behöver därför inte räknas om vid panering.
@@ -269,6 +270,15 @@ export const BendingWheelCanvas: React.FC = () => {
 
         if (!hit) {
           selectAtom(null);
+          return;
+        }
+        if (
+          hit.atoms &&
+          hit.atoms.length > 1 &&
+          hit.cellStartMs !== undefined &&
+          hit.cellEndMs !== undefined
+        ) {
+          openCellSelection(hit.atoms, hit.cellStartMs, hit.cellEndMs);
           return;
         }
         if (hit.atom) {

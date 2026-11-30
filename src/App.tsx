@@ -13,6 +13,7 @@ import { defaultEventRange } from './core/eventDraft';
 import { BendingWheelCanvas } from './viz/BendingWheelCanvas';
 import { EventInspector } from './ui/EventInspector';
 import { EventComposer } from './ui/EventComposer';
+import { CellPostList } from './ui/CellPostList';
 import { ChatDrawer } from './ui/ChatDrawer';
 import { SettingsModal } from './ui/SettingsModal';
 import { ViewsMenu } from './ui/ViewsMenu';
@@ -139,6 +140,7 @@ export const App: React.FC = () => {
 
       <EventInspector />
       <EventComposer />
+      <CellPostList />
       <ChatDrawer />
       <ViewsMenu open={viewsOpen} onClose={() => setViewsOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />

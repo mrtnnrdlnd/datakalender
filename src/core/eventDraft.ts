@@ -10,6 +10,13 @@ export interface EventDraft {
   atom?: Atom;
 }
 
+/** Flera poster i samma kalendercell, med cellens tidsintervall. */
+export interface CellSelection {
+  atoms: Atom[];
+  startMs: number;
+  endMs: number;
+}
+
 /**
  * Standardtid när man klickar på en kalendercell:
  * - vecka/dygn: 09:00–10:00 lokal tid på cellens datum
