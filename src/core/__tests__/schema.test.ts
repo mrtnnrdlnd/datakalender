@@ -52,6 +52,33 @@ describe('ViewSpec', () => {
     expect(track?.unit).toBe('°C');
   });
 
+  it('tar emot en tröskelfärg i color-kanalen', () => {
+    const parsed = ViewSpecSchema.parse({
+      wheel: {
+        tracks: [
+          {
+            id: 'temp',
+            mark: 'band',
+            y: 'temp_c',
+            y1: 'temp_min',
+            y2: 'temp_max',
+            color: {
+              type: 'threshold',
+              domain: [0],
+              range: ['#3b82f6', '#ef4444'],
+            },
+          },
+        ],
+      },
+    });
+
+    expect(parsed.wheel?.tracks?.[0].color).toMatchObject({
+      type: 'threshold',
+      domain: [0],
+      range: ['#3b82f6', '#ef4444'],
+    });
+  });
+
   it('tar emot datumcellernas färgkanal som en delvis kalenderpatch', () => {
     const parsed = ViewSpecSchema.parse({
       wheel: {

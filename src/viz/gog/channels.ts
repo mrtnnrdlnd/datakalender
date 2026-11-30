@@ -1,9 +1,25 @@
-import type { Atom, GogLayer } from '../../core/schema';
+import type { Atom, GogColorScale, GogLayer } from '../../core/schema';
 
 /** Fasta färger skrivs som CSS-färg (helst #rrggbb); allt annat tolkas som en kanal. */
 export function isColorLiteral(value: string | undefined): boolean {
   if (!value) return false;
   return /^(#|rgb\(|rgba\(|hsl\(|hsla\(|oklch\(|lab\(|lch\(|color\()/i.test(value.trim());
+}
+
+/** En färgskala (objekt) i color-kanalen, om det inte är en fast färg/kanal. */
+export function colorScaleOf(color: GogLayer['color']): GogColorScale | undefined {
+  return typeof color === 'object' && color !== null ? color : undefined;
+}
+
+/** Kanalnamnet när color är en sträng; undefined för fasta färger och färgskalor. */
+export function colorChannelOf(color: GogLayer['color']): string | undefined {
+  return typeof color === 'string' ? color : undefined;
+}
+
+/** Fast färg (literal) när color är en sträng, annars undefined. */
+export function literalColorOf(color: GogLayer['color']): string | undefined {
+  const channel = colorChannelOf(color);
+  return isColorLiteral(channel) ? channel : undefined;
 }
 
 /** Läser en Plot-kanal ur en atom: stream, tags.<namn> eller ett metricnamn. */

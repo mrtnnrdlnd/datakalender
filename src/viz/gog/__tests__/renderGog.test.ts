@@ -51,8 +51,13 @@ const layers: GogLayer[] = [
   { id: 'colors', mark: 'line', y: 'value', color: 'stream', yTrack: 10 },
 ];
 
-function mockContext(): { ctx: CanvasRenderingContext2D; calls: () => number } {
+function mockContext(): {
+  ctx: CanvasRenderingContext2D;
+  calls: () => number;
+  clips: () => number;
+} {
   let calls = 0;
+  let clips = 0;
   const count = () => {
     calls += 1;
   };
@@ -68,6 +73,9 @@ function mockContext(): { ctx: CanvasRenderingContext2D; calls: () => number } {
     stroke: count,
     fill: count,
     arc: () => {},
+    clip: () => {
+      clips += 1;
+    },
     setLineDash: () => {},
     fillText: count,
     save: () => {},
@@ -75,10 +83,38 @@ function mockContext(): { ctx: CanvasRenderingContext2D; calls: () => number } {
     globalAlpha: 1,
     lineWidth: 1,
   } as unknown as CanvasRenderingContext2D;
-  return { ctx, calls: () => calls };
+  return { ctx, calls: () => calls, clips: () => clips };
 }
 
 describe('renderGogLayers', () => {
+  it('klipper ett band vid en färgtröskel', () => {
+    const thresholdLayer: GogLayer = {
+      id: 'temp',
+      mark: 'band',
+      y: 'value',
+      y1: 'lo',
+      y2: 'hi',
+      stream: 'A',
+      yTrack: 0,
+      color: { type: 'threshold', domain: [3], range: ['#3b82f6', '#ef4444'] },
+    };
+    const data = prepareWheelData(atoms, [thresholdLayer], MS_DAY);
+    const { ctx, clips } = mockContext();
+
+    renderGogLayers({
+      ctx,
+      data,
+      layers: [thresholdLayer],
+      geom,
+      centerTime,
+      centerColumnMs,
+      halfColumns: 4,
+    });
+
+    // En klippning per intervall (blått under tröskeln, rött över).
+    expect(clips()).toBe(2);
+  });
+
   it('ritar alla marktyper, facet och color-grupper', () => {
     const data = prepareWheelData(atoms, layers, MS_DAY);
     const { ctx, calls } = mockContext();

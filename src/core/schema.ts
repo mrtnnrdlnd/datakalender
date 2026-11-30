@@ -41,6 +41,28 @@ export const GogMarkSchema = z.enum([
 ]);
 export type GogMark = z.infer<typeof GogMarkSchema>;
 
+/**
+ * Färgskala i Plot-anda. `threshold` ger hårda intervall (en färg per intervall),
+ * `linear` ger en mjuk gradient. Renderaren klipper band/area/linje vid tröskeln,
+ * så datan behöver inte delas upp i flera serier.
+ */
+export const GogColorScaleSchema = z.object({
+  type: z
+    .enum(['threshold', 'linear'])
+    .default('threshold')
+    .describe("threshold = hårda gränser vid domain-trösklarna, linear = mjuk gradient över domain."),
+  domain: z
+    .array(z.number())
+    .optional()
+    .describe('Tröskelvärden i datans enhet (threshold, standard [0]) eller [min, max] (linear).'),
+  range: z
+    .array(z.string())
+    .min(2)
+    .describe('Färger: en per intervall (threshold, n+1 för n trösklar) eller [låg, hög] (linear).'),
+});
+
+export type GogColorScale = z.infer<typeof GogColorScaleSchema>;
+
 export const GogLayerSchema = z.object({
   id: z.string(),
   mark: GogMarkSchema.describe(
@@ -55,10 +77,10 @@ export const GogLayerSchema = z.object({
     .optional()
     .describe("Plot y-kanal: metric i Atom.values, t.ex. 'temp_c'. metric är ett äldre alias."),
   color: z
-    .string()
+    .union([z.string(), GogColorScaleSchema])
     .optional()
     .describe(
-      "Plot color-kanal: '#facc15' som fast färg, 'stream'/'tags.<namn>' för kategorier, eller ett metricnamn för heatmap."
+      "Plot color-kanal: '#facc15' som fast färg, 'stream'/'tags.<namn>' för kategorier, ett metricnamn för heatmap, eller en färgskala { type: 'threshold'|'linear', domain, range } — t.ex. ett band som är rött över 0 och blått under 0."
     ),
   facet: z
     .string()

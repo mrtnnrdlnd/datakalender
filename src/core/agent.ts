@@ -133,6 +133,8 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `   Spårets inställningar: aggregate ('sum' standard | 'mean' | 'min' | 'max' | 'count' | 'none'). 'none' ritar varje post för sig, även när kalendern visas i dagar eller veckor, i stället för att summeras per cell. yMin/yMax låser skalans gränser, unit visas vid y-axelns topp, showLabels + labelDecimals visar värdetext vid punkterna och showAxis visar min/mitt/max på en värdeaxel.`,
     `   När flera spår delar samma yTrack får de separata y-axlar bredvid varandra, så siffrorna inte hamnar ovanpå varandra.`,
     `   Legends ritas automatiskt när ett spår har flera color-grupper eller är en heatmap.`,
+    `   color kan också vara en färgskala: { type:'threshold', domain:[0], range:['#3b82f6','#ef4444'] } ger hårda intervall — t.ex. ett band som är blått under 0 och rött över 0 i samma rad, utan att datan skrivs om. { type:'linear', domain:[min,max], range:['#…','#…'] } ger en mjuk gradient. Tröskeln klipps i renderaren, så y1/y2 och raden är oförändrade.`,
+    `   Exempel: set_view({ wheel: { tracks: [{ id:'temp', mark:'band', x:'start', y:'temp_c', y1:'temp_min', y2:'temp_max', color:{ type:'threshold', domain:[0], range:['#3b82f6','#ef4444'] }, unit:'°C', yTrack:0 }] } })`,
     `   Exempel: set_view({ wheel: { tracks: [{ id:'temp', mark:'band', x:'start', y:'temp_c', y1:'temp_min', y2:'temp_max', color:'#facc15', unit:'°C', yTrack:0 }, { id:'per-stream', mark:'line', x:'start', y:'temp_c', color:'stream', facet:'stream', yTrack:1 }] } })`,
     `   wheel.tracks ersätter vyns lager — skicka med alla spår som ska finnas kvar, inte bara det nya.`,
     `   wheel.calendar.columnUnit: week = 7 dygnsringar per veckokolumn, day = 1 ring per dygnskolumn, hour = 1 ring per timkolumn. Zoom och fokus: wheel.zoom, wheel.focusStart/focusEnd.`,
@@ -218,7 +220,7 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
 
       set_view: tool({
         description:
-          'Styr den aktiva vyn: årshjulets spår i yttre GoG-bandet (tracks), kalenderläge, datumcellernas färg (wheel.calendar.color), zoom, fokus och vyns datakontext (streams). Varje spår följer Observable Plot:s kanaler mark/x/y/color/facet, plus yTrack, stream, aggregate, yMin/yMax, unit, showLabels och showAxis. Marktyper: line, area, step, point, bar, boxplot, errorbar, band, heatmap, text, interval, rule. y1/y2 används av errorbar/band och text av text. tracks ersätter vyns lager, så skicka med alla spår som ska finnas kvar.',
+          'Styr den aktiva vyn: årshjulets spår i yttre GoG-bandet (tracks), kalenderläge, datumcellernas färg (wheel.calendar.color), zoom, fokus och vyns datakontext (streams). Varje spår följer Observable Plot:s kanaler mark/x/y/color/facet, plus yTrack, stream, aggregate, yMin/yMax, unit, showLabels och showAxis. color kan även vara en färgskala { type: threshold|linear, domain, range }, t.ex. ett band som är rött över 0 och blått under 0. Marktyper: line, area, step, point, bar, boxplot, errorbar, band, heatmap, text, interval, rule. y1/y2 används av errorbar/band och text av text. tracks ersätter vyns lager, så skicka med alla spår som ska finnas kvar.',
         parameters: ViewSpecSchema,
         execute: async (spec) => {
           onViewChange?.(spec);

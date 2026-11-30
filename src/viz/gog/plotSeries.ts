@@ -1,5 +1,5 @@
 import type { Atom, GogLayer } from '../../core/schema';
-import { channelValue, isColorLiteral, metricField } from './channels';
+import { channelValue, colorChannelOf, isColorLiteral, metricField } from './channels';
 import type { WheelData } from './wheelData';
 import { indexAtomsByCell, valueForAtom } from './wheelData';
 
@@ -135,8 +135,9 @@ export function buildPlotSeries(
   if (atoms.length === 0) return [];
 
   const facetField = isCategoricalField(layer.facet) ? layer.facet : undefined;
-  const colorField = isCategoricalField(layer.color) ? layer.color : undefined;
-  const colorMetric = isMetricField(layer.color, atoms) ? layer.color : undefined;
+  const colorChannel = colorChannelOf(layer.color);
+  const colorField = isCategoricalField(colorChannel) ? colorChannel : undefined;
+  const colorMetric = isMetricField(colorChannel, atoms) ? colorChannel : undefined;
   const facetKeys = facetField ? uniqueValues(atoms, facetField) : [''];
 
   const facets: PlotFacet[] = [];
@@ -159,7 +160,7 @@ export function buildPlotSeries(
       const key = colorField ? colorKey : facetField ? facetKey : '';
       groups.push({
         key,
-        color: groupColor(key, layer.color),
+        color: groupColor(key, colorChannel),
         points: buildPoints(layer, groupAtoms, ctx, colorMetric),
       });
     }

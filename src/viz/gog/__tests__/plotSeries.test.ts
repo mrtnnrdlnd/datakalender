@@ -94,6 +94,16 @@ describe('buildPlotSeries', () => {
     expect(facets[0].groups[0].color).not.toBe(facets[0].groups[1].color);
   });
 
+  it('behandlar en färgskala som en färg, inte som en kanal', () => {
+    const facets = make({
+      y: 'value',
+      color: { type: 'threshold', domain: [0], range: ['#3b82f6', '#ef4444'] },
+    });
+
+    expect(facets).toHaveLength(1);
+    expect(facets[0].groups).toHaveLength(1);
+  });
+
   it('använder y1/y2 som undre och övre gräns', () => {
     const facets = make({ mark: 'errorbar', y: 'value', y1: 'lo', y2: 'hi', stream: 'A' });
     const week = facets[0].groups[0].points.find((p) => p.samples.length > 0);

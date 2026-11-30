@@ -3,7 +3,16 @@ import type { GogLayer } from '../../core/schema';
 import { BendingGeometry, projectPoint } from '../projection';
 import type { WheelData } from './wheelData';
 import { drawDataLabels, drawValueAxis } from './annotations';
-import { isColorLiteral } from './channels';
+import { colorChannelOf, colorScaleOf, isColorLiteral, literalColorOf } from './channels';
+import {
+  clipToColorInterval,
+  colorForValue,
+  colorGradient,
+  colorIntervalLabel,
+  colorIntervals,
+  colorScaleStops,
+  linearColorDomain,
+} from './colorScale';
 import { drawLegends, LegendSpec } from './legends';
 import { MARK_RENDERERS, RenderPoint } from './markRenderers';
 import { buildPlotSeries, PlotDatum, PlotFacet } from './plotSeries';
@@ -87,7 +96,7 @@ function domainFor(layer: GogLayer, facets: PlotFacet[]): [number, number] {
 }
 
 function colorDomainFor(layer: GogLayer, facets: PlotFacet[]): [number, number] {
-  if (isColorLiteral(layer.color)) return [0, 1];
+  if (literalColorOf(layer.color)) return [0, 1];
   const values: number[] = [];
   for (const facet of facets) {
     for (const group of facet.groups) {
@@ -127,6 +136,8 @@ function renderPoints(
   colorDomain: [number, number]
 ): RenderPoint[] {
   const sampled = SAMPLE_MARKS.has(layer.mark);
+  const literal = literalColorOf(layer.color);
+  const scale = colorScaleOf(layer.color);
   return datum.map((point) => {
     const yVal = yScale(point.value);
     const renderPoint: RenderPoint = {
@@ -141,9 +152,10 @@ function renderPoints(
       primaryAtom: point.primaryAtom,
       fillColor:
         layer.mark === 'heatmap'
-          ? isColorLiteral(layer.color)
-            ? layer.color
-            : heatColor(point.colorValue ?? point.value, colorDomain)
+          ? literal ??
+            (scale
+              ? colorForValue(point.colorValue ?? point.value, scale, colorDomain)
+              : heatColor(point.colorValue ?? point.value, colorDomain))
           : undefined,
     };
 
@@ -251,6 +263,7 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
       }
     }
 
+    const colorScale = colorScaleOf(layer.color);
     for (const group of facet.groups) {
       const datum =
         layer.aggregate === 'none' || KEEP_ZERO_MARKS.has(layer.mark)
@@ -259,13 +272,7 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
       const points = renderPoints(datum, layer, yScale, geom, colorDomain);
       if (points.length === 0) continue;
 
-      ctx.save();
-      ctx.strokeStyle = group.color;
-      ctx.fillStyle = group.color;
-      ctx.lineWidth = 2;
-      ctx.lineJoin = 'round';
-
-      MARK_RENDERERS[layer.mark]({
+      const markContext = {
         ctx,
         geom,
         layer,
@@ -278,7 +285,33 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
         halfColumns,
         bandInner,
         bandOuter,
-      });
+      };
+
+      ctx.save();
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
+
+      if (colorScale && layer.mark !== 'heatmap' && colorScale.type === 'threshold') {
+        // Klipp marken vid tröskeln i stället för att dela upp datan i flera serier.
+        const span = halfColumns * columnWidth + columnWidth * 2;
+        for (const interval of colorIntervals(colorScale)) {
+          ctx.save();
+          clipToColorInterval(ctx, geom, yScale, interval, span);
+          ctx.strokeStyle = interval.color;
+          ctx.fillStyle = interval.color;
+          MARK_RENDERERS[layer.mark](markContext);
+          ctx.restore();
+        }
+      } else if (colorScale && layer.mark !== 'heatmap' && colorScale.type === 'linear') {
+        const paint = colorGradient(ctx, geom, yScale, colorScale, domain);
+        ctx.strokeStyle = paint;
+        ctx.fillStyle = paint;
+        MARK_RENDERERS[layer.mark](markContext);
+      } else {
+        ctx.strokeStyle = group.color;
+        ctx.fillStyle = group.color;
+        MARK_RENDERERS[layer.mark](markContext);
+      }
 
       if (layer.mark !== 'text') drawDataLabels(ctx, geom, points, layer);
       if (layer.mark !== 'heatmap' && !axisDrawn.has(layer.id)) {
@@ -306,7 +339,32 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
   const legends: LegendSpec[] = [];
   for (const entry of layerData) {
     const layer = entry.layer;
-    if (layer.mark === 'heatmap' && !isColorLiteral(layer.color)) {
+    const scale = colorScaleOf(layer.color);
+    if (scale) {
+      if (scale.type === 'threshold') {
+        legends.push({
+          kind: 'swatch',
+          title: layer.id,
+          entries: colorIntervals(scale).map((interval) => ({
+            label: colorIntervalLabel(interval, layer.unit, layer.labelDecimals ?? 1),
+            color: interval.color,
+          })),
+        });
+      } else {
+        const [min, max] = linearColorDomain(scale, entry.colorDomain);
+        legends.push({
+          kind: 'heat',
+          title: layer.id,
+          min,
+          max,
+          unit: layer.unit,
+          colors: colorScaleStops(scale),
+        });
+      }
+      continue;
+    }
+
+    if (layer.mark === 'heatmap' && !literalColorOf(layer.color)) {
       const [min, max] = entry.colorDomain;
       legends.push({
         kind: 'heat',
@@ -321,11 +379,12 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
       continue;
     }
 
-    const colorChannel =
-      layer.color &&
-      !isColorLiteral(layer.color) &&
-      (layer.color === 'stream' || layer.color.startsWith('tags.'));
-    if (!colorChannel) continue;
+    const colorChannel = colorChannelOf(layer.color);
+    const isCategoricalChannel =
+      !!colorChannel &&
+      !isColorLiteral(colorChannel) &&
+      (colorChannel === 'stream' || colorChannel.startsWith('tags.'));
+    if (!isCategoricalChannel) continue;
 
     const entries = new Map<string, string>();
     for (const facet of entry.facets) {
@@ -345,15 +404,17 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
   const rowLayers = new Map<number, { id: string; color: string }[]>();
   for (const track of tracks) {
     const layer = track.data.layer;
+    const colorChannel = colorChannelOf(layer.color);
     const hasColorChannel =
-      layer.color &&
-      !isColorLiteral(layer.color) &&
-      (layer.color === 'stream' || layer.color.startsWith('tags.'));
-    if (hasColorChannel || layer.facet) continue;
+      !!colorChannel &&
+      !isColorLiteral(colorChannel) &&
+      (colorChannel === 'stream' || colorChannel.startsWith('tags.'));
+    if (hasColorChannel || layer.facet || colorScaleOf(layer.color)) continue;
 
     const list = rowLayers.get(track.trackIndex) ?? [];
     if (!list.some((entry) => entry.id === layer.id)) {
-      const color = track.data.facets[0]?.groups[0]?.color ?? layer.color ?? '#facc15';
+      const color =
+        track.data.facets[0]?.groups[0]?.color ?? literalColorOf(layer.color) ?? '#facc15';
       list.push({ id: layer.id, color });
     }
     rowLayers.set(track.trackIndex, list);

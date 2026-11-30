@@ -1,5 +1,5 @@
 import { Atom, CalendarColor, GogLayer } from '../../core/schema';
-import { channelValue, isColorLiteral, metricField } from './channels';
+import { channelValue, literalColorOf, metricField } from './channels';
 
 const PALETTE = [
   '#38bdf8',
@@ -224,9 +224,9 @@ function computeCategoricalColors(
   const by = spec.by ?? 'stream';
   const colorOverrides = new Map<string, string>();
   for (const layer of activeLayer ? [...layers, activeLayer] : layers) {
-    if (layer.stream && isColorLiteral(layer.color)) {
-      colorOverrides.set(layer.stream, layer.color!);
-    }
+    if (!layer.stream) continue;
+    const literal = literalColorOf(layer.color);
+    if (literal) colorOverrides.set(layer.stream, literal);
   }
 
   const palette = spec.palette && spec.palette.length > 0 ? spec.palette : PALETTE;
@@ -332,14 +332,14 @@ function computeAutoColors(
 
   for (const layer of layers) {
     if (!layer.stream) continue;
-    if (isColorLiteral(layer.color)) colorOverrides.set(layer.stream, layer.color!);
+    const literal = literalColorOf(layer.color);
+    if (literal) colorOverrides.set(layer.stream, literal);
     const metric = metricField(layer);
     if (metric) metricByStream.set(layer.stream, metric);
   }
   if (activeLayer?.stream) {
-    if (isColorLiteral(activeLayer.color)) {
-      colorOverrides.set(activeLayer.stream, activeLayer.color!);
-    }
+    const literal = literalColorOf(activeLayer.color);
+    if (literal) colorOverrides.set(activeLayer.stream, literal);
     const metric = metricField(activeLayer);
     if (metric) metricByStream.set(activeLayer.stream, metric);
   }

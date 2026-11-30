@@ -1,4 +1,5 @@
 import type { Atom, GogLayer } from '../../core/schema';
+import { literalColorOf } from './channels';
 import {
   BendingGeometry,
   projectPoint,
@@ -299,7 +300,7 @@ const drawHeatmap: MarkRenderer = (c) => {
   const width = columnWidth * 0.92;
   const radius = Math.min(2, width * 0.1);
   for (const pt of points) {
-    ctx.fillStyle = pt.fillColor ?? layer.color ?? '#facc15';
+    ctx.fillStyle = pt.fillColor ?? literalColorOf(layer.color) ?? '#facc15';
     traceRoundedCell(
       ctx,
       pt.x - width * 0.5,
