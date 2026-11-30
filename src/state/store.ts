@@ -6,7 +6,7 @@ import { Atom, AppView, CalendarSpec, GogLayer, ViewSpec } from '../core/schema'
 import { initDb, loadActiveAtoms, refreshDb } from '../core/db';
 import { seedDemoAtoms, syncWithGithub } from '../core/storage';
 import { WheelCamera } from '../viz/projection';
-import { collectViewStreams, filterAtomsForStreams, focusCenterTime } from '../core/viewContext';
+import { collectViewStreams, allStreams, filterAtomsForStreams, focusCenterTime } from '../core/viewContext';
 
 const DEMO_LAYERS: GogLayer[] = [
   {
@@ -92,6 +92,8 @@ interface AppState {
   selectedAtom: Atom | null;
   views: AppView[];
   activeViewId: string;
+  /** Sant när den första vyn fått sina streams från datan. */
+  streamsSeeded: boolean;
   isSyncing: boolean;
   statusMessage: string | null;
 
@@ -128,6 +130,7 @@ export const useAppStore = create<AppState>()(
   selectedAtom: null,
   views: [],
   activeViewId: '',
+  streamsSeeded: false,
   isSyncing: false,
   statusMessage: null,
 
@@ -146,13 +149,29 @@ export const useAppStore = create<AppState>()(
   reloadAtoms: async () => {
     await refreshDb();
     const atoms = await loadActiveAtoms();
-    set((s) => ({
-      atoms,
-      layers:
-        s.layers.length === 0 && atoms.some((atom) => atom.id.startsWith('demo-'))
-          ? DEMO_LAYERS
-          : s.layers,
-    }));
+    set((s) => {
+      // Första gången data finns: tomma vyer får alla streams, så att appen inte
+      // startar med ett tomt hjul. Efter det är tomt filter = ingen data.
+      let views = s.views;
+      let streamsSeeded = s.streamsSeeded;
+      if (!streamsSeeded && s.views.length > 0 && atoms.length > 0) {
+        const streams = allStreams(atoms);
+        views = s.views.map((view) =>
+          view.streams.length === 0 ? { ...view, streams } : view
+        );
+        streamsSeeded = true;
+      }
+
+      return {
+        atoms,
+        views,
+        streamsSeeded,
+        layers:
+          s.layers.length === 0 && atoms.some((atom) => atom.id.startsWith('demo-'))
+            ? DEMO_LAYERS
+            : s.layers,
+      };
+    });
   },
 
   loadDemoData: async () => {
@@ -271,13 +290,16 @@ export const useAppStore = create<AppState>()(
       const view: AppView = {
         id: createViewId(),
         name: 'Översikt',
-        // Oskopad vy: hjulet visar all data tills vyn får egna streams.
-        streams: [],
+        streams: s.atoms.length > 0 ? allStreams(s.atoms) : [],
         layers: s.layers,
         calendar: s.calendar,
         zoom: s.camera.zoom,
       };
-      return { views: [view], activeViewId: view.id };
+      return {
+        views: [view],
+        activeViewId: view.id,
+        streamsSeeded: s.atoms.length > 0 || s.streamsSeeded,
+      };
     }),
 
   activateView: (id) =>
@@ -382,6 +404,7 @@ export const useAppStore = create<AppState>()(
         calendar: state.calendar,
         views: state.views,
         activeViewId: state.activeViewId,
+        streamsSeeded: state.streamsSeeded,
       }),
     }
   )

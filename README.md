@@ -31,19 +31,19 @@ Manifestet ligger i `vite.config.ts` med namn, färger, `start_url`/`scope` som 
 
 Appen har flera **vyer**, och varje vy har sin egen datakontext:
 
-- `streams` — vilka streams som hör till vyn. Vyn **filtrerar hjulet** till dessa, och tomt filter betyder all data (en oskopad översiktsvy). Streams behöver inte ritas: en vy kan innehålla data som bara agenten använder.
+- `streams` — vilka streams som hör till vyn. Vyn **filtrerar hjulet** till dessa, och ett tomt filter visar **ingen data alls**. Streams behöver inte ritas: en vy kan innehålla data som bara agenten använder.
 - lager i årshjulets yttre spår, kalenderkolumn (`week`/`day`/`hour`), zoom och fokus.
 
 Byt vy i **vymmenyn**, som öppnas med knappen till vänster i headern (den visar den aktiva vyns namn). Där byter du vy, skapar nya, byter namn, tar bort, filtrerar vyns streams och väljer kalenderkolumn. En ny vy ärver den aktiva vyns innehåll, och varje vy visar hur många poster den innehåller.
 
-Agenten får den aktiva vyn som kontext — namn, streams (även de som inte syns), lager, kalenderläge, zoom och fokus. Den kan sätta vyns data med `set_view` (`streams`, `[]` = all data) och byta vy med `switch_view`. När du säger "vyn" eller "den här datan" utgår agenten från vyns streams, inte bara det som ritas i hjulet.
+Agenten får den aktiva vyn som kontext — namn, streams (även de som inte syns), lager, kalenderläge, zoom och fokus. Den kan sätta vyns data med `set_view` (`streams`; tom lista = ingen data, lista alla streams för att visa allt) och byta vy med `switch_view`. När du säger "vyn" eller "den här datan" utgår agenten från vyns streams, inte bara det som ritas i hjulet.
 
 ### Filtrera vyn själv
 
 I **vymmenyn** under "Data i vyn":
 
-- Klicka på en stream-chip för att lägga till den i filtret — i en oskopad vy filtrerar första klicket till just den streamen. Klicka igen för att ta bort den.
-- **Visa all data** rensar filtret, så att vyn blir en översikt igen.
+- Klicka på en stream-chip för att lägga till den i filtret — första klicket i en vy utan valda streams väljer just den streamen. Klicka igen för att ta bort den.
+- **Alla** väljer alla streams som finns i datan, **Rensa** tömmer filtret (vyn visar då ingen data).
 - Streams som ännu inte har några poster kan läggas till i textfältet (Enter), till exempel inför en koppling som inte körts än.
 
 Hjulet filtreras direkt och vymmenyn visar `X av Y poster` för vyn.

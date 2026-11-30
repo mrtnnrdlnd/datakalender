@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  allStreams,
   collectViewStreams,
   describeViewForPrompt,
   filterAtomsForStreams,
@@ -69,10 +70,18 @@ describe('filterAtomsForStreams', () => {
     ]);
   });
 
-  it('låter tomt filter betyda all data', () => {
+  it('visar ingen data med tomt filter', () => {
     const atoms = [atom('training'), atom('weather')];
 
-    expect(filterAtomsForStreams(atoms, [])).toBe(atoms);
+    expect(filterAtomsForStreams(atoms, [])).toEqual([]);
+  });
+});
+
+describe('allStreams', () => {
+  it('listar unika streams i stabil ordning', () => {
+    const atoms = [atom('weather'), atom('training'), atom('weather')];
+
+    expect(allStreams(atoms)).toEqual(['training', 'weather']);
   });
 });
 
@@ -118,7 +127,8 @@ describe('describeViewForPrompt', () => {
       1
     );
 
-    expect(lines[1]).toContain('inga streams angivna');
+    expect(lines[1]).toContain('inga streams valda');
+    expect(lines[1]).toContain('ingen data');
     expect(lines.some((line) => line.trim() === '(inga)')).toBe(true);
     expect(lines.some((line) => line.includes('inget sparat fokus'))).toBe(true);
   });

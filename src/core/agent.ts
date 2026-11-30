@@ -114,9 +114,9 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `   Kalenderprenumeration: för en ICS/iCal-länk sätter du kind='ics' med url, stream (t.ex. "kalender:arbete"), tz och intervalMinutes (t.ex. 360). timeField och valueFields behövs inte, och webcal:// fungerar också. Händelserna blir poster med tid, slut och titel i note.`,
     `6. Skriv extern data som Atom-rader med mutate_atoms eller via en koppling: stream = datakällans namn (t.ex. "weather" eller "stock:AAPL"), start = ISO 8601 med offset, values = numeriska fält med enhet i namnet (t.ex. { temp_c: 4.2 }).`, 
     `7. Skicka aldrig användarens kalenderinnehåll eller poster till ett externt API utan att användaren uttryckligen bett om det.`,
-    `8. Vyer: appen har flera vyer, och din kontext är den aktiva vyn. Vyn filtrerar hjulet — bara poster från vyns streams visas, och tomt filter betyder all data. Streams kan även innehålla data som inte ritas.`, 
+    `8. Vyer: appen har flera vyer, och din kontext är den aktiva vyn. Vyn filtrerar hjulet — bara poster från vyns streams visas, och ett tomt filter visar ingen data alls. Streams kan även innehålla data som inte ritas.`, 
     `   Samma data kan visas olika i olika vyer: streams är datan, medan lager, kalenderläge och zoom är vyns presentation. Skapa en ny vy med create_view (den ärver vyns data) och ställ in presentationen med set_view.`, 
-    `   Svara utifrån vyn när användaren säger "vyn" eller "den här datan", filtrera query_sql mot vyns streams när frågan gäller vyn, och använd set_view med streams för att sätta vyns data (skicka [] för att visa all data) samt switch_view för att byta vy.`,
+    `   Svara utifrån vyn när användaren säger "vyn" eller "den här datan", filtrera query_sql mot vyns streams när frågan gäller vyn, och använd set_view med streams för att sätta vyns data. Vill användaren se allt, lista alla streams (hämta dem med query_sql: SELECT DISTINCT stream FROM active_atoms) — [] betyder ingen data. Använd switch_view för att byta vy.`,
     `9. Demodata: poster skapade med "Ladda demodata" har id som börjar med demo-. Ta bort dem med delete_demo_data (dry_run=true först, sedan dry_run=false efter bekräftelse) i stället för att skriva SQL.`,
   ].join('\n');
 

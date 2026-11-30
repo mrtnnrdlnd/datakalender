@@ -72,7 +72,9 @@ export const ViewSpecSchema = z.object({
   streams: z
     .array(z.string())
     .optional()
-    .describe('Streams som hör till vyns datakontext, även sådana som inte ritas i hjulet.'),
+    .describe(
+      'Streams som hör till vyns datakontext. Ett tomt filter visar ingen data — lista alla streams för att visa allt.'
+    ),
 });
 
 export type ViewSpec = z.infer<typeof ViewSpecSchema>;
@@ -84,7 +86,7 @@ export const AppViewSchema = z.object({
   streams: z
     .array(z.string())
     .default([])
-    .describe('Streams som hör till vyns datakontext, även sådana som inte ritas.'),
+    .describe('Streams som hör till vyns datakontext. Tomt filter visar ingen data.'),
   layers: z.array(GogLayerSchema).default([]),
   calendar: CalendarSpecSchema.default({ columnUnit: 'week' }),
   zoom: z.number().min(1).max(6).default(1),

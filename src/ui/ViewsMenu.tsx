@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X, Plus, Trash2, Layers, Database } from 'lucide-react';
 import { CalendarColumnUnit } from '../core/schema';
-import { filterAtomsForStreams, toggleViewStream } from '../core/viewContext';
+import { allStreams, filterAtomsForStreams, toggleViewStream } from '../core/viewContext';
 import { useAppStore, useVisibleAtoms } from '../state/store';
 
 /**
@@ -46,7 +46,7 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
 
   const toggleStream = (stream: string) => {
     if (!activeView) return;
-    // Första valet i en oskopad vy sätter filtret till just den streamen.
+    // Första valet i en vy utan streams sätter filtret till just den streamen.
     if (activeView.streams.length === 0) {
       setViewStreams(activeView.id, [stream]);
       return;
@@ -146,7 +146,7 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
                     </div>
                     <p className="mt-0.5 text-[11px] text-zinc-500">
                       {count} poster ·{' '}
-                      {view.streams.length > 0 ? `${view.streams.length} streams` : 'all data'} ·{' '}
+                      {view.streams.length > 0 ? `${view.streams.length} streams` : 'inga streams'} ·{' '}
                       {view.layers.length} lager
                     </p>
                   </li>
@@ -161,14 +161,26 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
                 <h3 className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">
                   Data i vyn
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => setViewStreams(activeView.id, [])}
-                  disabled={activeView.streams.length === 0}
-                  className="shrink-0 rounded-lg border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
-                >
-                  Visa all data
-                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setViewStreams(activeView.id, allStreams(allAtoms))}
+                    disabled={availableStreams.length === 0}
+                    className="rounded-lg border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
+                    title="Visa alla streams som finns i datan"
+                  >
+                    Alla
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewStreams(activeView.id, [])}
+                    disabled={activeView.streams.length === 0}
+                    className="rounded-lg border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
+                    title="Töm filtret (vyn visar då ingen data)"
+                  >
+                    Rensa
+                  </button>
+                </div>
               </div>
 
               {availableStreams.length > 0 ? (
@@ -210,7 +222,7 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
               />
               <p className="mt-1 text-[10px] text-zinc-500">
                 {activeView.streams.length === 0
-                  ? 'Tomt filter visar all data. Klicka på en stream för att filtrera.'
+                  ? 'Inga streams valda — vyn visar ingen data. Klicka på en stream för att visa den.'
                   : `Visar ${activeView.streams.length} stream(s), ${visibleAtoms.length} av ${allAtoms.length} poster.`}
               </p>
             </section>

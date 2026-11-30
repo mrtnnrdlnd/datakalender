@@ -1,13 +1,18 @@
 import { AppView, Atom, GogLayer } from './schema';
 
 /**
- * Poster som hör till vyn. Ett tomt streamfilter betyder "all data", så en
- * ny/oskopad vy fungerar som översikt.
+ * Poster som hör till vyn. Vyns streams är dess data — ett tomt filter visar
+ * ingen data alls.
  */
 export function filterAtomsForStreams(atoms: Atom[], streams: string[]): Atom[] {
-  if (streams.length === 0) return atoms;
+  if (streams.length === 0) return [];
   const scope = new Set(streams);
   return atoms.filter((atom) => scope.has(atom.stream));
+}
+
+/** Alla streams som finns i datan, i stabil ordning. */
+export function allStreams(atoms: Atom[]): string[] {
+  return [...new Set(atoms.map((atom) => atom.stream))].sort((a, b) => a.localeCompare(b, 'sv'));
 }
 
 /** Lägger till eller tar bort en stream i vyns filter; tomt filter = all data. */
@@ -61,7 +66,7 @@ export function describeViewForPrompt(
     `Aktiv vy: "${view.name}".`,
     view.streams.length > 0
       ? `Vyns datakontext (hjulet visar bara dessa streams, även de som inte ritas): ${view.streams.join(', ')}.`
-      : `Vyns datakontext: inga streams angivna — hjulet visar all data.`,
+      : `Vyns datakontext: inga streams valda — hjulet visar ingen data. Lägg till streams (t.ex. alla som finns i datan) om användaren vill se något.`,
     `Lager som ritas (skicka med dem som ska finnas kvar i wheel.tracks):`,
     ...(layerLines.length > 0 ? layerLines : ['  (inga)']),
     `Kalenderkolumn: ${view.calendar.columnUnit}. Zoom: ${zoom.toFixed(2)}.`,
