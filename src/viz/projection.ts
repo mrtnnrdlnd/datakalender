@@ -191,6 +191,19 @@ export function computeCurvature(
   return 1 - t * t * (3 - 2 * t);
 }
 
+/** Avstånd från vyns mitt till kanten i en viss riktning (radianer). */
+function edgeDistance(width: number, height: number, angle: number): number {
+  const originX = width / 2;
+  const originY = height / 2;
+  const dx = Math.sin(angle);
+  const dy = -Math.cos(angle);
+  const tx =
+    dx > 1e-9 ? (width - originX) / dx : dx < -1e-9 ? -originX / dx : Infinity;
+  const ty =
+    dy > 1e-9 ? (height - originY) / dy : dy < -1e-9 ? -originY / dy : Infinity;
+  return Math.min(tx, ty);
+}
+
 /**
  * Kamerans plats på skärmen: kalenderbandets mitt flyttas ut mot den valda
  * sidan av vyn (90° = höger). Vid zoom 1 (blend = 0) ligger hjulet kvar
@@ -212,19 +225,7 @@ function cameraAnchor(
   const origin = { sx: width / 2, sy: height / 2 };
   const angle = rotation + cameraRotation;
   const dir = { sx: Math.sin(angle), sy: -Math.cos(angle) };
-  const tx =
-    dir.sx > 1e-9
-      ? (width - origin.sx) / dir.sx
-      : dir.sx < -1e-9
-        ? -origin.sx / dir.sx
-        : Infinity;
-  const ty =
-    dir.sy > 1e-9
-      ? (height - origin.sy) / dir.sy
-      : dir.sy < -1e-9
-        ? -origin.sy / dir.sy
-        : Infinity;
-  const edge = Math.min(tx, ty);
+  const edge = edgeDistance(width, height, angle);
   const margin = Math.min(width, height) * 0.02;
   // Hela bandet (kalender + graf) ska rymmas innanför kanten.
   const fitDistance = Math.max(0, edge - calThickness / 2 - plotThickness - margin);
@@ -270,6 +271,19 @@ export function getBendingGeometry(
   const ringHeight = columnWidth;
   const calThickness = rings * ringHeight;
 
+  // Kameran kopplas in i takt med att hjulet rätas ut (blend 0 vid zoom 1,
+  // 1 när det är helt uträtat). Då står hjulet stilla centrerat vid zoom 1 och
+  // kameran glider mjukt ut till vald sida utan hopp.
+  const cameraAngle = resolveCameraAngle(calendar, zoom);
+  const cameraBlend = 1 - k;
+  const effectiveCameraAngle = cameraAngle * cameraBlend;
+  const cameraRotation = (effectiveCameraAngle * Math.PI) / 180;
+
+  // Brytningen definieras som gapets mitt, i grader medurs från toppen.
+  // Standard 180° = nederst. breakAngleByZoom interpoleras per zoomnivå.
+  const breakAngle = resolveBreakAngle(calendar, zoom);
+  const rotation = ((breakAngle - 180) * Math.PI) / 180;
+
   // När hjulet rätas ut (k -> 0) växer grafen till nästan hela skärmhöjden.
   // Vikten följer uträtningen direkt, så ytan fylls successivt i stället för
   // att hoppa till i slutet av zoomintervallet. Nedtill reserveras plats för
@@ -283,10 +297,26 @@ export function getBendingGeometry(
     fillWeight * Math.max(0, availableBandThickness - calThickness - basePlotThickness);
   // Kalenderbandet kan aldrig bli tunnare än sina kvadratiska rutor; när det
   // fyller nästan hela ytan får grafspåret nöja sig med resten.
-  const plotThickness = Math.max(
+  const rawPlotThickness = Math.max(
     0,
     Math.min(desiredPlotThickness, availableBandThickness - calThickness)
   );
+
+  // När kameran står åt sidan (90°/270°) ligger grafbandet längs skärmens
+  // bredd, och vid 180° längs höjden. Då måste dess tjocklek rymmas i den
+  // riktningen, annars hamnar grafen utanför bild. Kravet trappas in med
+  // kamerans effekt, så zoom 1 och kameravinkel 0 är orörda.
+  const margin = Math.min(width, height) * 0.02;
+  const cameraEffect = Math.min(
+    1,
+    Math.abs(effectiveCameraAngle) / (Math.PI / 2)
+  );
+  const sidewaysEdge = edgeDistance(width, height, rotation + cameraRotation);
+  const maxPlotThickness = Math.max(0, sidewaysEdge - calThickness / 2 - margin);
+  const fitPlotThickness = Math.min(rawPlotThickness, maxPlotThickness);
+  const plotThickness =
+    rawPlotThickness +
+    (fitPlotThickness - rawPlotThickness) * cameraBlend * cameraEffect;
 
   // Begränsa båglängden så att hjulet inte växer ur bild vid mellanzoom.
   // Veckoläget behåller sin nuvarande geometri; dygn/timmar hålls kvar nära årscirkeln.
@@ -296,22 +326,10 @@ export function getBendingGeometry(
       : COLUMNS_AROUND_WEEK * weekColumnWidth * 2;
   const spanArcLength = Math.min(columnsAround * columnWidth, arcCap);
   const pixelsPerDay = (columnWidth / columnMs) * MS_PER_DAY;
-
-  // Kameran kopplas in i takt med att hjulet rätas ut (blend 0 vid zoom 1,
-  // 1 när det är helt uträtat). Då står hjulet stilla centrerat vid zoom 1 och
-  // kameran glider mjukt ut till vald sida utan hopp.
-  const cameraAngle = resolveCameraAngle(calendar, zoom);
-  const cameraBlend = 1 - k;
-  const effectiveCameraAngle = cameraAngle * cameraBlend;
-  const cameraRotation = (effectiveCameraAngle * Math.PI) / 180;
   const panOffset = -(effectiveCameraAngle / 360) * spanArcLength;
 
   const kappa = (2 * Math.PI * k) / spanArcLength;
   const Xc = width * 0.5;
-  // Brytningen definieras som gapets mitt, i grader medurs från toppen.
-  // Standard 180° = nederst. breakAngleByZoom interpoleras per zoomnivå.
-  const breakAngle = resolveBreakAngle(calendar, zoom);
-  const rotation = ((breakAngle - 180) * Math.PI) / 180;
 
   // Bandets överkant placeras direkt (Yc - band = top). Så länge hjulet får
   // plats sitter det centrerat; när det vuxit förbi skärmen låser vi överkanten
