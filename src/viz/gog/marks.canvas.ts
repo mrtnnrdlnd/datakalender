@@ -63,7 +63,13 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
     } else {
       const halfArc = Math.PI * curvature;
       ctx.beginPath();
-      ctx.arc(geom.cx, geom.cy, geom.R + gy, -Math.PI / 2 - halfArc, -Math.PI / 2 + halfArc);
+      ctx.arc(
+        geom.cx,
+        geom.cy,
+        geom.R + gy,
+        -Math.PI / 2 + geom.rotation - halfArc,
+        -Math.PI / 2 + geom.rotation + halfArc
+      );
       ctx.stroke();
     }
   }
@@ -94,8 +100,8 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
         geom.cx,
         geom.cy,
         geom.R + calThickness * 0.5,
-        -Math.PI / 2 - halfArc,
-        -Math.PI / 2 + halfArc
+        -Math.PI / 2 + geom.rotation - halfArc,
+        -Math.PI / 2 + geom.rotation + halfArc
       );
     } else {
       const y = geom.Yc - calThickness * 0.5;

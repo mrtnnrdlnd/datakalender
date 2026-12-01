@@ -257,6 +257,16 @@ export const useAppStore = create<AppState>()(
         ? {
             ...s.calendar,
             ...(calendarPatch.columnUnit ? { columnUnit: calendarPatch.columnUnit } : {}),
+            ...(calendarPatch.span !== undefined ? { span: calendarPatch.span } : {}),
+            ...(calendarPatch.unrollStart !== undefined
+              ? { unrollStart: calendarPatch.unrollStart }
+              : {}),
+            ...(calendarPatch.unrollEnd !== undefined
+              ? { unrollEnd: calendarPatch.unrollEnd }
+              : {}),
+            ...(calendarPatch.breakAngle !== undefined
+              ? { breakAngle: calendarPatch.breakAngle }
+              : {}),
             color:
               calendarPatch.color === null
                 ? undefined

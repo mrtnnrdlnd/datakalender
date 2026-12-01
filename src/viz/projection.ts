@@ -19,6 +19,8 @@ export interface BendingGeometry {
   columnWidth: number;    // Kolumnens bredd i pixlar (lika stor som en ringhöjd)
   referenceColumnWidth: number; // Veckans cellbredd vid zoom 1 (normalstor ruta)
   columnsAround: number;  // Antal kolumner runt hela hjulet
+  /** Hjulets rotation i radianer; flyttar brytningen/gapet. */
+  rotation: number;
   Xc: number;
   Yc: number;
   kappa: number;
@@ -51,6 +53,27 @@ export const MIN_ZOOM = 1.0;
 export const MAX_ZOOM = 4.5;
 const UNROLL_START_ZOOM = 1.05;
 const UNROLL_END_ZOOM = 2.4;
+
+const SPAN_UNIT_DAYS: Record<string, number> = {
+  min: 1 / 1440,
+  m: 1 / 1440,
+  h: 1 / 24,
+  d: 1,
+  w: 7,
+  mo: 30,
+  y: WHEEL_SPAN_DAYS,
+};
+
+/** Tolkning av hjulets period, t.ex. "1y", "6mo", "1w", "1d" eller "12h". */
+export function parseWheelSpanDays(span: string | undefined): number {
+  if (!span) return WHEEL_SPAN_DAYS;
+  const match = span.trim().match(/^(\d+(?:\.\d+)?)\s*(min|mo|m|h|d|w|y)$/i);
+  if (!match) return WHEEL_SPAN_DAYS;
+
+  const amount = Number(match[1]);
+  const days = amount * SPAN_UNIT_DAYS[match[2].toLowerCase()];
+  return Number.isFinite(days) && days > 0 ? days : WHEEL_SPAN_DAYS;
+}
 
 /** Vecka = 7 dygnsringar, dag och timme = 1 ring (rutan är hela dygnet/timmen). */
 export function getCalendarLayout(calendar: CalendarSpec = { columnUnit: 'week' }): CalendarLayout {
@@ -96,10 +119,16 @@ export function computeWheelZoomTarget(currentZoom: number, deltaY: number): num
   );
 }
 
-export function computeCurvature(zoom: number): number {
-  if (zoom <= UNROLL_START_ZOOM) return 1;
-  if (zoom >= UNROLL_END_ZOOM) return 0;
-  const t = (zoom - UNROLL_START_ZOOM) / (UNROLL_END_ZOOM - UNROLL_START_ZOOM);
+export function computeCurvature(
+  zoom: number,
+  unrollStart = UNROLL_START_ZOOM,
+  unrollEnd = UNROLL_END_ZOOM
+): number {
+  const start = Math.max(MIN_ZOOM, Math.min(unrollStart, unrollEnd));
+  const end = Math.max(start + 1e-3, Math.max(unrollStart, unrollEnd));
+  if (zoom <= start) return 1;
+  if (zoom >= end) return 0;
+  const t = (zoom - start) / (end - start);
   return 1 - t * t * (3 - 2 * t);
 }
 
@@ -111,19 +140,24 @@ export function getBendingGeometry(
 ): BendingGeometry {
   const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.zoom));
   const baseOuter = Math.min(width, height) * 0.48;
-  const k = computeCurvature(zoom);
+  const k = computeCurvature(zoom, calendar.unrollStart, calendar.unrollEnd);
   const { columnMs, cellMs, rings } = getCalendarLayout(calendar);
 
-  // Hjulet ska alltid visa ett helt år när det är utzoomat. Antalet kolumner runt
-  // cirkeln blir därför år / kolumnlängd (veckor, dygn eller timmar).
+  // Hjulet visar den valda perioden (standard ett år). Antalet kolumner runt
+  // cirkeln blir period / kolumnlängd (veckor, dygn eller timmar).
   const columnDays = columnMs / MS_PER_DAY;
-  const columnsAround = WHEEL_SPAN_DAYS / columnDays;
+  const spanDays = parseWheelSpanDays(calendar.span);
+  const columnsAround = Math.max(2, spanDays / columnDays);
   const weekColumnWidth = baseOuter * 0.04; // veckans cellbredd vid zoom 1
   const baseColumnWidth = weekColumnWidth * (COLUMNS_AROUND_WEEK / columnsAround);
 
-  // Vid maxzoom ska alla kolumnenheter vara MAX_ZOOM gånger större än vid zoom 1,
-  // så att zoomningen både magnifierar och böjer ut hjulet.
-  const targetColumnWidth = weekColumnWidth * MAX_ZOOM;
+  // Vid maxzoom ska alla kolumnenheter vara minst MAX_ZOOM gånger större än vid
+  // zoom 1, så att zoomningen både magnifierar och böjer ut hjulet. Korta
+  // perioder har redan breda kolumner och får då en egen, större målbredd.
+  const targetColumnWidth = Math.max(
+    weekColumnWidth * MAX_ZOOM,
+    baseColumnWidth * MAX_ZOOM
+  );
   const zoomExponent = Math.log(targetColumnWidth / baseColumnWidth) / Math.log(MAX_ZOOM);
 
   const columnWidth = baseColumnWidth * Math.pow(zoom, zoomExponent);
@@ -158,11 +192,14 @@ export function getBendingGeometry(
     calendar.columnUnit === 'week'
       ? COLUMNS_AROUND_WEEK * targetColumnWidth
       : COLUMNS_AROUND_WEEK * weekColumnWidth * 2;
-  const yearArcLength = Math.min(columnsAround * columnWidth, arcCap);
+  const spanArcLength = Math.min(columnsAround * columnWidth, arcCap);
   const pixelsPerDay = (columnWidth / columnMs) * MS_PER_DAY;
 
-  const kappa = (2 * Math.PI * k) / yearArcLength;
+  const kappa = (2 * Math.PI * k) / spanArcLength;
   const Xc = width * 0.5;
+  // Brytningen definieras som gapets mitt, i grader medurs från toppen.
+  // Standard 180° = nederst, vilket är hjulets nuvarande årsskarv.
+  const rotation = (((calendar.breakAngle ?? 180) - 180) * Math.PI) / 180;
 
   // Bandets överkant placeras direkt (Yc - band = top). Så länge hjulet får
   // plats sitter det centrerat; när det vuxit förbi skärmen låser vi överkanten
@@ -188,6 +225,7 @@ export function getBendingGeometry(
       columnWidth,
       referenceColumnWidth: weekColumnWidth,
       columnsAround,
+      rotation: 0,
       Xc,
       Yc,
       kappa: 0,
@@ -213,6 +251,7 @@ export function getBendingGeometry(
     columnWidth,
     referenceColumnWidth: weekColumnWidth,
     columnsAround,
+    rotation,
     Xc,
     Yc,
     kappa,
@@ -230,26 +269,17 @@ export function projectPoint(x: number, y: number, geom: BendingGeometry): Scree
     };
   }
 
-  const kx = geom.kappa * x;
-  if (Math.abs(kx) < 1e-4) {
-    const sinOverK = x * (1 - (kx * kx) / 6);
-    const oneMinusCosOverK = 0.5 * geom.kappa * x * x;
-    return {
-      sx: geom.Xc + sinOverK + y * Math.sin(kx),
-      sy: geom.Yc + oneMinusCosOverK - y * Math.cos(kx),
-    };
-  }
-
+  const angle = geom.kappa * x + geom.rotation;
   const radius = geom.R + y;
   return {
-    sx: geom.cx + radius * Math.sin(kx),
-    sy: geom.cy - radius * Math.cos(kx),
+    sx: geom.cx + radius * Math.sin(angle),
+    sy: geom.cy - radius * Math.cos(angle),
   };
 }
 
 export function toCanvasAngle(x: number, geom: BendingGeometry): number {
   if (!geom.isPolar) return 0;
-  return geom.kappa * x - Math.PI / 2;
+  return geom.kappa * x - Math.PI / 2 + geom.rotation;
 }
 
 export function unprojectPoint(
@@ -268,7 +298,8 @@ export function unprojectPoint(
   const dx = sx - geom.cx;
   const dy = geom.cy - sy;
   const r = Math.hypot(dx, dy);
-  let theta = Math.atan2(dx, dy);
+  let theta = Math.atan2(dx, dy) - geom.rotation;
+  theta = Math.atan2(Math.sin(theta), Math.cos(theta));
 
   const maxTheta = Math.PI * geom.curvature;
   if (Math.abs(theta) > maxTheta + 0.05) {

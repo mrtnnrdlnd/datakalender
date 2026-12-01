@@ -8,8 +8,10 @@ import {
   getBendingGeometry,
   MAX_ZOOM,
   MIN_ZOOM,
+  parseWheelSpanDays,
   projectPoint,
   unprojectPoint,
+  WHEEL_SPAN_DAYS,
 } from '../../viz/projection';
 
 describe('Bending year wheel projection & rotation', () => {
@@ -61,6 +63,66 @@ describe('Bending year wheel projection & rotation', () => {
 
     expect(computeCurvature(1.0)).toBe(1);
     expect(computeCurvature(3.5)).toBe(0);
+  });
+});
+
+describe('Hjulets period, upprullning och brytning', () => {
+  it('tolkar perioder', () => {
+    expect(parseWheelSpanDays(undefined)).toBe(WHEEL_SPAN_DAYS);
+    expect(parseWheelSpanDays('1d')).toBe(1);
+    expect(parseWheelSpanDays('12h')).toBe(0.5);
+    expect(parseWheelSpanDays('1w')).toBe(7);
+    expect(parseWheelSpanDays('6mo')).toBe(180);
+    expect(parseWheelSpanDays('1y')).toBe(WHEEL_SPAN_DAYS);
+    expect(parseWheelSpanDays('nope')).toBe(WHEEL_SPAN_DAYS);
+  });
+
+  it('visar ett dygn som 24 timkolumner och zoomar in dem', () => {
+    const base = getBendingGeometry(
+      400,
+      800,
+      { zoom: 1 },
+      { columnUnit: 'hour', span: '1d' }
+    );
+    const zoomed = getBendingGeometry(
+      400,
+      800,
+      { zoom: MAX_ZOOM },
+      { columnUnit: 'hour', span: '1d' }
+    );
+
+    expect(base.columnsAround).toBe(24);
+    expect(zoomed.columnWidth).toBeGreaterThan(base.columnWidth);
+  });
+
+  it('låter unrollStart/unrollEnd styra när hjulet öppnas', () => {
+    expect(computeCurvature(1.8, 2, 3)).toBe(1);
+    expect(computeCurvature(2.5, 2, 3)).toBeGreaterThan(0);
+    expect(computeCurvature(2.5, 2, 3)).toBeLessThan(1);
+    expect(computeCurvature(3.2, 2, 3)).toBe(0);
+  });
+
+  it('roterar hjulet så att brytningen hamnar på vald vinkel', () => {
+    const geom = getBendingGeometry(
+      400,
+      800,
+      { zoom: 1 },
+      { columnUnit: 'week', breakAngle: 90 }
+    );
+    expect(geom.rotation).toBeCloseTo(-Math.PI / 2, 6);
+
+    const p = projectPoint(0, 0, geom);
+    expect(p.sx).toBeLessThan(geom.cx);
+
+    const inv = unprojectPoint(p.sx, p.sy, geom);
+    expect(inv).not.toBeNull();
+    expect(inv!.x).toBeCloseTo(0, 4);
+    expect(inv!.y).toBeCloseTo(0, 4);
+  });
+
+  it('behåller standardbrytningen nederst', () => {
+    const geom = getBendingGeometry(400, 800, { zoom: 1 });
+    expect(geom.rotation).toBe(0);
   });
 });
 

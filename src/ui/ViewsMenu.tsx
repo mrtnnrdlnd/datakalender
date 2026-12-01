@@ -1,8 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X, Plus, Trash2, Layers, Database } from 'lucide-react';
-import { CalendarColumnUnit } from '../core/schema';
+import { CalendarColumnUnit, CalendarSpec } from '../core/schema';
 import { allStreams, filterAtomsForStreams, toggleViewStream } from '../core/viewContext';
+import { parseWheelSpanDays } from '../viz/projection';
 import { useAppStore, useVisibleAtoms } from '../state/store';
+
+const SPAN_PATTERN = /^\d+(?:\.\d+)?\s*(min|mo|m|h|d|w|y)$/i;
 
 /**
  * Vymeny från vänster: allt som rör vyer — byta, skapa, byta namn, ta bort,
@@ -27,6 +30,17 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
 
   const visibleAtoms = useVisibleAtoms();
   const [streamDraft, setStreamDraft] = useState('');
+  const [spanDraft, setSpanDraft] = useState(calendar.span ?? '1y');
+  const [unrollStartDraft, setUnrollStartDraft] = useState(
+    String(calendar.unrollStart ?? 1.05)
+  );
+  const [unrollEndDraft, setUnrollEndDraft] = useState(String(calendar.unrollEnd ?? 2.4));
+
+  useEffect(() => {
+    setSpanDraft(calendar.span ?? '1y');
+    setUnrollStartDraft(String(calendar.unrollStart ?? 1.05));
+    setUnrollEndDraft(String(calendar.unrollEnd ?? 2.4));
+  }, [calendar.span, calendar.unrollStart, calendar.unrollEnd]);
 
   const activeView = views.find((view) => view.id === activeViewId);
 
@@ -60,6 +74,41 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
     setViewStreams(activeView.id, [...activeView.streams, stream]);
     setStreamDraft('');
   };
+
+  // Läs kalendern ur storen vid varje ändring, så att snabba ändringar i flera
+  // fält inte skriver över varandra med en gammal render.
+  const updateCalendar = (patch: Partial<CalendarSpec>) => {
+    const current = useAppStore.getState().calendar;
+    setCalendar({ ...current, ...patch });
+  };
+
+  const commitSpan = () => {
+    const value = spanDraft.trim();
+    if (!SPAN_PATTERN.test(value)) {
+      setSpanDraft(calendar.span ?? '1y');
+      return;
+    }
+    updateCalendar({ span: value });
+  };
+
+  const commitUnroll = (field: 'unrollStart' | 'unrollEnd', raw: string) => {
+    const parsed = Number(raw);
+    const fallback = field === 'unrollStart' ? 1.05 : 2.4;
+    const value = Number.isFinite(parsed) ? Math.max(1, Math.min(6, parsed)) : fallback;
+
+    if (field === 'unrollStart') {
+      setUnrollStartDraft(String(value));
+      updateCalendar({ unrollStart: value });
+    } else {
+      setUnrollEndDraft(String(value));
+      updateCalendar({ unrollEnd: value });
+    }
+  };
+
+  const spanDays = parseWheelSpanDays(calendar.span);
+  const columnDays = calendar.columnUnit === 'week' ? 7 : 1;
+  const tooFewColumns = spanDays / columnDays < 2;
+  const breakAngle = calendar.breakAngle ?? 180;
 
   return (
     <div className="fixed inset-0 z-50">
@@ -236,7 +285,7 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
             <select
               value={calendar.columnUnit}
               onChange={(e) =>
-                setCalendar({ columnUnit: e.target.value as CalendarColumnUnit })
+                updateCalendar({ columnUnit: e.target.value as CalendarColumnUnit })
               }
               className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
             >
@@ -245,9 +294,106 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
               <option value="hour">Timme – 1 ring per timme</option>
             </select>
             <p className="mt-1 text-[11px] text-zinc-500">
-              Utzoomad visar hjulet alltid ett helt år; kolumnenheten styr detaljnivån när du zoomar
-              in.
+              Kolumnenheten styr detaljnivån; perioden nedan bestämmer hur mycket hjulet omfattar.
             </p>
+
+            <label className="mt-3 block text-[11px] text-zinc-400" htmlFor="view-span">
+              Period
+            </label>
+            <input
+              id="view-span"
+              value={spanDraft}
+              list="view-span-presets"
+              onChange={(e) => setSpanDraft(e.target.value)}
+              onBlur={commitSpan}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
+              placeholder="1y"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
+            />
+            <datalist id="view-span-presets">
+              <option value="1y" />
+              <option value="6mo" />
+              <option value="3mo" />
+              <option value="1mo" />
+              <option value="2w" />
+              <option value="1w" />
+              <option value="1d" />
+              <option value="12h" />
+              <option value="6h" />
+            </datalist>
+            <p className="mt-1 text-[11px] text-zinc-500">Format: 1y, 6mo, 1w, 1d, 12h.</p>
+            {tooFewColumns && (
+              <p className="mt-1 text-[11px] text-amber-400">
+                Perioden ger mindre än två kolumner. Välj en mindre kolumnenhet (t.ex. Dygn för en
+                vecka eller Timme för ett dygn).
+              </p>
+            )}
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <label className="block text-[11px] text-zinc-400">
+                Upprullning start
+                <input
+                  type="number"
+                  min={1}
+                  max={6}
+                  step={0.1}
+                  value={unrollStartDraft}
+                  onChange={(e) => setUnrollStartDraft(e.target.value)}
+                  onBlur={() => commitUnroll('unrollStart', unrollStartDraft)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                  }}
+                  className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
+                />
+              </label>
+              <label className="block text-[11px] text-zinc-400">
+                Upprullning slut
+                <input
+                  type="number"
+                  min={1}
+                  max={6}
+                  step={0.1}
+                  value={unrollEndDraft}
+                  onChange={(e) => setUnrollEndDraft(e.target.value)}
+                  onBlur={() => commitUnroll('unrollEnd', unrollEndDraft)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                  }}
+                  className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
+                />
+              </label>
+            </div>
+            <p className="mt-1 text-[11px] text-zinc-500">
+              Zoom där hjulet börjar rätas ut respektive är helt uträtat. Högre värden håller ihop
+              hjulet längre.
+            </p>
+
+            <div className="mt-3">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] text-zinc-400" htmlFor="view-break-angle">
+                  Brytning
+                </label>
+                <span className="text-[11px] text-zinc-300">{breakAngle}°</span>
+              </div>
+              <input
+                id="view-break-angle"
+                type="range"
+                min={0}
+                max={360}
+                step={5}
+                value={breakAngle}
+                onChange={(e) => updateCalendar({ breakAngle: Number(e.target.value) })}
+                className="mt-1 w-full accent-sky-500"
+              />
+              <div className="flex justify-between text-[10px] text-zinc-500">
+                <span>0° överst</span>
+                <span>90° höger</span>
+                <span>180° nederst</span>
+                <span>270° vänster</span>
+              </div>
+            </div>
           </section>
 
           <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-[11px] text-zinc-500">

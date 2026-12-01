@@ -24,7 +24,7 @@ export function drawCurvedText(
 
   ctx.save();
   ctx.translate(pos.sx, pos.sy);
-  ctx.rotate(geom.kappa * x);
+  ctx.rotate(geom.kappa * x + geom.rotation);
   ctx.fillText(text, 0, 0);
   ctx.restore();
 }
@@ -83,7 +83,7 @@ export function drawCellLabels(
 
   ctx.save();
   ctx.translate(inner.sx, inner.sy);
-  ctx.rotate(geom.kappa * x);
+  ctx.rotate(geom.kappa * x + geom.rotation);
 
   for (const label of labels) {
     const font = `${label.bold ? '700' : '500'} ${fontSize}px ui-sans-serif, system-ui, sans-serif`;

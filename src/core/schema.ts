@@ -275,6 +275,32 @@ export const CalendarSpecSchema = z.object({
   columnUnit: CalendarColumnUnitSchema.default('week').describe(
     'Kolumnens tidsenhet: week = 7 dagar med 7 dygnsringar, day = 1 dag med 1 ring, hour = 1 timme med 1 ring.'
   ),
+  span: z
+    .string()
+    .optional()
+    .describe(
+      "Perioden som hjulet omfattar, t.ex. '1y' (standard), '6mo', '1w', '1d' eller '12h'. Välj columnUnit så att perioden blir flera kolumner runt hjulet, t.ex. span:'1d' + columnUnit:'hour'."
+    ),
+  unrollStart: z
+    .number()
+    .min(1)
+    .max(6)
+    .optional()
+    .describe('Zoom där hjulet börjar rätas ut (standard 1.05). Högre värde = hjulet sitter ihop längre.'),
+  unrollEnd: z
+    .number()
+    .min(1)
+    .max(6)
+    .optional()
+    .describe('Zoom där hjulet är helt uträtat (standard 2.4).'),
+  breakAngle: z
+    .number()
+    .min(0)
+    .max(360)
+    .optional()
+    .describe(
+      'Var brytningen/gapet hamnar i grader medurs från toppen (standard 180 = nederst). 0 = överst, 90 = höger, 270 = vänster.'
+    ),
   color: CalendarColorValueSchema.optional().describe(
     "Datumcellernas färg. Kortform: en kanal som sträng ('stream', 'tags.<namn>' eller ett metricnamn) eller en fast färg ('#facc15'). Full form: { by, colors, palette, range, min, max }. Utan color färgas cellerna automatiskt."
   ),
@@ -285,6 +311,10 @@ export type CalendarSpec = z.infer<typeof CalendarSpecSchema>;
 /** Kalenderändring i set_view: fält som utelämnas behåller vyns värden. color: null återställer automatik. */
 export const CalendarPatchSchema = z.object({
   columnUnit: CalendarColumnUnitSchema.optional(),
+  span: z.string().optional(),
+  unrollStart: z.number().min(1).max(6).optional(),
+  unrollEnd: z.number().min(1).max(6).optional(),
+  breakAngle: z.number().min(0).max(360).optional(),
   color: CalendarColorValueSchema.nullable().optional(),
 });
 

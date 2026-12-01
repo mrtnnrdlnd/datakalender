@@ -89,6 +89,28 @@ describe('ViewSpec', () => {
     expect(track?.unit).toBe('°C');
   });
 
+  it('tar emot period, upprullning och brytning i kalendern', () => {
+    const parsed = ViewSpecSchema.parse({
+      wheel: {
+        calendar: {
+          span: '1d',
+          columnUnit: 'hour',
+          unrollStart: 1.4,
+          unrollEnd: 3,
+          breakAngle: 90,
+        },
+      },
+    });
+
+    expect(parsed.wheel?.calendar).toMatchObject({
+      span: '1d',
+      columnUnit: 'hour',
+      unrollStart: 1.4,
+      unrollEnd: 3,
+      breakAngle: 90,
+    });
+  });
+
   it('tar emot en respons-transform för beräknade kurvor', () => {
     const parsed = ViewSpecSchema.parse({
       wheel: {
