@@ -119,6 +119,34 @@ export function computeWheelZoomTarget(currentZoom: number, deltaY: number): num
   );
 }
 
+/** Brytningsvinkel vid en zoomnivå; keyframes interpoleras och kläms vid ändarna. */
+export function resolveBreakAngle(calendar: CalendarSpec, zoom: number): number {
+  const keyframes = [...(calendar.breakAngleByZoom ?? [])]
+    .filter((keyframe) => Number.isFinite(keyframe.zoom) && Number.isFinite(keyframe.angle))
+    .sort((a, b) => a.zoom - b.zoom);
+
+  if (keyframes.length === 0) return calendar.breakAngle ?? 180;
+  if (zoom <= keyframes[0].zoom) return keyframes[0].angle;
+
+  const last = keyframes[keyframes.length - 1];
+  if (zoom >= last.zoom) return last.angle;
+
+  for (let i = 1; i < keyframes.length; i++) {
+    const a = keyframes[i - 1];
+    const b = keyframes[i];
+    if (zoom > b.zoom) continue;
+
+    const span = b.zoom - a.zoom;
+    if (span <= 1e-9) return b.angle;
+    const t = (zoom - a.zoom) / span;
+    // Gå kortaste vägen runt 360°, så att 350° → 10° blir 0° och inte 180°.
+    const delta = ((b.angle - a.angle + 540) % 360) - 180;
+    return (a.angle + delta * t + 360) % 360;
+  }
+
+  return last.angle;
+}
+
 export function computeCurvature(
   zoom: number,
   unrollStart = UNROLL_START_ZOOM,
@@ -198,8 +226,9 @@ export function getBendingGeometry(
   const kappa = (2 * Math.PI * k) / spanArcLength;
   const Xc = width * 0.5;
   // Brytningen definieras som gapets mitt, i grader medurs från toppen.
-  // Standard 180° = nederst, vilket är hjulets nuvarande årsskarv.
-  const rotation = (((calendar.breakAngle ?? 180) - 180) * Math.PI) / 180;
+  // Standard 180° = nederst. breakAngleByZoom interpoleras per zoomnivå.
+  const breakAngle = resolveBreakAngle(calendar, zoom);
+  const rotation = ((breakAngle - 180) * Math.PI) / 180;
 
   // Bandets överkant placeras direkt (Yc - band = top). Så länge hjulet får
   // plats sitter det centrerat; när det vuxit förbi skärmen låser vi överkanten

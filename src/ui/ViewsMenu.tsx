@@ -2,10 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X, Plus, Trash2, Layers, Database } from 'lucide-react';
 import { CalendarColumnUnit, CalendarSpec } from '../core/schema';
 import { allStreams, filterAtomsForStreams, toggleViewStream } from '../core/viewContext';
-import { parseWheelSpanDays } from '../viz/projection';
+import { parseWheelSpanDays, resolveBreakAngle } from '../viz/projection';
 import { useAppStore, useVisibleAtoms } from '../state/store';
 
 const SPAN_PATTERN = /^\d+(?:\.\d+)?\s*(min|mo|m|h|d|w|y)$/i;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
 
 /**
  * Vymeny från vänster: allt som rör vyer — byta, skapa, byta namn, ta bort,
@@ -25,6 +29,7 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
   const setViewStreams = useAppStore((s) => s.setViewStreams);
   const allAtoms = useAppStore((s) => s.atoms);
   const calendar = useAppStore((s) => s.calendar);
+  const cameraZoom = useAppStore((s) => s.camera.zoom);
   const setCalendar = useAppStore((s) => s.setCalendar);
   const loadDemoData = useAppStore((s) => s.loadDemoData);
 
@@ -105,10 +110,56 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
     }
   };
 
+  const addBreakKeyframe = () => {
+    const current = useAppStore.getState().calendar;
+    const list = [...(current.breakAngleByZoom ?? [])];
+    const zoom = clamp(Number(cameraZoom.toFixed(2)), 1, 6);
+    const angle = resolveBreakAngle(current, zoom);
+    const existing = list.findIndex((keyframe) => Math.abs(keyframe.zoom - zoom) < 1e-3);
+
+    if (existing >= 0) list[existing] = { zoom, angle };
+    else list.push({ zoom, angle });
+    list.sort((a, b) => a.zoom - b.zoom);
+    setCalendar({ ...current, breakAngleByZoom: list });
+  };
+
+  const commitBreakKeyframe = (
+    index: number,
+    field: 'zoom' | 'angle',
+    raw: string
+  ) => {
+    const current = useAppStore.getState().calendar;
+    const list = [...(current.breakAngleByZoom ?? [])];
+    const existing = list[index];
+    if (!existing) return undefined;
+
+    const parsed = Number(raw);
+    const value = Number.isFinite(parsed)
+      ? field === 'zoom'
+        ? clamp(parsed, 1, 6)
+        : clamp(parsed, 0, 360)
+      : existing[field];
+    list[index] = { ...existing, [field]: value };
+    setCalendar({ ...current, breakAngleByZoom: list });
+    return value;
+  };
+
+  const removeBreakKeyframe = (index: number) => {
+    const current = useAppStore.getState().calendar;
+    const list = [...(current.breakAngleByZoom ?? [])];
+    list.splice(index, 1);
+    setCalendar({
+      ...current,
+      breakAngleByZoom: list.length > 0 ? list : undefined,
+    });
+  };
+
   const spanDays = parseWheelSpanDays(calendar.span);
   const columnDays = calendar.columnUnit === 'week' ? 7 : 1;
   const tooFewColumns = spanDays / columnDays < 2;
   const breakAngle = calendar.breakAngle ?? 180;
+  const breakKeyframes = calendar.breakAngleByZoom ?? [];
+  const hasBreakKeyframes = breakKeyframes.length > 0;
 
   return (
     <div className="fixed inset-0 z-50">
@@ -385,7 +436,8 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
                 step={5}
                 value={breakAngle}
                 onChange={(e) => updateCalendar({ breakAngle: Number(e.target.value) })}
-                className="mt-1 w-full accent-sky-500"
+                disabled={hasBreakKeyframes}
+                className="mt-1 w-full accent-sky-500 disabled:opacity-40"
               />
               <div className="flex justify-between text-[10px] text-zinc-500">
                 <span>0° överst</span>
@@ -393,6 +445,84 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
                 <span>180° nederst</span>
                 <span>270° vänster</span>
               </div>
+            </div>
+
+            <div className="mt-3 rounded-xl border border-zinc-800 bg-zinc-950/40 p-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-zinc-400">Brytning per zoom</span>
+                <button
+                  type="button"
+                  onClick={addBreakKeyframe}
+                  className="rounded-lg border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800"
+                  title="Lägg till en brytningsvinkel vid aktuell zoom"
+                >
+                  + {cameraZoom.toFixed(1)}x
+                </button>
+              </div>
+
+              {hasBreakKeyframes ? (
+                <>
+                  <div className="mt-2 grid grid-cols-[1fr_1fr_auto] gap-2 text-[10px] text-zinc-500">
+                    <span>Zoom</span>
+                    <span>Vinkel</span>
+                    <span />
+                  </div>
+                  <div className="space-y-2">
+                    {breakKeyframes.map((keyframe, index) => (
+                      <div key={index} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                        <input
+                          key={`zoom-${index}-${keyframe.zoom}`}
+                          type="number"
+                          min={1}
+                          max={6}
+                          step={0.1}
+                          defaultValue={keyframe.zoom}
+                          onBlur={(e) => {
+                            const value = commitBreakKeyframe(index, 'zoom', e.target.value);
+                            if (value !== undefined) e.target.value = String(value);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                          }}
+                          className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
+                        />
+                        <input
+                          key={`angle-${index}-${keyframe.angle}`}
+                          type="number"
+                          min={0}
+                          max={360}
+                          step={5}
+                          defaultValue={keyframe.angle}
+                          onBlur={(e) => {
+                            const value = commitBreakKeyframe(index, 'angle', e.target.value);
+                            if (value !== undefined) e.target.value = String(value);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                          }}
+                          className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeBreakKeyframe(index)}
+                          className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-red-400"
+                          title="Ta bort zoomnivån"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-1 text-[11px] text-zinc-500">
+                    Interpoleras linjärt (kortaste vägen); utanför ändarna gäller närmaste värde.
+                    Ersätter reglaget ovan.
+                  </p>
+                </>
+              ) : (
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  Utan zoomnivåer gäller reglaget ovan.
+                </p>
+              )}
             </div>
           </section>
 

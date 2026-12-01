@@ -267,6 +267,9 @@ export const useAppStore = create<AppState>()(
             ...(calendarPatch.breakAngle !== undefined
               ? { breakAngle: calendarPatch.breakAngle }
               : {}),
+            ...(calendarPatch.breakAngleByZoom !== undefined
+              ? { breakAngleByZoom: calendarPatch.breakAngleByZoom }
+              : {}),
             color:
               calendarPatch.color === null
                 ? undefined

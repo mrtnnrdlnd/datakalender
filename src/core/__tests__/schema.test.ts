@@ -111,6 +111,25 @@ describe('ViewSpec', () => {
     });
   });
 
+  it('tar emot brytning per zoom', () => {
+    const parsed = ViewSpecSchema.parse({
+      wheel: {
+        calendar: {
+          breakAngleByZoom: [
+            { zoom: 1, angle: 180 },
+            { zoom: 2.4, angle: 90 },
+          ],
+        },
+      },
+    });
+
+    expect(parsed.wheel?.calendar?.breakAngleByZoom).toHaveLength(2);
+    expect(parsed.wheel?.calendar?.breakAngleByZoom?.[1]).toMatchObject({
+      zoom: 2.4,
+      angle: 90,
+    });
+  });
+
   it('tar emot en respons-transform för beräknade kurvor', () => {
     const parsed = ViewSpecSchema.parse({
       wheel: {

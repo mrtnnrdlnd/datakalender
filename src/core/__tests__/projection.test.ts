@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { CalendarSpec } from '../schema';
 import {
   computeCurvature,
   computeDragDeltaDays,
@@ -10,6 +11,7 @@ import {
   MIN_ZOOM,
   parseWheelSpanDays,
   projectPoint,
+  resolveBreakAngle,
   unprojectPoint,
   WHEEL_SPAN_DAYS,
 } from '../../viz/projection';
@@ -123,6 +125,50 @@ describe('Hjulets period, upprullning och brytning', () => {
   it('behåller standardbrytningen nederst', () => {
     const geom = getBendingGeometry(400, 800, { zoom: 1 });
     expect(geom.rotation).toBe(0);
+  });
+
+  it('interpolerar brytningsvinkeln per zoom', () => {
+    const calendar: CalendarSpec = {
+      columnUnit: 'week',
+      breakAngleByZoom: [
+        { zoom: 1, angle: 180 },
+        { zoom: 3, angle: 90 },
+      ],
+    };
+
+    expect(resolveBreakAngle(calendar, 1)).toBeCloseTo(180, 6);
+    expect(resolveBreakAngle(calendar, 2)).toBeCloseTo(135, 6);
+    expect(resolveBreakAngle(calendar, 4)).toBeCloseTo(90, 6);
+    expect(resolveBreakAngle({ columnUnit: 'week' }, 2)).toBe(180);
+  });
+
+  it('går kortaste vägen runt 360 grader', () => {
+    const calendar: CalendarSpec = {
+      columnUnit: 'week',
+      breakAngleByZoom: [
+        { zoom: 1, angle: 350 },
+        { zoom: 3, angle: 10 },
+      ],
+    };
+
+    expect(resolveBreakAngle(calendar, 2)).toBeCloseTo(0, 6);
+  });
+
+  it('använder zoomens brytningsvinkel i geometrin', () => {
+    const geom = getBendingGeometry(
+      400,
+      800,
+      { zoom: 2 },
+      {
+        columnUnit: 'week',
+        breakAngleByZoom: [
+          { zoom: 1, angle: 180 },
+          { zoom: 3, angle: 90 },
+        ],
+      }
+    );
+
+    expect(geom.rotation).toBeCloseTo(((135 - 180) * Math.PI) / 180, 5);
   });
 });
 
