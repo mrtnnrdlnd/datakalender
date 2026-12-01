@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { StateStorage } from 'zustand/middleware';
 import { Atom, AppView, CalendarSpec, GogLayer, ViewSpec } from '../core/schema';
+import { MS_PER_HOUR } from '../core/datetime';
 import { initDb, loadActiveAtoms, refreshDb } from '../core/db';
 import type { CellSelection, EventDraft } from '../core/eventDraft';
 import { seedDemoAtoms, syncWithGithub } from '../core/storage';
@@ -332,7 +333,7 @@ export const useAppStore = create<AppState>()(
         endMs:
           Number.isFinite(parsedEnd) && parsedEnd > startMs
             ? parsedEnd
-            : startMs + 3_600_000,
+            : startMs + MS_PER_HOUR,
         atom,
       },
       selectedAtom: atom,

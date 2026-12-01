@@ -1,7 +1,5 @@
 import { Atom } from './schema';
-
-const HOUR_MS = 3_600_000;
-const DAY_MS = 86_400_000;
+import { MS_PER_DAY as DAY_MS, MS_PER_HOUR as HOUR_MS } from './datetime';
 
 /** Deterministisk pseudo-slump i [0, 1) så att demodatan blir stabil mellan körningar. */
 function random01(seed: number): number {

@@ -1,18 +1,12 @@
 import { Atom, CalendarColor, CalendarColorValue, GogLayer } from '../../core/schema';
-import { channelValue, isColorLiteral, literalColorOf, metricField } from './channels';
-
-const PALETTE = [
-  '#38bdf8',
-  '#f472b6',
-  '#a3e635',
-  '#fb923c',
-  '#c084fc',
-  '#facc15',
-  '#2dd4bf',
-  '#fb7185',
-  '#60a5fa',
-  '#f97316',
-];
+import {
+  channelValue,
+  isCategoricalChannel,
+  isColorLiteral,
+  literalColorOf,
+  metricField,
+} from './channels';
+import { GOG_PALETTE, hexToRgb, paletteColor } from './colorScale';
 
 export interface DayColor {
   color: string;
@@ -31,31 +25,6 @@ interface StreamAggregate {
   metric?: string;
   temperatureSum: number;
   temperatureCount: number;
-}
-
-function hashString(text: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return Math.abs(hash);
-}
-
-function hexToRgb(hex: string): [number, number, number] | null {
-  let value = hex.trim().replace(/^#/, '');
-  if (value.length === 3) {
-    value = value
-      .split('')
-      .map((c) => c + c)
-      .join('');
-  }
-  if (!/^[0-9a-f]{6}$/i.test(value)) return null;
-  return [
-    parseInt(value.slice(0, 2), 16) / 255,
-    parseInt(value.slice(2, 4), 16) / 255,
-    parseInt(value.slice(4, 6), 16) / 255,
-  ];
 }
 
 function rgbToHsl(r: number, g: number, b: number): Hsl {
@@ -200,7 +169,7 @@ function colorMode(spec: CalendarColor | undefined): 'auto' | 'categorical' | 's
   if (!spec) return 'auto';
   const by = spec.by ?? spec.metric;
   if (by) {
-    return by === 'stream' || by.startsWith('tags.') ? 'categorical' : 'sequential';
+    return isCategoricalChannel(by) ? 'categorical' : 'sequential';
   }
   return spec.colors || spec.palette ? 'categorical' : 'auto';
 }
@@ -239,17 +208,17 @@ function computeCategoricalColors(
     if (literal) colorOverrides.set(layer.stream, literal);
   }
 
-  const palette = spec.palette && spec.palette.length > 0 ? spec.palette : PALETTE;
+  const palette = spec.palette && spec.palette.length > 0 ? spec.palette : GOG_PALETTE;
   const colorFor = (value: string): string => {
     const explicit = spec.colors?.[value] ?? spec.colors?.['*'];
     if (explicit) return explicit;
     if (spec.palette && spec.palette.length > 0) {
-      return spec.palette[hashString(value) % spec.palette.length];
+      return paletteColor(value, spec.palette);
     }
     if (by === 'stream') {
-      return colorOverrides.get(value) ?? palette[hashString(value) % palette.length];
+      return colorOverrides.get(value) ?? paletteColor(value, palette);
     }
-    return palette[hashString(value) % palette.length];
+    return paletteColor(value, palette);
   };
 
   const result = new Map<string, DayColor>();
@@ -340,22 +309,16 @@ function computeAutoColors(
   const colorOverrides = new Map<string, string>();
   const metricByStream = new Map<string, string>();
 
-  for (const layer of layers) {
+  for (const layer of activeLayer ? [...layers, activeLayer] : layers) {
     if (!layer.stream) continue;
     const literal = literalColorOf(layer.color);
     if (literal) colorOverrides.set(layer.stream, literal);
     const metric = metricField(layer);
     if (metric) metricByStream.set(layer.stream, metric);
   }
-  if (activeLayer?.stream) {
-    const literal = literalColorOf(activeLayer.color);
-    if (literal) colorOverrides.set(activeLayer.stream, literal);
-    const metric = metricField(activeLayer);
-    if (metric) metricByStream.set(activeLayer.stream, metric);
-  }
 
   const colorForStream = (stream: string): string =>
-    colorOverrides.get(stream) ?? PALETTE[hashString(stream) % PALETTE.length];
+    colorOverrides.get(stream) ?? paletteColor(stream);
 
   const perDay = new Map<string, Map<string, StreamAggregate>>();
   const temperatureRange = new Map<string, { min: number; max: number }>();
@@ -441,10 +404,7 @@ function computeAutoColors(
   for (const [dateKey, draft] of drafts) {
     const t = maxStrength > 0 ? draft.strength / maxStrength : 0;
     const rgb = hslToRgb(modulateHsl(mixHsl(draft.parts), t));
-    result.set(dateKey, {
-      color: rgbToHex(rgb),
-      textColor: relativeLuminance(rgb) > 0.12 ? '#09090b' : '#f8fafc',
-    });
+    result.set(dateKey, dayColorForRgb(rgb));
   }
 
   return result;

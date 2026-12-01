@@ -1,9 +1,9 @@
 import type { Atom, GogTrendTransform } from '../../core/schema';
+import { MS_PER_DAY } from '../../core/datetime';
 import { parseDurationMs } from './response';
 import { valueForAtom } from './wheelData';
 
-const DAY_MS = 86_400_000;
-const DEFAULT_WINDOW_MS = 7 * DAY_MS;
+const DEFAULT_WINDOW_MS = 7 * MS_PER_DAY;
 const DEFAULT_BANDWIDTH = 0.35;
 
 /** Ett råvärde i tiden; x är millisekunder. */

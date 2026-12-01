@@ -1,6 +1,5 @@
 import type { Atom, CalendarColumnUnit } from './schema';
-
-const HOUR_MS = 3_600_000;
+import { MS_PER_HOUR } from './datetime';
 
 /** Start och slut för en ny händelse, i epoch-millisekunder. */
 export interface EventDraft {
@@ -41,5 +40,5 @@ export function defaultEventRange(
         )
       : new Date(cell.getUTCFullYear(), cell.getUTCMonth(), cell.getUTCDate(), 9, 0, 0, 0);
 
-  return { startMs: start.getTime(), endMs: start.getTime() + HOUR_MS };
+  return { startMs: start.getTime(), endMs: start.getTime() + MS_PER_HOUR };
 }

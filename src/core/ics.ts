@@ -1,6 +1,5 @@
 import { Atom, AtomSchema, DataConnection } from './schema';
-
-const MS_PER_DAY = 86_400_000;
+import { MS_PER_DAY } from './datetime';
 // Återkommande händelser expanderas bara kring "nu" — årshjulet behöver inget mer,
 // och utan gräns skulle en evig RRULE fylla minnet.
 const RECURRENCE_LOOKBACK_DAYS = 90;

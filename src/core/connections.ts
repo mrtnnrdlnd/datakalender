@@ -6,7 +6,7 @@ import {
   SaveConnectionInput,
 } from './schema';
 import { appendAtoms } from './storage';
-import { querySql, refreshDb } from './db';
+import { queryStoredAtomRows, refreshDb } from './db';
 import { fetchExternalData, fetchExternalText } from './externalData';
 import {
   buildTombstoneAtom,
@@ -174,19 +174,9 @@ async function findStaleRows(
   keep: Set<string>
 ): Promise<StoredAtomRow[]> {
   try {
-    const rows = await querySql<StoredAtomRow>(`
-      SELECT
-        id,
-        stream,
-        strftime(start AT TIME ZONE 'UTC', '%Y-%m-%dT%H:%M:%SZ') AS start,
-        tz,
-        CAST(values AS VARCHAR) AS values,
-        CAST(tags AS VARCHAR) AS tags,
-        note
-      FROM active_atoms
-      WHERE stream = ${sqlString(connection.stream)}
-        AND json_extract_string(tags, '$.source') = ${sqlString(connection.id)}
-    `);
+    const rows = await queryStoredAtomRows(
+      `stream = ${sqlString(connection.stream)} AND json_extract_string(tags, '$.source') = ${sqlString(connection.id)}`
+    );
 
     return rows.filter((row) => !keep.has(row.id));
   } catch {

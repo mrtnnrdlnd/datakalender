@@ -3,7 +3,7 @@ import type { GogLayer } from '../../core/schema';
 import { BendingGeometry, projectPoint, viewCenterX } from '../projection';
 import type { WheelData } from './wheelData';
 import { drawDataLabels, drawValueAxis } from './annotations';
-import { colorChannelOf, colorScaleOf, isColorLiteral, literalColorOf } from './channels';
+import { colorScaleOf, hasCategoricalColorChannel, literalColorOf } from './channels';
 import {
   clipToColorInterval,
   colorForValue,
@@ -391,12 +391,7 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
       continue;
     }
 
-    const colorChannel = colorChannelOf(layer.color);
-    const isCategoricalChannel =
-      !!colorChannel &&
-      !isColorLiteral(colorChannel) &&
-      (colorChannel === 'stream' || colorChannel.startsWith('tags.'));
-    if (!isCategoricalChannel) continue;
+    if (!hasCategoricalColorChannel(layer.color)) continue;
 
     const entries = new Map<string, string>();
     for (const facet of entry.facets) {
@@ -416,12 +411,7 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
   const rowLayers = new Map<number, { id: string; color: string }[]>();
   for (const track of tracks) {
     const layer = track.data.layer;
-    const colorChannel = colorChannelOf(layer.color);
-    const hasColorChannel =
-      !!colorChannel &&
-      !isColorLiteral(colorChannel) &&
-      (colorChannel === 'stream' || colorChannel.startsWith('tags.'));
-    if (hasColorChannel || layer.facet || colorScaleOf(layer.color)) continue;
+    if (hasCategoricalColorChannel(layer.color) || layer.facet || colorScaleOf(layer.color)) continue;
 
     const list = rowLayers.get(track.trackIndex) ?? [];
     if (!list.some((entry) => entry.id === layer.id)) {

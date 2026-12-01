@@ -65,25 +65,14 @@ export function drawCellLabels(
   let lastFont = '';
   let lastColor = '';
 
-  if (!geom.isPolar) {
-    for (const label of labels) {
-      const font = `${label.bold ? '700' : '500'} ${fontSize}px ui-sans-serif, system-ui, sans-serif`;
-      if (font !== lastFont) {
-        ctx.font = font;
-        lastFont = font;
-      }
-      if (label.color !== lastColor) {
-        ctx.fillStyle = label.color;
-        lastColor = label.color;
-      }
-      ctx.fillText(label.text, inner.sx, inner.sy - label.y);
-    }
-    return;
+  if (geom.isPolar) {
+    ctx.save();
+    ctx.translate(inner.sx, inner.sy);
+    ctx.rotate(geom.kappa * (x + geom.panOffset) + geom.rotation);
   }
 
-  ctx.save();
-  ctx.translate(inner.sx, inner.sy);
-  ctx.rotate(geom.kappa * (x + geom.panOffset) + geom.rotation);
+  const baseX = geom.isPolar ? 0 : inner.sx;
+  const baseY = geom.isPolar ? 0 : inner.sy;
 
   for (const label of labels) {
     const font = `${label.bold ? '700' : '500'} ${fontSize}px ui-sans-serif, system-ui, sans-serif`;
@@ -95,8 +84,10 @@ export function drawCellLabels(
       ctx.fillStyle = label.color;
       lastColor = label.color;
     }
-    ctx.fillText(label.text, 0, -label.y);
+    ctx.fillText(label.text, baseX, baseY - label.y);
   }
 
-  ctx.restore();
+  if (geom.isPolar) {
+    ctx.restore();
+  }
 }

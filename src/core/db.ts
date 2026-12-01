@@ -5,6 +5,7 @@ import mvp_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?ur
 import duckdb_wasm_eh from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url';
 import eh_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url';
 import { Atom } from './schema';
+import type { StoredAtomRow } from './connectionMapping';
 import { readAllPartitions } from './storage';
 import { toPlainValue } from './json';
 
@@ -219,4 +220,20 @@ export async function loadActiveAtoms(): Promise<Atom[]> {
     updated_at: String(r.updated_at),
     deleted_at: null,
   }));
+}
+
+/** Hämtar aktiva rader i det format som `buildTombstoneAtom` behöver. */
+export async function queryStoredAtomRows(whereClause: string): Promise<StoredAtomRow[]> {
+  return querySql<StoredAtomRow>(`
+    SELECT
+      id,
+      stream,
+      strftime(start AT TIME ZONE 'UTC', '%Y-%m-%dT%H:%M:%SZ') AS start,
+      tz,
+      CAST(values AS VARCHAR) AS values,
+      CAST(tags AS VARCHAR) AS tags,
+      note
+    FROM active_atoms
+    WHERE ${whereClause}
+  `);
 }

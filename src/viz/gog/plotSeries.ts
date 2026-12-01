@@ -5,7 +5,15 @@ import type {
   GogTransform,
   GogTrendTransform,
 } from '../../core/schema';
-import { channelValue, colorChannelOf, isColorLiteral, metricField } from './channels';
+import { MS_PER_DAY } from '../../core/datetime';
+import {
+  channelValue,
+  colorChannelOf,
+  isCategoricalChannel,
+  isColorLiteral,
+  metricField,
+} from './channels';
+import { paletteColor } from './colorScale';
 import {
   createResponseModel,
   parseDurationMs,
@@ -56,26 +64,10 @@ export interface PlotSeriesContext {
   stride: number;
 }
 
-const PALETTE = [
-  '#38bdf8',
-  '#f472b6',
-  '#a3e635',
-  '#fb923c',
-  '#c084fc',
-  '#facc15',
-  '#2dd4bf',
-  '#fb7185',
-  '#60a5fa',
-  '#f97316',
-];
-
-const isCategoricalField = (field: string | undefined): boolean =>
-  !!field && (field === 'stream' || field.startsWith('tags.'));
-
 const isMetricField = (field: string | undefined, atoms: Atom[]): boolean =>
   !!field &&
   !isColorLiteral(field) &&
-  !isCategoricalField(field) &&
+  !isCategoricalChannel(field) &&
   atoms.some((atom) => typeof atom.values[field] === 'number');
 
 function aggregateValue(
@@ -101,9 +93,7 @@ function aggregateValue(
 function groupColor(key: string, fixed: string | undefined): string {
   if (isColorLiteral(fixed)) return fixed!;
   if (!key) return '#facc15';
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0;
-  return PALETTE[Math.abs(hash) % PALETTE.length];
+  return paletteColor(key);
 }
 
 function uniqueValues(atoms: Atom[], field: string): string[] {
@@ -151,9 +141,9 @@ export function buildPlotSeries(
     : ctx.data.atoms;
   if (atoms.length === 0) return [];
 
-  const facetField = isCategoricalField(layer.facet) ? layer.facet : undefined;
+  const facetField = isCategoricalChannel(layer.facet) ? layer.facet : undefined;
   const colorChannel = colorChannelOf(layer.color);
-  const colorField = isCategoricalField(colorChannel) ? colorChannel : undefined;
+  const colorField = isCategoricalChannel(colorChannel) ? colorChannel : undefined;
   const colorMetric = isMetricField(colorChannel, atoms) ? colorChannel : undefined;
   const transform = layer.transform;
   const facetKeys = facetField ? uniqueValues(atoms, facetField) : [''];
@@ -221,7 +211,7 @@ function buildTrendPoints(
   // definierat ända ut i vyn.
   const marginMs =
     transform.method === 'movingAverage'
-      ? parseDurationMs(transform.window ?? '7d') ?? 7 * 86_400_000
+      ? parseDurationMs(transform.window ?? '7d') ?? 7 * MS_PER_DAY
       : 0;
   const points = trendPoints(atoms, metricField(layer), start - marginMs, end + marginMs);
   if (points.length === 0) return [];

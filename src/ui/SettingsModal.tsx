@@ -4,6 +4,7 @@ import { AppConfig, DEFAULT_MODELS, DataConnection, ReasoningLevel } from '../co
 import { getConfig, saveConfig } from '../core/storage';
 import { deleteDemoAtoms } from '../core/demoActions';
 import { testProviderConnection } from '../core/providers';
+import { hostOf } from '../core/externalData';
 import { REASONING_LABELS } from '../core/reasoning';
 import {
   deleteConnection,
@@ -103,14 +104,6 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
   };
 
   const reloadConnections = async () => setConnections(await getConnections());
-
-  const connectionHost = (url: string): string => {
-    try {
-      return new URL(url.trim().replace(/^webcals?:\/\//i, 'https://')).host;
-    } catch {
-      return url;
-    }
-  };
 
   const handleRunConnection = async (connection: DataConnection) => {
     setBusyConnectionId(connection.id);
@@ -358,12 +351,12 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
                         <p className="truncate text-[11px] text-zinc-500">
                           {busyConnectionId === connection.id ? (
                             <span className="text-sky-300">
-                              Hämtar från {connectionHost(connection.url)}…
+                              Hämtar från {hostOf(connection.url)}…
                             </span>
                           ) : (
                             <>
                               {connection.kind === 'ics' ? 'kalender' : 'API'} ·{' '}
-                              {connection.stream} · {connectionHost(connection.url)} ·{' '}
+                              {connection.stream} · {hostOf(connection.url)} ·{' '}
                               {connection.intervalMinutes > 0
                                 ? `var ${connection.intervalMinutes} min`
                                 : 'manuell'}

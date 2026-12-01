@@ -1,17 +1,18 @@
 import type { Atom, GogResponseTransform } from '../../core/schema';
+import { MS_PER_DAY, MS_PER_HOUR } from '../../core/datetime';
 import { valueForAtom } from './wheelData';
 
 const LN2 = Math.LN2;
-const FALLBACK_HALF_LIFE_MS = 5 * 3_600_000;
+const FALLBACK_HALF_LIFE_MS = 5 * MS_PER_HOUR;
 const MAX_LAG_HALF_LIVES = 30;
 
 const UNIT_MS: Record<string, number> = {
   ms: 1,
   s: 1_000,
   m: 60_000,
-  h: 3_600_000,
-  d: 86_400_000,
-  w: 604_800_000,
+  h: MS_PER_HOUR,
+  d: MS_PER_DAY,
+  w: 7 * MS_PER_DAY,
 };
 
 /** Tolkning av varaktigheter som "5h", "42d" och "15m". */

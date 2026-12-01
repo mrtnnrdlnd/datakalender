@@ -22,6 +22,17 @@ export function literalColorOf(color: GogLayer['color']): string | undefined {
   return isColorLiteral(channel) ? channel : undefined;
 }
 
+/** Kategoriell kanal (stream eller tags.<namn>), till skillnad från numeriska metrics. */
+export function isCategoricalChannel(field: string | undefined): boolean {
+  return !!field && (field === 'stream' || field.startsWith('tags.'));
+}
+
+/** Sant när color-kanalen styr serieindelning via en kategoriell kanal (stream/tags). */
+export function hasCategoricalColorChannel(color: GogLayer['color']): boolean {
+  const channel = colorChannelOf(color);
+  return !!channel && !isColorLiteral(channel) && isCategoricalChannel(channel);
+}
+
 /** Läser en Plot-kanal ur en atom: stream, tags.<namn> eller ett metricnamn. */
 export function channelValue(
   atom: Atom,

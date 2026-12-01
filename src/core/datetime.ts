@@ -1,3 +1,6 @@
+export const MS_PER_HOUR = 3_600_000;
+export const MS_PER_DAY = 86_400_000;
+
 /**
  * Gör om agentens datumindata till full ISO 8601.
  * - "2026-01-01" tolkas som midnatt UTC (kalenderns dygnsceller är UTC-baserade)

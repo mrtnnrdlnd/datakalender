@@ -1,4 +1,7 @@
 import type { CalendarSpec } from '../core/schema';
+import { MS_PER_DAY, MS_PER_HOUR } from '../core/datetime';
+
+export { MS_PER_DAY, MS_PER_HOUR };
 
 export interface WheelCamera {
   zoom: number; // 1.0 = slutet 360° årshjul (k=1), >= 3.2 = helt uträtad tidslinje (k=0)
@@ -55,8 +58,6 @@ export interface LocalCoords {
   y: number; // pixlar radiellt utåt / uppåt från söndagsringen
 }
 
-export const MS_PER_HOUR = 3_600_000;
-export const MS_PER_DAY = 86_400_000;
 export const WHEEL_SPAN_DAYS = 368; // 52 veckor + ~0.5 veckas årsskarv
 export const COLUMNS_AROUND_WEEK = WHEEL_SPAN_DAYS / 7;
 export const MIN_ZOOM = 1.0;

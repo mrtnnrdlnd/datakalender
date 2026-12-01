@@ -1,12 +1,13 @@
 import React, { useEffect } from 'react';
 import { CalendarPlus, Pencil, X } from 'lucide-react';
 import type { Atom } from '../core/schema';
+import { MS_PER_HOUR } from '../core/datetime';
 import { useAppStore } from '../state/store';
 
 function cellLabel(startMs: number, endMs: number): string {
   const start = new Date(startMs);
   const date = start.toLocaleDateString('sv-SE', { dateStyle: 'medium', timeZone: 'UTC' });
-  if (endMs - startMs > 3_600_000) return date;
+  if (endMs - startMs > MS_PER_HOUR) return date;
 
   const hour = String(start.getUTCHours()).padStart(2, '0');
   return `${date} kl. ${hour}:00`;

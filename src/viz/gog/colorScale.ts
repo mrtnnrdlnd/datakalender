@@ -11,6 +11,34 @@ export interface ColorInterval {
   color: string;
 }
 
+export const GOG_PALETTE = [
+  '#38bdf8',
+  '#f472b6',
+  '#a3e635',
+  '#fb923c',
+  '#c084fc',
+  '#facc15',
+  '#2dd4bf',
+  '#fb7185',
+  '#60a5fa',
+  '#f97316',
+];
+
+function hashKey(text: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash);
+}
+
+/** Deterministisk färg ur paletten (eller egen palett) för en kategorinyckel. */
+export function paletteColor(key: string, palette: string[] = GOG_PALETTE): string {
+  const active = palette.length > 0 ? palette : GOG_PALETTE;
+  return active[hashKey(key) % active.length];
+}
+
 const DEFAULT_THRESHOLDS = [0];
 const DEFAULT_RANGE = ['#3b82f6', '#ef4444'];
 const CLIP_STEPS = 64;
@@ -187,7 +215,7 @@ export function mixHex(from: string, to: string, t: number): string {
   return `#${channel(0)}${channel(1)}${channel(2)}`;
 }
 
-function hexToRgb(value: string): [number, number, number] | null {
+export function hexToRgb(value: string): [number, number, number] | null {
   let hex = value.trim().replace(/^#/, '');
   if (hex.length === 3) {
     hex = hex

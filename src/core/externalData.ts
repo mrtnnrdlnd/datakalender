@@ -19,9 +19,14 @@ const HTTP_REASONS: Record<number, string> = {
   504: 'En gateway eller proxy fick timeout från servern.',
 };
 
-function hostOf(url: string): string {
+/** Byter webcal:// mot https:// så att kalenderlänkar kan hämtas med fetch. */
+export function normalizeExternalUrl(url: string): string {
+  return url.trim().replace(/^webcals?:\/\//i, 'https://');
+}
+
+export function hostOf(url: string): string {
   try {
-    return new URL(url.trim().replace(/^webcals?:\/\//i, 'https://')).host;
+    return new URL(normalizeExternalUrl(url)).host;
   } catch {
     return url;
   }
@@ -190,7 +195,7 @@ async function requestText(
   let target: URL;
   try {
     // Kalenderlänkar kopieras ofta som webcal:// — samma resurs över https.
-    target = new URL(url.trim().replace(/^webcals?:\/\//i, 'https://'));
+    target = new URL(normalizeExternalUrl(url));
   } catch {
     return { ok: false, url, error: 'Ogiltig URL.' };
   }

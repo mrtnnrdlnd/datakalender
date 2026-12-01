@@ -10,6 +10,8 @@ import {
   getCalendarLayout,
   MAX_ZOOM,
   MIN_ZOOM,
+  MS_PER_DAY,
+  MS_PER_HOUR,
   rotateScreenPoint,
   unprojectPoint,
 } from './projection';
@@ -17,7 +19,6 @@ import { renderBendingWheel } from './gog/marks.canvas';
 import type { RenderedHitBox } from './gog/types';
 import { prepareWheelData } from './gog/wheelData';
 
-const MS_PER_DAY = 86_400_000;
 const FRICTION_PER_MS = 0.0042;
 const MIN_INERTIA_VELOCITY = 0.0005;
 
@@ -264,14 +265,14 @@ export const BendingWheelCanvas: React.FC = () => {
           const startMs = hit.cellStartMs ?? Date.parse(first.start);
           const endMs =
             hit.cellEndMs ??
-            (first.end ? Date.parse(first.end) : startMs + 3_600_000);
+            (first.end ? Date.parse(first.end) : startMs + MS_PER_HOUR);
           openCellSelection(hit.atoms, startMs, endMs);
           return;
         }
         if (hit.atom) {
           // Grafpunkt utan kalendercell: visa samma listvy med en post.
           const startMs = Date.parse(hit.atom.start);
-          const endMs = hit.atom.end ? Date.parse(hit.atom.end) : startMs + 3_600_000;
+          const endMs = hit.atom.end ? Date.parse(hit.atom.end) : startMs + MS_PER_HOUR;
           openCellSelection([hit.atom], startMs, endMs);
           return;
         }
