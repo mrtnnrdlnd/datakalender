@@ -167,6 +167,39 @@ describe('buildPlotSeries', () => {
     expect(week?.colorValue).toBe(12);
   });
 
+  it('hämtar punkter kring vyens mitt när kameran panorerar', () => {
+    const calendarAtoms = [
+      atom('j1', 'A', '2026-06-01', 8, { value: 2 }),
+      atom('d1', 'A', '2026-12-01', 8, { value: 7 }),
+    ];
+    const layer: GogLayer = {
+      id: 'l',
+      mark: 'point',
+      y: 'value',
+      stream: 'A',
+      aggregate: 'none',
+      yTrack: 0,
+    };
+    const viewCenterTime = Date.UTC(2026, 11, 1, 12);
+
+    const facets = buildPlotSeries(layer, {
+      data: prepareWheelData(calendarAtoms, [layer], MS_DAY),
+      centerTime,
+      centerColumnMs: startOfColumnUtc(viewCenterTime, 'week'),
+      viewCenterTime,
+      columnMs: 7 * MS_DAY,
+      cellMs: MS_DAY,
+      rings: 7,
+      columnWidth: 10,
+      halfColumns: 4,
+      stride: 1,
+    });
+
+    const points = facets[0].groups[0].points;
+    expect(points).toHaveLength(1);
+    expect(points[0].value).toBe(7);
+  });
+
   it('använder end som x-kanal när den är vald', () => {
     const withEnd = [
       atom('e1', 'E', '2026-06-01', 8, { value: 2 }, '2026-06-02T08:00:00.000Z'),

@@ -21,6 +21,16 @@ export interface BendingGeometry {
   columnsAround: number;  // Antal kolumner runt hela hjulet
   /** Hjulets rotation i radianer; flyttar brytningen/gapet. */
   rotation: number;
+  /** Kameravinkel vid denna zoom (0–360°); 0 = kameran rakt ovanifrån. */
+  cameraAngle: number;
+  /** Kameravinkeln i radianer; roterar hela vyn medurs. */
+  cameraRotation: number;
+  /** Kalenderbandets mitt i den oroterade geometrin. */
+  viewCenter: ScreenPoint;
+  /** Kamerans plats på skärmen: bandets mitt efter kamerarörelsen. */
+  viewAnchor: ScreenPoint;
+  /** Tidspanorering i lokala pixlar; läggs på x i projektionen. */
+  panOffset: number;
   Xc: number;
   Yc: number;
   kappa: number;
@@ -119,32 +129,53 @@ export function computeWheelZoomTarget(currentZoom: number, deltaY: number): num
   );
 }
 
-/** Brytningsvinkel vid en zoomnivå; keyframes interpoleras och kläms vid ändarna. */
-export function resolveBreakAngle(calendar: CalendarSpec, zoom: number): number {
-  const keyframes = [...(calendar.breakAngleByZoom ?? [])]
+/** Vinkel vid en zoomnivå; keyframes interpoleras och kläms vid ändarna. */
+function resolveAngleKeyframes(
+  keyframes: CalendarSpec['breakAngleByZoom'],
+  zoom: number,
+  fallback: number
+): number {
+  const sorted = [...(keyframes ?? [])]
     .filter((keyframe) => Number.isFinite(keyframe.zoom) && Number.isFinite(keyframe.angle))
     .sort((a, b) => a.zoom - b.zoom);
 
-  if (keyframes.length === 0) return calendar.breakAngle ?? 180;
-  if (zoom <= keyframes[0].zoom) return keyframes[0].angle;
+  if (sorted.length === 0) return fallback;
+  if (zoom <= sorted[0].zoom) return sorted[0].angle;
 
-  const last = keyframes[keyframes.length - 1];
+  const last = sorted[sorted.length - 1];
   if (zoom >= last.zoom) return last.angle;
 
-  for (let i = 1; i < keyframes.length; i++) {
-    const a = keyframes[i - 1];
-    const b = keyframes[i];
+  for (let i = 1; i < sorted.length; i++) {
+    const a = sorted[i - 1];
+    const b = sorted[i];
     if (zoom > b.zoom) continue;
 
     const span = b.zoom - a.zoom;
     if (span <= 1e-9) return b.angle;
     const t = (zoom - a.zoom) / span;
     // Gå kortaste vägen runt 360°, så att 350° → 10° blir 0° och inte 180°.
-    const delta = ((b.angle - a.angle + 540) % 360) - 180;
+    let delta = ((b.angle - a.angle + 540) % 360) - 180;
+    // Exakt ett halvt varv är båda vägarna lika korta; välj framåt.
+    if (delta === -180) delta = 180;
     return (a.angle + delta * t + 360) % 360;
   }
 
   return last.angle;
+}
+
+/** Brytningsvinkel vid en zoomnivå (standard 180° = nederst). */
+export function resolveBreakAngle(calendar: CalendarSpec, zoom: number): number {
+  return resolveAngleKeyframes(calendar.breakAngleByZoom, zoom, calendar.breakAngle ?? 180);
+}
+
+/**
+ * Kameravinkel vid en zoomnivå: var kameran står runt hjulet.
+ * 0° = ovanifrån, 90° = till höger (veckorna går nedåt i bild), 180° =
+ * nederst, 270° = vänster. Tiden panorerar så att kameran ser en fjärdedels
+ * period framåt vid 90°.
+ */
+export function resolveCameraAngle(calendar: CalendarSpec, zoom: number): number {
+  return resolveAngleKeyframes(calendar.cameraAngleByZoom, zoom, 0);
 }
 
 export function computeCurvature(
@@ -158,6 +189,49 @@ export function computeCurvature(
   if (zoom >= end) return 0;
   const t = (zoom - start) / (end - start);
   return 1 - t * t * (3 - 2 * t);
+}
+
+/**
+ * Kamerans plats på skärmen: kalenderbandets mitt flyttas ut mot den valda
+ * sidan av vyn (90° = höger). Vid zoom 1 (blend = 0) ligger hjulet kvar
+ * centrerat; ju mer hjulet rätas ut, desto längre ut mot kanten flyttas
+ * bandet. Grafspårets tjocklek räknas in så att det får plats innanför kanten.
+ */
+function cameraAnchor(
+  viewCenter: ScreenPoint,
+  width: number,
+  height: number,
+  calThickness: number,
+  plotThickness: number,
+  rotation: number,
+  cameraRotation: number,
+  blend: number
+): ScreenPoint {
+  if (cameraRotation === 0 || blend <= 0) return viewCenter;
+
+  const origin = { sx: width / 2, sy: height / 2 };
+  const angle = rotation + cameraRotation;
+  const dir = { sx: Math.sin(angle), sy: -Math.cos(angle) };
+  const tx =
+    dir.sx > 1e-9
+      ? (width - origin.sx) / dir.sx
+      : dir.sx < -1e-9
+        ? -origin.sx / dir.sx
+        : Infinity;
+  const ty =
+    dir.sy > 1e-9
+      ? (height - origin.sy) / dir.sy
+      : dir.sy < -1e-9
+        ? -origin.sy / dir.sy
+        : Infinity;
+  const edge = Math.min(tx, ty);
+  const margin = Math.min(width, height) * 0.02;
+  // Hela bandet (kalender + graf) ska rymmas innanför kanten.
+  const fitDistance = Math.max(0, edge - calThickness / 2 - plotThickness - margin);
+  const distance = Math.hypot(viewCenter.sx - origin.sx, viewCenter.sy - origin.sy);
+  const target = Math.min(distance, fitDistance);
+  const t = distance + (target - distance) * blend;
+  return { sx: origin.sx + dir.sx * t, sy: origin.sy + dir.sy * t };
 }
 
 export function getBendingGeometry(
@@ -223,6 +297,15 @@ export function getBendingGeometry(
   const spanArcLength = Math.min(columnsAround * columnWidth, arcCap);
   const pixelsPerDay = (columnWidth / columnMs) * MS_PER_DAY;
 
+  // Kameran kopplas in i takt med att hjulet rätas ut (blend 0 vid zoom 1,
+  // 1 när det är helt uträtat). Då står hjulet stilla centrerat vid zoom 1 och
+  // kameran glider mjukt ut till vald sida utan hopp.
+  const cameraAngle = resolveCameraAngle(calendar, zoom);
+  const cameraBlend = 1 - k;
+  const effectiveCameraAngle = cameraAngle * cameraBlend;
+  const cameraRotation = (effectiveCameraAngle * Math.PI) / 180;
+  const panOffset = -(effectiveCameraAngle / 360) * spanArcLength;
+
   const kappa = (2 * Math.PI * k) / spanArcLength;
   const Xc = width * 0.5;
   // Brytningen definieras som gapets mitt, i grader medurs från toppen.
@@ -255,6 +338,20 @@ export function getBendingGeometry(
       referenceColumnWidth: weekColumnWidth,
       columnsAround,
       rotation: 0,
+      cameraAngle,
+      cameraRotation,
+      viewCenter: { sx: Xc, sy: Yc - calThickness / 2 },
+      viewAnchor: cameraAnchor(
+        { sx: Xc, sy: Yc - calThickness / 2 },
+        width,
+        height,
+        calThickness,
+        plotThickness,
+        0,
+        cameraRotation,
+        cameraBlend
+      ),
+      panOffset,
       Xc,
       Yc,
       kappa: 0,
@@ -265,6 +362,13 @@ export function getBendingGeometry(
   }
 
   const R = 1 / kappa;
+  const cx = Xc;
+  const cy = Yc + R;
+  const viewRadius = R + calThickness / 2;
+  const viewCenter = {
+    sx: cx + viewRadius * Math.sin(rotation),
+    sy: cy - viewRadius * Math.cos(rotation),
+  };
   return {
     isPolar: true,
     width,
@@ -281,24 +385,39 @@ export function getBendingGeometry(
     referenceColumnWidth: weekColumnWidth,
     columnsAround,
     rotation,
+    cameraAngle,
+    cameraRotation,
+    viewCenter,
+    viewAnchor: cameraAnchor(
+      viewCenter,
+      width,
+      height,
+      calThickness,
+      plotThickness,
+      rotation,
+      cameraRotation,
+      cameraBlend
+    ),
+    panOffset,
     Xc,
     Yc,
     kappa,
     R,
-    cx: Xc,
-    cy: Yc + R,
+    cx,
+    cy,
   };
 }
 
 export function projectPoint(x: number, y: number, geom: BendingGeometry): ScreenPoint {
+  const localX = x + geom.panOffset;
   if (!geom.isPolar) {
     return {
-      sx: geom.Xc + x,
+      sx: geom.Xc + localX,
       sy: geom.Yc - y,
     };
   }
 
-  const angle = geom.kappa * x + geom.rotation;
+  const angle = geom.kappa * localX + geom.rotation;
   const radius = geom.R + y;
   return {
     sx: geom.cx + radius * Math.sin(angle),
@@ -308,7 +427,35 @@ export function projectPoint(x: number, y: number, geom: BendingGeometry): Scree
 
 export function toCanvasAngle(x: number, geom: BendingGeometry): number {
   if (!geom.isPolar) return 0;
-  return geom.kappa * x - Math.PI / 2 + geom.rotation;
+  return geom.kappa * (x + geom.panOffset) - Math.PI / 2 + geom.rotation;
+}
+
+/** Lokal x där vyens mitt ligger; 0 utan kameravinkel. */
+export function viewCenterX(geom: BendingGeometry): number {
+  return -geom.panOffset;
+}
+
+/**
+ * Roterar en skärmpunkt med kameravyn (medurs kring viewAnchor).
+ * inverse = true tar tillbaka en pekarposition till den oroterade geometrin.
+ */
+export function rotateScreenPoint(
+  point: ScreenPoint,
+  geom: BendingGeometry,
+  inverse = false
+): ScreenPoint {
+  if (geom.cameraRotation === 0) return point;
+  const angle = inverse ? -geom.cameraRotation : geom.cameraRotation;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const origin = inverse ? geom.viewAnchor : geom.viewCenter;
+  const target = inverse ? geom.viewCenter : geom.viewAnchor;
+  const dx = point.sx - origin.sx;
+  const dy = point.sy - origin.sy;
+  return {
+    sx: target.sx + dx * cos - dy * sin,
+    sy: target.sy + dx * sin + dy * cos,
+  };
 }
 
 export function unprojectPoint(
@@ -319,7 +466,7 @@ export function unprojectPoint(
 ): LocalCoords | null {
   if (!geom.isPolar) {
     return {
-      x: sx - geom.Xc,
+      x: sx - geom.Xc - geom.panOffset,
       y: geom.Yc - sy,
     };
   }
@@ -337,7 +484,7 @@ export function unprojectPoint(
   }
 
   return {
-    x: theta / geom.kappa,
+    x: theta / geom.kappa - geom.panOffset,
     y: r - geom.R,
   };
 }
@@ -363,44 +510,4 @@ export function computeDragDeltaDays(
   return -dx / geom.pixelsPerDay;
 }
 
-export function computeZoomCenterTime(
-  centerTime: number,
-  currentZoom: number,
-  nextZoom: number,
-  sx: number,
-  sy: number,
-  width: number,
-  height: number,
-  msPerDay = 86_400_000,
-  calendar: CalendarSpec = { columnUnit: 'week' }
-): number {
-  if (nextZoom <= currentZoom) {
-    return centerTime;
-  }
 
-  const geom0 = getBendingGeometry(width, height, { zoom: currentZoom }, calendar);
-  const geom1 = getBendingGeometry(width, height, { zoom: nextZoom }, calendar);
-  const local0 = unprojectPoint(sx, sy, geom0, false);
-
-  if (!local0 || local0.y < -16 || local0.y > geom0.calThickness + geom0.plotThickness + 24) {
-    return centerTime;
-  }
-
-  // Några pixlar från mitten är fortfarande samma kolumn; då ska varken hjulet
-  // vridas eller tidsaxeln panera när man zoomar.
-  if (Math.abs(local0.x) < 8) return centerTime;
-
-  if (!geom0.isPolar && !geom1.isPolar) {
-    const local1 = unprojectPoint(sx, sy, geom1, false);
-    if (!local1) return centerTime;
-    const cursorTime = centerTime + (local0.x / geom0.pixelsPerDay) * msPerDay;
-    return cursorTime - (local1.x / geom1.pixelsPerDay) * msPerDay;
-  }
-
-  const targetOffsetDays = local0.x / geom0.pixelsPerDay;
-  const zoomDeltaRatio = Math.max(0, (nextZoom - currentZoom) / Math.max(1, currentZoom));
-  const pull = Math.min(0.22, zoomDeltaRatio * 0.95);
-  const deltaDays = Math.max(-10, Math.min(10, targetOffsetDays * pull));
-
-  return centerTime + deltaDays * msPerDay;
-}

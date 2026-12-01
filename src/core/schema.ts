@@ -271,12 +271,12 @@ export type CalendarColor = z.infer<typeof CalendarColorSchema>;
 export const CalendarColorValueSchema = z.union([z.string(), CalendarColorSchema]);
 export type CalendarColorValue = z.infer<typeof CalendarColorValueSchema>;
 
-/** En brytningsvinkel vid en viss zoomnivå. */
-export const BreakAngleKeyframeSchema = z.object({
+/** En vinkel vid en viss zoomnivå (används av brytning och kamera). */
+export const AngleKeyframeSchema = z.object({
   zoom: z.number().min(1).max(6).describe('Zoomnivå.'),
-  angle: z.number().min(0).max(360).describe('Brytningsvinkel i grader medurs från toppen.'),
+  angle: z.number().min(0).max(360).describe('Vinkel i grader (0–360).'),
 });
-export type BreakAngleKeyframe = z.infer<typeof BreakAngleKeyframeSchema>;
+export type AngleKeyframe = z.infer<typeof AngleKeyframeSchema>;
 
 export const CalendarSpecSchema = z.object({
   columnUnit: CalendarColumnUnitSchema.default('week').describe(
@@ -309,10 +309,16 @@ export const CalendarSpecSchema = z.object({
       'Var brytningen/gapet hamnar i grader medurs från toppen (standard 180 = nederst). 0 = överst, 90 = höger, 270 = vänster.'
     ),
   breakAngleByZoom: z
-    .array(BreakAngleKeyframeSchema)
+    .array(AngleKeyframeSchema)
     .optional()
     .describe(
       'Brytningsvinkel per zoomnivå. Interpoleras linjärt (kortaste vägen) mellan punkterna och kläms vid ändarna; listan ersätter breakAngle.'
+    ),
+  cameraAngleByZoom: z
+    .array(AngleKeyframeSchema)
+    .optional()
+    .describe(
+      'Kameravinkel per zoomnivå (0–360° runt hjulet): 0° = kameran ovanifrån, 90° = kameran till höger (veckorna går nedåt i bild), 180° = nederst, 270° = vänster. Tiden panorerar så att kameran ser en fjärdedels period framåt vid 90°. Vid zoom 1 står hjulet alltid centrerat; kamerarörelsen ökar när hjulet rätas ut. Interpoleras linjärt (kortaste vägen) och kläms vid ändarna; [] återställer.'
     ),
   color: CalendarColorValueSchema.optional().describe(
     "Datumcellernas färg. Kortform: en kanal som sträng ('stream', 'tags.<namn>' eller ett metricnamn) eller en fast färg ('#facc15'). Full form: { by, colors, palette, range, min, max }. Utan color färgas cellerna automatiskt."
@@ -328,7 +334,8 @@ export const CalendarPatchSchema = z.object({
   unrollStart: z.number().min(1).max(6).optional(),
   unrollEnd: z.number().min(1).max(6).optional(),
   breakAngle: z.number().min(0).max(360).optional(),
-  breakAngleByZoom: z.array(BreakAngleKeyframeSchema).optional(),
+  breakAngleByZoom: z.array(AngleKeyframeSchema).optional(),
+  cameraAngleByZoom: z.array(AngleKeyframeSchema).optional(),
   color: CalendarColorValueSchema.nullable().optional(),
 });
 

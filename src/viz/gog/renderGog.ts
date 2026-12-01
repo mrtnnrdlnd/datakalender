@@ -1,6 +1,6 @@
 import { scaleLinear } from 'd3-scale';
 import type { GogLayer } from '../../core/schema';
-import { BendingGeometry, projectPoint } from '../projection';
+import { BendingGeometry, projectPoint, viewCenterX } from '../projection';
 import type { WheelData } from './wheelData';
 import { drawDataLabels, drawValueAxis } from './annotations';
 import { colorChannelOf, colorScaleOf, isColorLiteral, literalColorOf } from './channels';
@@ -25,7 +25,11 @@ export interface RenderGogOptions {
   geom: BendingGeometry;
   centerTime: number;
   centerColumnMs: number;
+  /** Tiden i vyens mitt (skild från centerTime när kameran panorerar). */
+  viewCenterTime?: number;
   halfColumns: number;
+  /** Samla legenderna i stället för att rita dem, så de kan ritas oroterade. */
+  legendSink?: LegendSpec[];
 }
 
 interface LayerData {
@@ -179,6 +183,9 @@ function renderPoints(
 export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
   const { ctx, data, layers, geom, centerTime, centerColumnMs, halfColumns } = opts;
   const { calThickness, plotThickness, columnWidth } = geom;
+  const viewCenter = viewCenterX(geom);
+  const viewCenterTime =
+    opts.viewCenterTime ?? centerTime + (viewCenter / columnWidth) * geom.columnMs;
   const hitBoxes: RenderedHitBox[] = [];
 
   const maxSeriesPoints = 1200;
@@ -190,6 +197,7 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
       data,
       centerTime,
       centerColumnMs,
+      viewCenterTime,
       columnMs: geom.columnMs,
       cellMs: geom.cellMs,
       rings: geom.rings,
@@ -246,7 +254,11 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
 
     // Liten radetikett så att facet-grupperna går att skilja åt.
     if (layer.facet && facet.key) {
-      const labelPos = projectPoint(-halfColumns * columnWidth + 8, bandOuter - 4, geom);
+      const labelPos = projectPoint(
+        viewCenter - halfColumns * columnWidth + 8,
+        bandOuter - 4,
+        geom
+      );
       if (
         labelPos.sx > -40 &&
         labelPos.sx < geom.width + 40 &&
@@ -429,7 +441,8 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
     }
   }
 
-  drawLegends(ctx, legends);
+  if (opts.legendSink) opts.legendSink.push(...legends);
+  else drawLegends(ctx, legends);
 
   return hitBoxes;
 }

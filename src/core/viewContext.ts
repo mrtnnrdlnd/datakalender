@@ -73,6 +73,11 @@ export function describeViewForPrompt(
     ...(view.calendar.breakAngleByZoom?.length
       ? [`Brytning per zoom: ${JSON.stringify(view.calendar.breakAngleByZoom)}.`]
       : []),
+    ...(view.calendar.cameraAngleByZoom?.length
+      ? [
+          `Kameravinkel per zoom: ${JSON.stringify(view.calendar.cameraAngleByZoom)} (0° = ovanifrån, 90° = till höger med veckorna nedåt, 180° = nederst, 270° = vänster; zoom 1 står alltid centrerad och rörelsen ökar när hjulet rätas ut).`,
+        ]
+      : []),
     view.calendar.color
       ? `Datumcellernas färg: ${JSON.stringify(view.calendar.color)}.`
       : `Datumcellernas färg: automatisk (streamfärger och temperatur).`,

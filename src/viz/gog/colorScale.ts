@@ -1,5 +1,5 @@
 import type { GogColorScale } from '../../core/schema';
-import { BendingGeometry, projectPoint } from '../projection';
+import { BendingGeometry, projectPoint, viewCenterX } from '../projection';
 import { formatValue } from './text';
 
 /** Ett intervall på värdeaxeln med en fast färg (threshold-skalan). */
@@ -91,18 +91,19 @@ export function clipToColorInterval(
   const lowY = Number.isFinite(interval.low) ? yScale(interval.low) : farIn;
   const highY = Number.isFinite(interval.high) ? yScale(interval.high) : farOut;
 
+  const center = viewCenterX(geom);
   ctx.beginPath();
-  const lowStart = projectPoint(-span, lowY, geom);
+  const lowStart = projectPoint(center - span, lowY, geom);
   ctx.moveTo(lowStart.sx, lowStart.sy);
   for (let i = 1; i <= CLIP_STEPS; i++) {
-    const p = projectPoint(-span + (2 * span * i) / CLIP_STEPS, lowY, geom);
+    const p = projectPoint(center - span + (2 * span * i) / CLIP_STEPS, lowY, geom);
     ctx.lineTo(p.sx, p.sy);
   }
 
-  const highEnd = projectPoint(span, highY, geom);
+  const highEnd = projectPoint(center + span, highY, geom);
   ctx.lineTo(highEnd.sx, highEnd.sy);
   for (let i = CLIP_STEPS - 1; i >= 0; i--) {
-    const p = projectPoint(-span + (2 * span * i) / CLIP_STEPS, highY, geom);
+    const p = projectPoint(center - span + (2 * span * i) / CLIP_STEPS, highY, geom);
     ctx.lineTo(p.sx, p.sy);
   }
 

@@ -5,6 +5,7 @@ import {
   projectPoint,
   ScreenPoint,
   toCanvasAngle,
+  viewCenterX,
 } from '../projection';
 import { traceRoundedCell } from './cells';
 import { formatValue } from './text';
@@ -75,6 +76,9 @@ const drawRule: MarkRenderer = (c) => {
   const { ctx, geom, values, halfColumns, columnWidth } = c;
   const mean = values.length > 0 ? values.reduce((sum, v) => sum + v, 0) / values.length : 0;
   const y = c.yScale(mean);
+  const center = viewCenterX(geom);
+  const from = center - halfColumns * columnWidth;
+  const to = center + halfColumns * columnWidth;
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
   if (geom.isPolar) {
@@ -82,12 +86,12 @@ const drawRule: MarkRenderer = (c) => {
       geom.cx,
       geom.cy,
       geom.R + y,
-      toCanvasAngle(-halfColumns * columnWidth, geom),
-      toCanvasAngle(halfColumns * columnWidth, geom)
+      toCanvasAngle(from, geom),
+      toCanvasAngle(to, geom)
     );
   } else {
-    const p0 = projectPoint(-halfColumns * columnWidth, y, geom);
-    const p1 = projectPoint(halfColumns * columnWidth, y, geom);
+    const p0 = projectPoint(from, y, geom);
+    const p1 = projectPoint(to, y, geom);
     ctx.moveTo(p0.sx, p0.sy);
     ctx.lineTo(p1.sx, p1.sy);
   }

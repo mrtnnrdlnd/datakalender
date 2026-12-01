@@ -111,6 +111,25 @@ describe('ViewSpec', () => {
     });
   });
 
+  it('tar emot kameravinkel per zoom', () => {
+    const parsed = ViewSpecSchema.parse({
+      wheel: {
+        calendar: {
+          cameraAngleByZoom: [
+            { zoom: 1, angle: 0 },
+            { zoom: 2.4, angle: 90 },
+          ],
+        },
+      },
+    });
+
+    expect(parsed.wheel?.calendar?.cameraAngleByZoom).toHaveLength(2);
+    expect(parsed.wheel?.calendar?.cameraAngleByZoom?.[1]).toMatchObject({
+      zoom: 2.4,
+      angle: 90,
+    });
+  });
+
   it('tar emot brytning per zoom', () => {
     const parsed = ViewSpecSchema.parse({
       wheel: {

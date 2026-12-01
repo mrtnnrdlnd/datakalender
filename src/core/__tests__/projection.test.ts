@@ -5,14 +5,16 @@ import {
   computeDragDeltaDays,
   computeTimeScrollDeltaMs,
   computeWheelZoomTarget,
-  computeZoomCenterTime,
   getBendingGeometry,
   MAX_ZOOM,
   MIN_ZOOM,
   parseWheelSpanDays,
   projectPoint,
   resolveBreakAngle,
+  resolveCameraAngle,
+  rotateScreenPoint,
   unprojectPoint,
+  viewCenterX,
   WHEEL_SPAN_DAYS,
 } from '../../viz/projection';
 
@@ -38,34 +40,6 @@ describe('Bending year wheel projection & rotation', () => {
     expect(dBottom).toBeCloseTo(dTop, 5);
   });
 
-  it('vrider inte kalendern vid zoom i centrumhålet eller vid utzoomning', () => {
-    const MS_PER_DAY = 86_400_000;
-    const t0 = Date.UTC(2026, 5, 15);
-
-    let t = t0;
-    for (let step = 0; step < 20; step++) {
-      const z0 = 1.0 + step * 0.1;
-      const z1 = z0 + 0.1;
-      t = computeZoomCenterTime(t, z0, z1, 202, 412, 400, 800, MS_PER_DAY);
-    }
-    expect(t).toBe(t0);
-
-    let tRing = t0;
-    for (let step = 0; step < 20; step++) {
-      const z0 = 1.0 + step * 0.1;
-      const z1 = z0 + 0.1;
-      tRing = computeZoomCenterTime(tRing, z0, z1, 260, 480, 400, 800, MS_PER_DAY);
-    }
-    expect(Math.abs((tRing - t0) / MS_PER_DAY)).toBeLessThan(90);
-    // Punkten ligger långt från centerTime vid zoom 1, så mitten får följa den
-    // upp till ett kvarts år medan hjulet rätas ut.
-
-    const tOut = computeZoomCenterTime(tRing, 3.0, 1.0, 260, 480, 400, 800, MS_PER_DAY);
-    expect(tOut).toBe(tRing);
-
-    expect(computeCurvature(1.0)).toBe(1);
-    expect(computeCurvature(3.5)).toBe(0);
-  });
 });
 
 describe('Hjulets period, upprullning och brytning', () => {
@@ -98,6 +72,8 @@ describe('Hjulets period, upprullning och brytning', () => {
   });
 
   it('låter unrollStart/unrollEnd styra när hjulet öppnas', () => {
+    expect(computeCurvature(1.0)).toBe(1);
+    expect(computeCurvature(3.5)).toBe(0);
     expect(computeCurvature(1.8, 2, 3)).toBe(1);
     expect(computeCurvature(2.5, 2, 3)).toBeGreaterThan(0);
     expect(computeCurvature(2.5, 2, 3)).toBeLessThan(1);
@@ -152,6 +128,117 @@ describe('Hjulets period, upprullning och brytning', () => {
     };
 
     expect(resolveBreakAngle(calendar, 2)).toBeCloseTo(0, 6);
+  });
+
+  it('interpolerar kameravinkeln per zoom och klämmer vid ändarna', () => {
+    const calendar: CalendarSpec = {
+      columnUnit: 'week',
+      cameraAngleByZoom: [
+        { zoom: 1, angle: 0 },
+        { zoom: 3, angle: 180 },
+      ],
+    };
+
+    expect(resolveCameraAngle(calendar, 1)).toBeCloseTo(0, 6);
+    expect(resolveCameraAngle(calendar, 2)).toBeCloseTo(90, 6);
+    expect(resolveCameraAngle(calendar, 4)).toBeCloseTo(180, 6);
+    expect(resolveCameraAngle({ columnUnit: 'week' }, 2)).toBe(0);
+  });
+
+  it('går kortaste vägen för kameravinkeln också', () => {
+    const calendar: CalendarSpec = {
+      columnUnit: 'week',
+      cameraAngleByZoom: [
+        { zoom: 1, angle: 350 },
+        { zoom: 3, angle: 10 },
+      ],
+    };
+
+    expect(resolveCameraAngle(calendar, 2)).toBeCloseTo(0, 6);
+  });
+
+  it('panorerar tiden en fjärdedels period framåt vid 90 grader', () => {
+    const calendar: CalendarSpec = {
+      columnUnit: 'week',
+      cameraAngleByZoom: [{ zoom: MAX_ZOOM, angle: 90 }],
+    };
+    const geom = getBendingGeometry(400, 800, { zoom: MAX_ZOOM }, calendar);
+    const quarterPx = viewCenterX(geom);
+
+    // Tiden en fjärdedels period senare hamnar i vyens mitt …
+    expect(quarterPx).toBeGreaterThan(0);
+    const p = projectPoint(quarterPx, 0, geom);
+    expect(p.sx).toBeCloseTo(geom.Xc, 4);
+    expect(p.sy).toBeCloseTo(geom.Yc, 4);
+    // … medan brytningen ligger kvar.
+    expect(geom.rotation).toBe(0);
+
+    const inv = unprojectPoint(p.sx, p.sy, geom);
+    expect(inv).not.toBeNull();
+    expect(inv!.x).toBeCloseTo(quarterPx, 4);
+  });
+
+  it('låter hjulet stå centrerat vid zoom 1 oavsett kameravinkel', () => {
+    const base = getBendingGeometry(400, 800, { zoom: 1 });
+    const turned = getBendingGeometry(
+      400,
+      800,
+      { zoom: 1 },
+      { columnUnit: 'week', cameraAngleByZoom: [{ zoom: 1, angle: 180 }] }
+    );
+
+    expect(turned.cameraRotation).toBeCloseTo(0, 6);
+    expect(turned.panOffset).toBeCloseTo(0, 6);
+    expect(turned.viewAnchor).toEqual(turned.viewCenter);
+
+    const before = projectPoint(40, 20, base);
+    const after = projectPoint(40, 20, turned);
+    expect(after.sx).toBeCloseTo(before.sx, 6);
+    expect(after.sy).toBeCloseTo(before.sy, 6);
+  });
+
+  it('roterar hela vyn så att veckorna går nedåt vid 90 grader', () => {
+    const calendar: CalendarSpec = {
+      columnUnit: 'week',
+      cameraAngleByZoom: [{ zoom: MAX_ZOOM, angle: 90 }],
+    };
+    const geom = getBendingGeometry(1200, 800, { zoom: MAX_ZOOM }, calendar);
+    const midY = geom.calThickness / 2;
+    const viewMid = projectPoint(viewCenterX(geom), midY, geom);
+
+    const center = geom.viewCenter;
+    const anchor = geom.viewAnchor;
+    expect(geom.cameraRotation).toBeCloseTo(Math.PI / 2, 6);
+    expect(viewMid.sx).toBeCloseTo(center.sx, 4);
+    expect(viewMid.sy).toBeCloseTo(center.sy, 4);
+    // Vid 90° sitter kameran till höger om hjulets mitt.
+    expect(anchor.sx).toBeGreaterThan(center.sx);
+
+    // Vyens +x (tiden framåt) pekar åt höger före rotationen och nedåt efter:
+    const axisPoint = { sx: center.sx + 10, sy: center.sy };
+    const rotated = rotateScreenPoint(axisPoint, geom);
+    expect(rotated.sx).toBeCloseTo(anchor.sx, 6);
+    expect(rotated.sy).toBeCloseTo(anchor.sy + 10, 6);
+
+    const back = rotateScreenPoint(rotated, geom, true);
+    expect(back.sx).toBeCloseTo(axisPoint.sx, 6);
+    expect(back.sy).toBeCloseTo(axisPoint.sy, 6);
+  });
+
+  it('panorerar även den uträtade tidslinjen', () => {
+    const calendar: CalendarSpec = {
+      columnUnit: 'week',
+      cameraAngleByZoom: [{ zoom: MAX_ZOOM, angle: 180 }],
+    };
+    const geom = getBendingGeometry(400, 800, { zoom: MAX_ZOOM }, calendar);
+    const halfPx = (geom.columnsAround * geom.columnWidth) / 2;
+
+    const p = projectPoint(halfPx, 0, geom);
+    expect(p.sx).toBeCloseTo(geom.Xc, 6);
+
+    const inv = unprojectPoint(p.sx, p.sy, geom);
+    expect(inv).not.toBeNull();
+    expect(inv!.x).toBeCloseTo(halfPx, 4);
   });
 
   it('använder zoomens brytningsvinkel i geometrin', () => {

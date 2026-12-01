@@ -1,5 +1,5 @@
 import type { GogLayer } from '../../core/schema';
-import { BendingGeometry, projectPoint } from '../projection';
+import { BendingGeometry, projectPoint, viewCenterX } from '../projection';
 import type { RenderPoint } from './markRenderers';
 import { formatValue } from './text';
 
@@ -33,8 +33,10 @@ export function drawValueAxis(
   layer: GogLayer,
   axisX = 0
 ): void {
+  // Axeln sitter vid mitten av den tid vyn visar, även när kameran panorerar.
+  const baseX = viewCenterX(geom) + axisX;
   if (layer.unit) {
-    const top = projectPoint(axisX, yScale(domainMax), geom);
+    const top = projectPoint(baseX, yScale(domainMax), geom);
     ctx.font = '700 9px ui-sans-serif, system-ui, sans-serif';
     ctx.fillStyle = 'rgba(228, 228, 231, 0.95)';
     ctx.textAlign = 'left';
@@ -54,8 +56,8 @@ export function drawValueAxis(
   ctx.textBaseline = 'middle';
   for (const tick of ticks) {
     const y = yScale(tick);
-    const pos = projectPoint(axisX, y, geom);
-    const tickEnd = projectPoint(axisX, y + 4, geom);
+    const pos = projectPoint(baseX, y, geom);
+    const tickEnd = projectPoint(baseX, y + 4, geom);
     ctx.beginPath();
     ctx.moveTo(pos.sx, pos.sy);
     ctx.lineTo(tickEnd.sx, tickEnd.sy);

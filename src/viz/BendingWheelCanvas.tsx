@@ -6,11 +6,11 @@ import {
   computeDragDeltaDays,
   computeTimeScrollDeltaMs,
   computeWheelZoomTarget,
-  computeZoomCenterTime,
   getBendingGeometry,
   getCalendarLayout,
   MAX_ZOOM,
   MIN_ZOOM,
+  rotateScreenPoint,
   unprojectPoint,
 } from './projection';
 import { renderBendingWheel } from './gog/marks.canvas';
@@ -137,33 +137,13 @@ export const BendingWheelCanvas: React.FC = () => {
     };
   }, [wheelData, layers, calendar, centerTime, camera, selectedAtom]);
 
-  const applyZoomAtPivot = (nextZoomRaw: number, clientX: number, clientY: number) => {
+  // Zoom ändrar bara zoomnivån. Var vyn landar bestäms av kameravinkeln per
+  // zoom (cameraAngleByZoom), aldrig av pekarens position.
+  const applyZoom = (nextZoomRaw: number) => {
     stopInertia();
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const sx = clientX - rect.left;
-    const sy = clientY - rect.top;
-
     const state = useAppStore.getState();
     const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoomRaw));
     if (Math.abs(nextZoom - state.camera.zoom) < 1e-4) return;
-
-    const nextCenter = computeZoomCenterTime(
-      state.centerTime,
-      state.camera.zoom,
-      nextZoom,
-      sx,
-      sy,
-      rect.width,
-      rect.height,
-      MS_PER_DAY,
-      calendar
-    );
-
-    if (nextCenter !== state.centerTime) {
-      setCenterTime(nextCenter);
-    }
     setCamera({ zoom: nextZoom });
   };
 
@@ -190,12 +170,15 @@ export const BendingWheelCanvas: React.FC = () => {
 
         const state = useAppStore.getState();
         const geom = getBendingGeometry(rect.width, rect.height, state.camera, calendar);
-        const sx1 = x - rect.left;
-        const sy1 = y - rect.top;
-        const sx0 = sx1 - dx;
-        const sy0 = sy1 - dy;
+        // Pekaren ligger i den roterade vyn; ta tillbaka den till geometrin.
+        const p1 = rotateScreenPoint({ sx: x - rect.left, sy: y - rect.top }, geom, true);
+        const p0 = rotateScreenPoint(
+          { sx: x - rect.left - dx, sy: y - rect.top - dy },
+          geom,
+          true
+        );
 
-        const deltaDays = computeDragDeltaDays(sx0, sy0, sx1, sy1, geom);
+        const deltaDays = computeDragDeltaDays(p0.sx, p0.sy, p1.sx, p1.sy, geom);
         setCenterTime(state.centerTime + deltaDays * MS_PER_DAY);
 
         samplesRef.current.push({ time: now, deltaDays });
@@ -218,10 +201,10 @@ export const BendingWheelCanvas: React.FC = () => {
           samplesRef.current = [];
         }
       },
-      onPinch: ({ offset: [nextZoom], origin: [ox, oy] }) => {
+      onPinch: ({ offset: [nextZoom] }) => {
         lastPinchAtRef.current = performance.now();
         samplesRef.current = [];
-        applyZoomAtPivot(nextZoom, ox, oy);
+        applyZoom(nextZoom);
       },
       onWheel: ({ delta: [dx, dy], event }) => {
         event.preventDefault();
@@ -241,8 +224,7 @@ export const BendingWheelCanvas: React.FC = () => {
           return;
         }
 
-        const nextZoom = computeWheelZoomTarget(state.camera.zoom, dy);
-        applyZoomAtPivot(nextZoom, event.clientX, event.clientY);
+        applyZoom(computeWheelZoomTarget(state.camera.zoom, dy));
       },
       onClick: ({ event }) => {
         if (performance.now() - lastPinchAtRef.current < 250) return;
@@ -251,7 +233,12 @@ export const BendingWheelCanvas: React.FC = () => {
         const rect = canvas.getBoundingClientRect();
         const state = useAppStore.getState();
         const geom = getBendingGeometry(rect.width, rect.height, state.camera, calendar);
-        const local = unprojectPoint(event.clientX - rect.left, event.clientY - rect.top, geom);
+        const pointer = rotateScreenPoint(
+          { sx: event.clientX - rect.left, sy: event.clientY - rect.top },
+          geom,
+          true
+        );
+        const local = unprojectPoint(pointer.sx, pointer.sy, geom);
 
         if (!local) {
           selectAtom(null);

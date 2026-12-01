@@ -1,8 +1,9 @@
 import { CalendarSpec, GogLayer } from '../../core/schema';
-import { getBendingGeometry, projectPoint, WheelCamera } from '../projection';
+import { getBendingGeometry, projectPoint, viewCenterX, WheelCamera } from '../projection';
 import { CellLabel, drawCellLabels, drawCurvedText } from './canvasText';
 import { traceRoundedCell } from './cells';
 import { MONTHS_SV, computeWheelLabelLayout, isoWeekNumber } from './labels';
+import { drawLegends, LegendSpec } from './legends';
 import { renderGogLayers } from './renderGog';
 import { startOfColumnUtc } from './time';
 import type { RenderedHitBox } from './types';
@@ -29,12 +30,26 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
   const geom = getBendingGeometry(width, height, camera, calendar);
   const { calThickness, plotThickness, curvature, columnMs, cellMs, rings, columnWidth } = geom;
   const ringStep = calThickness / rings;
+  const legends: LegendSpec[] = [];
+
+  // Kameran sitter på vald vinkel runt hjulet: kalenderbandets mitt flyttas
+  // till kamerans sida och hela vyn roterar, så veckorna pekar i hjulets
+  // tangentriktning (90° = nedåt).
+  ctx.save();
+  if (geom.cameraRotation !== 0) {
+    ctx.translate(geom.viewAnchor.sx, geom.viewAnchor.sy);
+    ctx.rotate(geom.cameraRotation);
+    ctx.translate(-geom.viewCenter.sx, -geom.viewCenter.sy);
+  }
 
   // Färger och träffytor utgår från alla aktiviteter (förberäknat per dataändring)
   const colorAtomsByCell = data.cellAtoms;
   const cellColors = data.cellColors;
 
-  const centerColumnMs = startOfColumnUtc(centerTime, calendar.columnUnit);
+  // Kameravinkeln panorerar också tiden: celler och spår hämtas kring vyens mitt.
+  const viewCenter = viewCenterX(geom);
+  const viewCenterTime = centerTime + (viewCenter / columnWidth) * columnMs;
+  const centerColumnMs = startOfColumnUtc(viewCenterTime, calendar.columnUnit);
   const maxHalfColumns = Math.floor(geom.columnsAround / 2);
   const halfColumns =
     curvature > 0.85
@@ -275,7 +290,9 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
       geom,
       centerTime,
       centerColumnMs,
+      viewCenterTime,
       halfColumns,
+      legendSink: legends,
     })
   );
 
@@ -285,7 +302,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
   const todayX =
     ((todayColumnMs - centerTime) / columnMs) * columnWidth +
     ((todayRingIndex + 0.5) / rings) * calThickness;
-  const nowInView = Math.abs(todayX) <= halfColumns * columnWidth;
+  const nowInView = Math.abs(todayX - viewCenter) <= halfColumns * columnWidth;
 
   if (nowInView) {
     // Börja strax utanför månadsnamnen så att markören inte skär genom dem när
@@ -306,5 +323,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
   }
 
   ctx.restore();
+  ctx.restore();
+  drawLegends(ctx, legends);
   return hitBoxes;
 }

@@ -46,6 +46,8 @@ export interface PlotSeriesContext {
   data: WheelData;
   centerTime: number;
   centerColumnMs: number;
+  /** Tiden i vyens mitt; skild från centerTime när kameran panorerar. */
+  viewCenterTime?: number;
   columnMs: number;
   cellMs: number;
   rings: number;
@@ -211,8 +213,9 @@ function buildTrendPoints(
   ctx: PlotSeriesContext,
   transform: GogTrendTransform
 ): PlotDatum[] {
-  const start = ctx.centerTime - ctx.halfColumns * ctx.columnMs;
-  const end = ctx.centerTime + ctx.halfColumns * ctx.columnMs;
+  const viewCenter = ctx.viewCenterTime ?? ctx.centerTime;
+  const start = viewCenter - ctx.halfColumns * ctx.columnMs;
+  const end = viewCenter + ctx.halfColumns * ctx.columnMs;
 
   // Ett rullande medelvärde behöver halva fönstret utanför kanten för att bli
   // definierat ända ut i vyn.
@@ -261,8 +264,9 @@ function buildResponsePoints(
 ): PlotDatum[] {
   const doses = responseDoses(atoms, metricField(layer));
   const model = createResponseModel(transform);
-  const start = ctx.centerTime - ctx.halfColumns * ctx.columnMs;
-  const end = ctx.centerTime + ctx.halfColumns * ctx.columnMs;
+  const viewCenter = ctx.viewCenterTime ?? ctx.centerTime;
+  const start = viewCenter - ctx.halfColumns * ctx.columnMs;
+  const end = viewCenter + ctx.halfColumns * ctx.columnMs;
   const visibleWidth = ctx.halfColumns * ctx.columnWidth * 2;
 
   // Rutnätet måste lösa upp modellens snabbaste svans, inte bara skärmens pixlar.
@@ -310,9 +314,14 @@ function buildPoints(
   const xField = layer.x === 'end' ? 'end' : 'start';
 
   if (aggregate === 'none') {
-    const minX = -ctx.halfColumns * ctx.columnWidth;
-    const maxX = ctx.halfColumns * ctx.columnWidth;
+    const viewCenter = ctx.viewCenterTime ?? ctx.centerTime;
+    const minTime = viewCenter - ctx.halfColumns * ctx.columnMs;
+    const maxTime = viewCenter + ctx.halfColumns * ctx.columnMs;
     return atoms
+      .filter((atom) => {
+        const time = atomTime(atom, xField);
+        return Number.isFinite(time) && time >= minTime && time <= maxTime;
+      })
       .map((atom) => {
         const time = atomTime(atom, xField);
         const value = valueForAtom(atom, metric);
@@ -327,7 +336,6 @@ function buildPoints(
           colorValue: numericChannel(atom, colorMetric),
         };
       })
-      .filter((point) => Number.isFinite(point.x) && point.x >= minX && point.x <= maxX)
       .sort((a, b) => a.x - b.x);
   }
 
