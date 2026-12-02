@@ -1,4 +1,5 @@
 import type { GogColorScale } from '../../core/schema';
+import { clamp01 } from '../../core/math';
 import { BendingGeometry, projectPoint, viewCenterX } from '../projection';
 import { formatValue } from './text';
 
@@ -193,10 +194,6 @@ function linearDomain(scale: GogColorScale, dataDomain: [number, number]): [numb
 
 function lastColor(range: string[], index: number): string {
   return range[Math.min(index, range.length - 1)] ?? DEFAULT_RANGE[index];
-}
-
-function clamp01(value: number): number {
-  return Math.max(0, Math.min(1, value));
 }
 
 /** Blandar två hexfärger; andra färgformat lämnas som de är vid ändpunkterna. */

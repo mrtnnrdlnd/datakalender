@@ -1,3 +1,4 @@
+import { clamp01 } from '../../core/math';
 import { MS_PER_DAY } from '../projection';
 
 export const MONTHS_SV = [
@@ -106,8 +107,4 @@ export function computeWheelLabelLayout(opts: {
     monthY,
     yearY,
   };
-}
-
-function clamp01(value: number): number {
-  return Math.max(0, Math.min(1, value));
 }

@@ -1,0 +1,297 @@
+/**
+ * Golden master-test för hjulets ritning. Canvasen är fejkad och spelar in varje ritkommando, och
+ * testet jämför ett fingeravtryck av hela inspelningen med det sparade i __snapshots__. Det är
+ * skyddsnätet vid refaktorering av renderBendingWheel/renderGogLayers: ett beteende som är
+ * oförändrat ger exakt samma kommandon i exakt samma ordning.
+ *
+ * Ändras ritningen medvetet: kontrollera resultatet i appen och kör `npx vitest -u` för att uppdatera
+ * snapshoten. Sätt RENDER_LOG_DIR=<mapp> för att skriva hela loggen per scenario och jämföra med diff.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildDemoAtoms } from '../../../core/demoData';
+import type { CalendarSpec, GogLayer } from '../../../core/schema';
+import { recordCanvas, summarizeRecording } from '../../../test/canvasRecorder';
+import { getBendingGeometry, getCalendarLayout } from '../../projection';
+import { renderGogLayers } from '../renderGog';
+import { renderBendingWheel } from '../marks.canvas';
+import { startOfColumnUtc } from '../time';
+import { prepareWheelData } from '../wheelData';
+
+const NOW = Date.UTC(2026, 5, 17, 9, 30);
+const CENTER_TIME = Date.UTC(2026, 5, 15, 12);
+const atoms = buildDemoAtoms(2026, '2026-01-01T00:00:00.000Z');
+const selectedAtomId = atoms.find(
+  (atom) => atom.stream === 'fokus' && atom.start.startsWith('2026-06-16')
+)?.id;
+
+/** Fem enkla spår, ett per vanlig marktyp. */
+const BASIC_LAYERS: GogLayer[] = [
+  {
+    id: 'temp',
+    mark: 'area',
+    stream: 'temperatur',
+    y: 'temp',
+    color: '#38bdf8',
+    yTrack: 0,
+    unit: '°C',
+    showAxis: true,
+  },
+  { id: 'focus', mark: 'interval', stream: 'fokus', y: 'minuter', color: '#a3e635', yTrack: 1 },
+  { id: 'train', mark: 'line', stream: 'träning', y: 'kalorier', color: '#fb923c', yTrack: 2 },
+  {
+    id: 'mood',
+    mark: 'point',
+    stream: 'humör',
+    y: 'score',
+    color: '#c084fc',
+    yTrack: 3,
+    showLabels: true,
+  },
+  { id: 'meet', mark: 'rule', stream: 'möte', color: '#f472b6', yTrack: 4 },
+];
+
+/** Alla marktyper, färgskalor, facet, kategorifärg, transformer och delade rader. */
+const ALL_FEATURES_LAYERS: GogLayer[] = [
+  {
+    id: 'temp-band',
+    mark: 'band',
+    stream: 'temperatur',
+    y: 'temp',
+    y1: 'temp',
+    y2: 'vind',
+    color: { type: 'threshold', domain: [10], range: ['#3b82f6', '#ef4444'] },
+    unit: '°C',
+    showAxis: true,
+    yTrack: 0,
+  },
+  {
+    id: 'sleep-area',
+    mark: 'area',
+    stream: 'sömn',
+    y: 'timmar',
+    color: { type: 'linear', domain: [5, 10], range: ['#1d4ed8', '#f97316'] },
+    showLabels: true,
+    yTrack: 1,
+  },
+  { id: 'focus-bar', mark: 'bar', stream: 'fokus', y: 'minuter', color: 'tags.projekt', yTrack: 2 },
+  {
+    id: 'train-box',
+    mark: 'boxplot',
+    stream: 'träning',
+    y: 'kalorier',
+    color: '#facc15',
+    yTrack: 3,
+  },
+  {
+    id: 'train-err',
+    mark: 'errorbar',
+    stream: 'träning',
+    y: 'kalorier',
+    y1: 'minuter',
+    y2: 'kalorier',
+    yTrack: 4,
+  },
+  {
+    id: 'mood-point',
+    mark: 'point',
+    stream: 'humör',
+    y: 'score',
+    aggregate: 'none',
+    showLabels: true,
+    yTrack: 5,
+  },
+  {
+    id: 'mood-trend',
+    mark: 'line',
+    stream: 'humör',
+    y: 'score',
+    aggregate: 'none',
+    transform: { type: 'trend', method: 'linear' },
+    color: '#38bdf8',
+    yTrack: 5,
+  },
+  { id: 'temp-heat', mark: 'heatmap', stream: 'temperatur', y: 'temp', yTrack: 6 },
+  { id: 'wind-step', mark: 'step', stream: 'temperatur', y: 'vind', color: '#a3e635', yTrack: 7 },
+  { id: 'meet-rule', mark: 'rule', stream: 'möte', color: '#f472b6', yTrack: 8 },
+  {
+    id: 'sleep-interval',
+    mark: 'interval',
+    stream: 'sömn',
+    y: 'timmar',
+    color: '#60a5fa',
+    yTrack: 9,
+  },
+  {
+    id: 'focus-text',
+    mark: 'text',
+    stream: 'fokus',
+    y: 'minuter',
+    text: '{value} min',
+    yTrack: 10,
+  },
+  {
+    id: 'focus-facet',
+    mark: 'line',
+    stream: 'fokus',
+    y: 'minuter',
+    facet: 'tags.projekt',
+    yTrack: 11,
+  },
+  {
+    id: 'load',
+    mark: 'area',
+    stream: 'träning',
+    y: 'kalorier',
+    transform: { type: 'response', timeConstant: '7d' },
+    color: '#fb7185',
+    yTrack: 14,
+  },
+  { id: 'by-stream', mark: 'line', y: 'minuter', color: 'stream', yTrack: 15 },
+];
+
+interface Scenario {
+  name: string;
+  width: number;
+  height: number;
+  zoom: number;
+  calendar: CalendarSpec;
+  layers: GogLayer[];
+  selected?: boolean;
+}
+
+const SCENARIOS: Scenario[] = [
+  {
+    name: 'vecka, polärt hjul, fem spår',
+    width: 390,
+    height: 780,
+    zoom: 1,
+    calendar: { columnUnit: 'week' },
+    layers: BASIC_LAYERS,
+  },
+  {
+    name: 'vecka, delvis uträtat med kameravinkel, alla marktyper',
+    width: 390,
+    height: 780,
+    zoom: 3,
+    calendar: {
+      columnUnit: 'week',
+      cameraAngleByZoom: [
+        { zoom: 1, angle: 0 },
+        { zoom: 3, angle: 90 },
+      ],
+      breakAngleByZoom: [
+        { zoom: 1, angle: 180 },
+        { zoom: 3, angle: 90 },
+      ],
+    },
+    layers: ALL_FEATURES_LAYERS,
+  },
+  {
+    name: 'dag, helt uträtat, färgskalor',
+    width: 900,
+    height: 500,
+    zoom: 4.5,
+    calendar: { columnUnit: 'day', span: '3mo' },
+    layers: ALL_FEATURES_LAYERS.slice(0, 4),
+  },
+  {
+    name: 'timme, polärt, för små celler för att ritas',
+    width: 390,
+    height: 780,
+    zoom: 1,
+    calendar: { columnUnit: 'hour' },
+    layers: BASIC_LAYERS.slice(0, 2),
+  },
+  {
+    name: 'vecka, vald post, dagens cell och cellfärg efter metric',
+    width: 600,
+    height: 700,
+    zoom: 2,
+    calendar: { columnUnit: 'week', color: { by: 'temp', range: ['#1d4ed8', '#f97316'] } },
+    layers: BASIC_LAYERS.slice(0, 3),
+    selected: true,
+  },
+];
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function dumpLog(name: string, log: string[]) {
+  const directory = process.env.RENDER_LOG_DIR;
+  if (!directory) return;
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, `${name.replace(/[^a-z0-9åäö]+/gi, '-')}.log`), log.join('\n'));
+}
+
+describe('renderBendingWheel (golden master)', () => {
+  it.each(SCENARIOS)('ritar $name', (scenario) => {
+    const { ctx, log } = recordCanvas();
+    const data = prepareWheelData(
+      atoms,
+      scenario.layers,
+      getCalendarLayout(scenario.calendar).cellMs,
+      scenario.calendar.color
+    );
+
+    const hitBoxes = renderBendingWheel({
+      ctx,
+      data,
+      layers: scenario.layers,
+      calendar: scenario.calendar,
+      centerTime: CENTER_TIME,
+      width: scenario.width,
+      height: scenario.height,
+      camera: { zoom: scenario.zoom },
+      selectedAtomId: scenario.selected ? (selectedAtomId ?? null) : null,
+    });
+
+    dumpLog(scenario.name, log);
+    const hits = hitBoxes.map((hit) => [
+      hit.atom?.id ?? null,
+      hit.atoms?.length ?? 0,
+      hit.cellStartMs ?? null,
+      hit.cellEndMs ?? null,
+      [hit.x0, hit.x1, hit.y0, hit.y1].map((value) => Math.round(value * 1e4) / 1e4),
+    ]);
+    expect({
+      draw: summarizeRecording(log),
+      hitBoxes: {
+        count: hitBoxes.length,
+        sha256: summarizeRecording([JSON.stringify(hits)]).sha256,
+      },
+    }).toMatchSnapshot();
+  });
+});
+
+describe('renderGogLayers (golden master)', () => {
+  it('ritar legender direkt när ingen legendSink anges', () => {
+    const layers = ALL_FEATURES_LAYERS;
+    const calendar: CalendarSpec = { columnUnit: 'week' };
+    const geom = getBendingGeometry(390, 780, { zoom: 2 }, calendar);
+    const { ctx, log } = recordCanvas();
+    const data = prepareWheelData(atoms, layers, geom.cellMs);
+
+    const hitBoxes = renderGogLayers({
+      ctx,
+      data,
+      layers,
+      geom,
+      centerTime: CENTER_TIME,
+      centerColumnMs: startOfColumnUtc(CENTER_TIME, 'week'),
+      halfColumns: 10,
+    });
+
+    dumpLog('renderGogLayers direkt', log);
+    expect({
+      draw: summarizeRecording(log),
+      hitBoxes: hitBoxes.length,
+    }).toMatchSnapshot();
+  });
+});

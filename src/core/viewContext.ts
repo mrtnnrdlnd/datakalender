@@ -15,7 +15,7 @@ export function allStreams(atoms: Atom[]): string[] {
   return [...new Set(atoms.map((atom) => atom.stream))].sort((a, b) => a.localeCompare(b, 'sv'));
 }
 
-/** Lägger till eller tar bort en stream i vyns filter; tomt filter = all data. */
+/** Lägger till eller tar bort en stream i vyns filter. */
 export function toggleViewStream(streams: string[], stream: string): string[] {
   return streams.includes(stream) ? streams.filter((s) => s !== stream) : [...streams, stream];
 }

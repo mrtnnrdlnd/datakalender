@@ -5,10 +5,22 @@ import mvp_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?ur
 import duckdb_wasm_eh from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url';
 import eh_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url';
 import { Atom } from './schema';
+import { parseAtomRows, type ActiveAtomRow } from './atomRows';
 import type { StoredAtomRow } from './connectionMapping';
-import { readAllPartitions } from './storage';
+import { viewStatements } from './dbViews';
 import { toPlainValue } from './json';
 import { createTaskQueue } from './lock';
+import { logWarning } from './log';
+import {
+  ACTIVE_ATOMS_SQL,
+  assertReadOnlySql,
+  countAtomsSql,
+  storedAtomRowsSql,
+  type StoredAtomFilter,
+} from './sql';
+import { readAllPartitions } from './storage';
+
+export type { StoredAtomFilter } from './sql';
 
 const MANUAL_BUNDLES: duckdb.DuckDBBundles = {
   mvp: {
@@ -97,117 +109,17 @@ async function refreshNow(): Promise<void> {
     registeredFiles.push(flatName);
   }
 
-  if (registeredFiles.length === 0) {
-    await conn.query(`
-      CREATE OR REPLACE VIEW active_atoms AS
-      SELECT
-        NULL::VARCHAR AS id,
-        NULL::VARCHAR AS stream,
-        NULL::TIMESTAMPTZ AS start,
-        NULL::TIMESTAMPTZ AS "end",
-        'Europe/Stockholm'::VARCHAR AS tz,
-        '{}'::JSON AS values,
-        '{}'::JSON AS tags,
-        NULL::VARCHAR AS note,
-        NULL::TIMESTAMPTZ AS updated_at,
-        NULL::TIMESTAMPTZ AS deleted_at
-      WHERE FALSE;
-    `);
-  } else {
-    const fileList = registeredFiles.map((f) => `'${f}'`).join(', ');
-    await conn.query(`
-      CREATE OR REPLACE VIEW active_atoms AS
-      WITH raw AS (
-        SELECT
-          id,
-          stream,
-          start::TIMESTAMPTZ AS start,
-          NULLIF("end", '')::TIMESTAMPTZ AS "end",
-          COALESCE(NULLIF(tz, ''), 'Europe/Stockholm') AS tz,
-          COALESCE(values, '{}'::JSON) AS values,
-          COALESCE(tags, '{}'::JSON) AS tags,
-          note,
-          updated_at::TIMESTAMPTZ AS updated_at,
-          NULLIF(deleted_at, '')::TIMESTAMPTZ AS deleted_at
-        FROM read_json([${fileList}], format='newline_delimited', union_by_name=true, columns={
-          id: 'VARCHAR',
-          stream: 'VARCHAR',
-          start: 'VARCHAR',
-          "end": 'VARCHAR',
-          tz: 'VARCHAR',
-          values: 'JSON',
-          tags: 'JSON',
-          note: 'VARCHAR',
-          updated_at: 'VARCHAR',
-          deleted_at: 'VARCHAR'
-        })
-      ),
-      latest AS (
-        SELECT * FROM raw
-        QUALIFY row_number() OVER (PARTITION BY id ORDER BY updated_at DESC) = 1
-      )
-      SELECT * FROM latest WHERE deleted_at IS NULL;
-    `);
+  for (const statement of viewStatements(registeredFiles)) {
+    await conn.query(statement);
   }
-
-  await conn.query(`
-    CREATE OR REPLACE VIEW metrics_long AS
-    SELECT
-      a.id,
-      a.stream,
-      a.start,
-      a."end",
-      a.tz,
-      a.tags,
-      m.key AS metric,
-      CAST(m.value AS DOUBLE) AS value
-    FROM active_atoms a,
-    LATERAL json_each(a.values) AS m;
-  `);
-
-  await conn.query(`
-    CREATE OR REPLACE VIEW daily_slices AS
-    WITH spans AS (
-      SELECT
-        id,
-        stream,
-        tz,
-        tags,
-        metric,
-        value,
-        timezone(tz, start) AS local_start,
-        timezone(tz, COALESCE("end", start)) AS local_end
-      FROM metrics_long
-    )
-    SELECT
-      id,
-      stream,
-      tz,
-      tags,
-      metric,
-      day_start::DATE AS local_date,
-      CASE
-        WHEN local_end <= local_start THEN value
-        ELSE value * (
-          epoch(LEAST(local_end, day_start + INTERVAL 1 DAY) - GREATEST(local_start, day_start))
-          / epoch(local_end - local_start)
-        )
-      END AS sliced_value
-    FROM spans,
-    UNNEST(
-      generate_series(
-        DATE_TRUNC('day', local_start),
-        DATE_TRUNC('day', local_end),
-        INTERVAL 1 DAY
-      )
-    ) AS gs(day_start);
-  `);
 }
 
+/**
+ * Kör en läsande SQL-fråga och ger raderna som vanliga JS-värden. Bara en enda läsande sats
+ * tillåts: DuckDB kör annars alla satser i ett anrop, även efter ett `;`.
+ */
 export async function querySql<T = Record<string, unknown>>(sql: string): Promise<T[]> {
-  if (!/^\s*(SELECT|WITH|DESCRIBE|SHOW|EXPLAIN)\b/i.test(sql)) {
-    throw new Error('Endast läsande SQL-frågor (SELECT/WITH) är tillåtna.');
-  }
+  assertReadOnlySql(sql);
   await initDb();
   // En uppdatering byter ut filer och vyer i flera steg; vänta tills den är klar.
   await refreshQueue.idle();
@@ -218,61 +130,30 @@ export async function querySql<T = Record<string, unknown>>(sql: string): Promis
   return table.toArray().map((row) => toPlainValue(row.toJSON()) as T);
 }
 
+/**
+ * Alla aktiva poster. Rader som inte stämmer med AtomSchema hoppas över och rapporteras i konsolen,
+ * så att en trasig rad inte kan nå ritningen och ge NaN i färger och grafer.
+ */
 export async function loadActiveAtoms(): Promise<Atom[]> {
-  const rows = await querySql<{
-    id: string;
-    stream: string;
-    start: string | number;
-    end: string | number | null;
-    tz: string;
-    values: string;
-    tags: string;
-    note: string | null;
-    updated_at: string | number;
-    deleted_at: string | number | null;
-  }>(`
-    SELECT
-      id,
-      stream,
-      strftime(start AT TIME ZONE 'UTC', '%Y-%m-%dT%H:%M:%SZ') AS start,
-      CASE WHEN "end" IS NOT NULL THEN strftime("end" AT TIME ZONE 'UTC', '%Y-%m-%dT%H:%M:%SZ') ELSE NULL END AS "end",
-      tz,
-      CAST(values AS VARCHAR) AS values,
-      CAST(tags AS VARCHAR) AS tags,
-      note,
-      strftime(updated_at AT TIME ZONE 'UTC', '%Y-%m-%dT%H:%M:%SZ') AS updated_at,
-      NULL AS deleted_at
-    FROM active_atoms
-    WHERE left(stream, 1) <> '_'
-    ORDER BY start ASC
-  `);
+  const rows = await querySql<ActiveAtomRow>(ACTIVE_ATOMS_SQL);
+  const { atoms, skipped } = parseAtomRows(rows);
 
-  return rows.map((r) => ({
-    id: r.id,
-    stream: r.stream,
-    start: String(r.start),
-    end: r.end ? String(r.end) : null,
-    tz: r.tz || 'Europe/Stockholm',
-    values: typeof r.values === 'string' ? JSON.parse(r.values) : (r.values ?? {}),
-    tags: typeof r.tags === 'string' ? JSON.parse(r.tags) : (r.tags ?? {}),
-    note: r.note ?? undefined,
-    updated_at: String(r.updated_at),
-    deleted_at: null,
-  }));
+  if (skipped.length > 0) {
+    logWarning(
+      `${skipped.length} av ${rows.length} poster hoppades över eftersom de inte följer schemat.`,
+      skipped.slice(0, 5)
+    );
+  }
+  return atoms;
 }
 
 /** Hämtar aktiva rader i det format som `buildTombstoneAtom` behöver. */
-export async function queryStoredAtomRows(whereClause: string): Promise<StoredAtomRow[]> {
-  return querySql<StoredAtomRow>(`
-    SELECT
-      id,
-      stream,
-      strftime(start AT TIME ZONE 'UTC', '%Y-%m-%dT%H:%M:%SZ') AS start,
-      tz,
-      CAST(values AS VARCHAR) AS values,
-      CAST(tags AS VARCHAR) AS tags,
-      note
-    FROM active_atoms
-    WHERE ${whereClause}
-  `);
+export function queryStoredAtomRows(filter: StoredAtomFilter): Promise<StoredAtomRow[]> {
+  return querySql<StoredAtomRow>(storedAtomRowsSql(filter));
+}
+
+/** Antal aktiva poster som matchar filtret. */
+export async function countActiveAtoms(filter: StoredAtomFilter): Promise<number> {
+  const rows = await querySql<{ n: number }>(countAtomsSql(filter));
+  return Number(rows[0]?.n ?? 0);
 }

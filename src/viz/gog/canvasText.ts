@@ -1,4 +1,5 @@
 import { BendingGeometry, projectPoint } from '../projection';
+import { font } from './font';
 
 export function drawCurvedText(
   ctx: CanvasRenderingContext2D,
@@ -70,10 +71,10 @@ export function drawCellLabels(
   const baseY = geom.isPolar ? 0 : inner.sy;
 
   for (const label of labels) {
-    const font = `${label.bold ? '700' : '500'} ${fontSize}px ui-sans-serif, system-ui, sans-serif`;
-    if (font !== lastFont) {
-      ctx.font = font;
-      lastFont = font;
+    const labelFont = font(label.bold ? 700 : 500, fontSize);
+    if (labelFont !== lastFont) {
+      ctx.font = labelFont;
+      lastFont = labelFont;
     }
     if (label.color !== lastColor) {
       ctx.fillStyle = label.color;

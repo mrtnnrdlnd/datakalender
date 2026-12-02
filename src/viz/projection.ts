@@ -1,5 +1,6 @@
 import type { CalendarSpec } from '../core/schema';
 import { MS_PER_DAY, MS_PER_HOUR } from '../core/datetime';
+import { clamp } from '../core/math';
 
 export { MS_PER_DAY, MS_PER_HOUR };
 
@@ -121,10 +122,10 @@ export function computeWheelZoomTarget(currentZoom: number, deltaY: number): num
   if (!Number.isFinite(deltaY) || deltaY === 0) return currentZoom;
 
   const direction = deltaY < 0 ? 1 : -1;
-  const notches = Math.max(0.35, Math.min(2.5, Math.abs(deltaY) / 100));
+  const notches = clamp(Math.abs(deltaY) / 100, 0.35, 2.5);
   const step = 0.12 / Math.sqrt(Math.max(1, currentZoom));
 
-  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, currentZoom + direction * notches * step));
+  return clamp(currentZoom + direction * notches * step, MIN_ZOOM, MAX_ZOOM);
 }
 
 /** Vinkel vid en zoomnivå; keyframes interpoleras och kläms vid ändarna. */
@@ -237,7 +238,7 @@ export function getBendingGeometry(
   camera: WheelCamera,
   calendar: CalendarSpec = { columnUnit: 'week' }
 ): BendingGeometry {
-  const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.zoom));
+  const zoom = clamp(camera.zoom, MIN_ZOOM, MAX_ZOOM);
   const baseOuter = Math.min(width, height) * 0.48;
   const k = computeCurvature(zoom, calendar.unrollStart, calendar.unrollEnd);
   const { columnMs, cellMs, rings } = getCalendarLayout(calendar);

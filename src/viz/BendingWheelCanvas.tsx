@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useGesture } from '@use-gesture/react';
 import { defaultEventRange } from '../core/eventDraft';
+import { clamp } from '../core/math';
 import { useAppStore, useVisibleAtoms } from '../state/store';
 import {
   computeDragDeltaDays,
@@ -142,7 +143,7 @@ export const BendingWheelCanvas: React.FC = () => {
   const applyZoom = (nextZoomRaw: number) => {
     stopInertia();
     const state = useAppStore.getState();
-    const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoomRaw));
+    const nextZoom = clamp(nextZoomRaw, MIN_ZOOM, MAX_ZOOM);
     if (Math.abs(nextZoom - state.camera.zoom) < 1e-4) return;
     setCamera({ zoom: nextZoom });
   };

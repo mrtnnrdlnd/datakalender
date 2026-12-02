@@ -3,6 +3,7 @@ import { Octokit } from '@octokit/rest';
 import { Atom, AtomSchema, AppConfig } from './schema';
 import { buildDemoAtoms } from './demoData';
 import { withLock } from './lock';
+import { logWarningOnce } from './log';
 
 const CONFIG_KEY = 'datakalender_config_v1';
 const SHA_CACHE_KEY = 'datakalender_github_shas_v1';
@@ -20,23 +21,53 @@ export function partitionPathFor(isoStart: string): string {
   return `data/year=${year}/month=${month}/atoms.jsonl`;
 }
 
+/** "Filen eller katalogen finns inte": det enda OPFS-felet som är ett förväntat läge. */
+function isNotFound(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'NotFoundError';
+}
+
+/**
+ * Roten i OPFS, eller null när den inte går att använda i den här webbläsaren eller sessionen
+ * (saknas, eller är avstängd, som i vissa privata fönster). Då används IndexedDB i stället för hela
+ * sessionen, så att läsning och skrivning alltid går mot samma plats.
+ */
+async function getOpfsRoot(): Promise<FileSystemDirectoryHandle | null> {
+  if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) return null;
+  try {
+    return await navigator.storage.getDirectory();
+  } catch (error) {
+    logWarningOnce(
+      'opfs-unavailable',
+      'OPFS går inte att använda i den här sessionen. Data sparas i IndexedDB i stället.',
+      error
+    );
+    return null;
+  }
+}
+
+/**
+ * Filens handtag, eller null när OPFS inte används eller filen inte finns (och `create` är falskt).
+ * Andra fel kastas: de får inte tolkas som en tom fil, för då skriver nästa append över partitionen.
+ */
 async function getOpfsFileHandle(
   path: string,
   create: boolean
 ): Promise<FileSystemFileHandle | null> {
+  const root = await getOpfsRoot();
+  if (!root) return null;
+
   try {
-    if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
-      return null;
-    }
-    let dir = await navigator.storage.getDirectory();
+    let dir = root;
     const parts = path.split('/').filter(Boolean);
-    const fileName = parts.pop()!;
+    const fileName = parts.pop();
+    if (!fileName) return null;
     for (const part of parts) {
       dir = await dir.getDirectoryHandle(part, { create });
     }
     return await dir.getFileHandle(fileName, { create });
-  } catch {
-    return null;
+  } catch (error) {
+    if (isNotFound(error)) return null;
+    throw error;
   }
 }
 
@@ -94,24 +125,25 @@ export async function appendAtoms(atoms: Atom[]): Promise<string[]> {
 export async function readAllPartitions(): Promise<Record<string, string>> {
   const result: Record<string, string> = {};
 
-  try {
-    if (typeof navigator !== 'undefined' && navigator.storage?.getDirectory) {
-      const root = await navigator.storage.getDirectory();
-      const walk = async (dir: FileSystemDirectoryHandle, prefix: string) => {
-        for await (const [name, handle] of dir.entries()) {
-          const currentPath = prefix ? `${prefix}/${name}` : name;
-          if (handle.kind === 'directory') {
-            await walk(handle as FileSystemDirectoryHandle, currentPath);
-          } else if (name.endsWith('.jsonl')) {
-            result[currentPath] = await (await (handle as FileSystemFileHandle).getFile()).text();
-          }
+  const root = await getOpfsRoot();
+  if (root) {
+    const walk = async (dir: FileSystemDirectoryHandle, prefix: string) => {
+      for await (const [name, handle] of dir.entries()) {
+        const currentPath = prefix ? `${prefix}/${name}` : name;
+        if (handle.kind === 'directory') {
+          await walk(handle as FileSystemDirectoryHandle, currentPath);
+        } else if (name.endsWith('.jsonl')) {
+          result[currentPath] = await (await (handle as FileSystemFileHandle).getFile()).text();
         }
-      };
-      const dataDir = await root.getDirectoryHandle('data', { create: false });
-      await walk(dataDir, 'data');
+      }
+    };
+    try {
+      await walk(await root.getDirectoryHandle('data', { create: false }), 'data');
+    } catch (error) {
+      // Ingen data-katalog än är förväntat. Andra fel kastas: en ofullständig lista skulle visas som
+      // en tom kalender utan något fel.
+      if (!isNotFound(error)) throw error;
     }
-  } catch {
-    // Ingen OPFS data-mapp eller begränsad kontext
   }
 
   if (Object.keys(result).length === 0) {

@@ -3,6 +3,7 @@ import { Atom, DataConnection, DataConnectionSchema, SaveConnectionInput } from 
 import { appendAtoms } from './storage';
 import { queryStoredAtomRows, refreshDb } from './db';
 import { fetchExternalData, fetchExternalText } from './externalData';
+import { errorMessage, logWarning } from './log';
 import {
   buildTombstoneAtom,
   mapRowsToAtoms,
@@ -133,8 +134,12 @@ export async function runConnection(
   for (const row of staleRows) {
     try {
       tombstones.push(buildTombstoneAtom(row, nowIso));
-    } catch {
+    } catch (error) {
       // En rad som inte går att återskapa får ligga kvar hellre än att stoppa körningen.
+      logWarning(
+        `Kunde inte mjukradera posten ${row.id} som kopplingen ${connection.id} skrivit`,
+        error
+      );
     }
   }
 
@@ -166,19 +171,17 @@ async function findStaleRows(
   keep: Set<string>
 ): Promise<StoredAtomRow[]> {
   try {
-    const rows = await queryStoredAtomRows(
-      `stream = ${sqlString(connection.stream)} AND json_extract_string(tags, '$.source') = ${sqlString(connection.id)}`
-    );
+    const rows = await queryStoredAtomRows({
+      stream: connection.stream,
+      tags: { source: connection.id },
+    });
 
     return rows.filter((row) => !keep.has(row.id));
-  } catch {
+  } catch (error) {
     // Avstämningen är en bonus; en trasig fråga ska inte stoppa hämtningen.
+    logWarning(`Avstämningen för kopplingen ${connection.id} hoppades över`, error);
     return [];
   }
-}
-
-function sqlString(value: string): string {
-  return `'${value.replace(/'/g, "''")}'`;
 }
 
 async function loadJsonAtoms(
@@ -272,8 +275,16 @@ export async function refreshDueConnections(
     try {
       const result = await runConnection(connection);
       if (result.ok) written += result.count ?? 0;
-    } catch {
-      // En trasig koppling ska inte stoppa de övriga.
+    } catch (error) {
+      // En trasig koppling ska inte stoppa de övriga. Felet sparas på kopplingen så att det syns i
+      // inställningarna, och den väntar till nästa intervall i stället för att köras om varje minut.
+      logWarning(`Kopplingen ${connection.id} misslyckades`, error);
+      await updateConnectionState(connection.id, {
+        lastRunAt: new Date(now).toISOString(),
+        lastError: errorMessage(error, 'Körningen misslyckades'),
+      }).catch((stateError: unknown) =>
+        logWarning(`Kunde inte spara felet på kopplingen ${connection.id}`, stateError)
+      );
     }
   }
 

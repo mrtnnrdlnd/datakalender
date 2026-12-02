@@ -1,0 +1,237 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderBendingWheel (golden master) > ritar 'dag, helt uträtat, färgskalor' 1`] = `
+{
+  "draw": {
+    "calls": 1282,
+    "methods": {
+      "beginPath": 102,
+      "clearRect": 1,
+      "clip": 2,
+      "closePath": 5,
+      "createLinearGradient": 1,
+      "fill": 68,
+      "fillRect": 10,
+      "fillStyle": 86,
+      "fillText": 67,
+      "font": 50,
+      "globalAlpha": 34,
+      "gradient#1.addColorStop": 2,
+      "lineJoin": 6,
+      "lineTo": 495,
+      "lineWidth": 38,
+      "measureText": 13,
+      "moveTo": 77,
+      "restore": 12,
+      "roundRect": 65,
+      "save": 12,
+      "setLineDash": 1,
+      "stroke": 73,
+      "strokeStyle": 52,
+      "textAlign": 5,
+      "textBaseline": 5,
+    },
+    "sha256": "dd5f01ee18037fb24ac8d6e3248b29f5cc163c52de3cc423c0fb6b47c25bf2f2",
+  },
+  "hitBoxes": {
+    "count": 120,
+    "sha256": "a16d4f885b156d6e7e22c8f2f21e1e054c9a15dc545fb4fbbfe072c5cd3a7db3",
+  },
+}
+`;
+
+exports[`renderBendingWheel (golden master) > ritar 'timme, polärt, för små celler för att…' 1`] = `
+{
+  "draw": {
+    "calls": 49759,
+    "methods": {
+      "arc": 5,
+      "beginPath": 4498,
+      "clearRect": 1,
+      "closePath": 1,
+      "fill": 1,
+      "fillStyle": 8849,
+      "fillText": 17,
+      "font": 28,
+      "globalAlpha": 2,
+      "lineJoin": 2,
+      "lineTo": 5187,
+      "lineWidth": 8839,
+      "measureText": 13,
+      "moveTo": 4493,
+      "restore": 19,
+      "rotate": 13,
+      "save": 19,
+      "setLineDash": 1,
+      "stroke": 4498,
+      "strokeStyle": 13254,
+      "textAlign": 3,
+      "textBaseline": 3,
+      "translate": 13,
+    },
+    "sha256": "861fa7b44dcd7f25514dfa04b11c0c06d03ae8109ccf9d5cd4d6618b73cb3c42",
+  },
+  "hitBoxes": {
+    "count": 420,
+    "sha256": "6af4c22bd74b4a6d0adf4a24f18234a71a3769ad28adc3547cb87fbb0fa7d4b8",
+  },
+}
+`;
+
+exports[`renderBendingWheel (golden master) > ritar 'vecka, delvis uträtat med kameravinke…' 1`] = `
+{
+  "draw": {
+    "calls": 4693,
+    "methods": {
+      "arc": 84,
+      "beginPath": 484,
+      "clearRect": 1,
+      "clip": 2,
+      "closePath": 6,
+      "createLinearGradient": 1,
+      "fill": 377,
+      "fillRect": 24,
+      "fillStyle": 328,
+      "fillText": 348,
+      "font": 83,
+      "globalAlpha": 104,
+      "gradient#1.addColorStop": 2,
+      "lineJoin": 25,
+      "lineTo": 1764,
+      "lineWidth": 55,
+      "measureText": 13,
+      "moveTo": 255,
+      "restore": 31,
+      "rotate": 1,
+      "roundRect": 289,
+      "save": 31,
+      "setLineDash": 3,
+      "stroke": 301,
+      "strokeStyle": 65,
+      "textAlign": 7,
+      "textBaseline": 7,
+      "translate": 2,
+    },
+    "sha256": "ba064c82f308958b14cfb80e263d23ef63ae41c20b5e16a90e398fb808157db0",
+  },
+  "hitBoxes": {
+    "count": 763,
+    "sha256": "b052a8986db9fbc66c9e9a05a4326228a95ca36a32bd9ebb5f462d13465a01ae",
+  },
+}
+`;
+
+exports[`renderBendingWheel (golden master) > ritar 'vecka, polärt hjul, fem spår' 1`] = `
+{
+  "draw": {
+    "calls": 6789,
+    "methods": {
+      "arc": 783,
+      "beginPath": 501,
+      "clearRect": 1,
+      "closePath": 365,
+      "fill": 415,
+      "fillStyle": 448,
+      "fillText": 431,
+      "font": 82,
+      "globalAlpha": 2,
+      "lineJoin": 5,
+      "lineTo": 956,
+      "lineWidth": 61,
+      "measureText": 13,
+      "moveTo": 446,
+      "quadraticCurveTo": 1456,
+      "restore": 73,
+      "rotate": 65,
+      "save": 73,
+      "setLineDash": 3,
+      "stroke": 451,
+      "strokeStyle": 86,
+      "textAlign": 4,
+      "textBaseline": 4,
+      "translate": 65,
+    },
+    "sha256": "ee2e189d876dd9c886682829cf322d33d1ec1c08e84a5c52294176a101cb5595",
+  },
+  "hitBoxes": {
+    "count": 614,
+    "sha256": "c2d3c463b5ece2e2f106610faf2bee248be793fe2a2524b89b1727e44bc80158",
+  },
+}
+`;
+
+exports[`renderBendingWheel (golden master) > ritar 'vecka, vald post, dagens cell och cel…' 1`] = `
+{
+  "draw": {
+    "calls": 4606,
+    "methods": {
+      "arc": 480,
+      "beginPath": 299,
+      "clearRect": 1,
+      "closePath": 239,
+      "fill": 239,
+      "fillStyle": 323,
+      "fillText": 268,
+      "font": 89,
+      "globalAlpha": 70,
+      "lineJoin": 3,
+      "lineTo": 631,
+      "lineWidth": 41,
+      "measureText": 13,
+      "moveTo": 295,
+      "quadraticCurveTo": 952,
+      "restore": 78,
+      "rotate": 72,
+      "save": 78,
+      "setLineDash": 1,
+      "stroke": 299,
+      "strokeStyle": 57,
+      "textAlign": 3,
+      "textBaseline": 3,
+      "translate": 72,
+    },
+    "sha256": "1a8eaae51007133e8a06e04e7c9cf4da657b3745b588a984e71b3f16afed2c74",
+  },
+  "hitBoxes": {
+    "count": 340,
+    "sha256": "6f9f5a2270b7cbd5a56626ad6ea1131e4e21ee20ee2ac776805edb8e73e51353",
+  },
+}
+`;
+
+exports[`renderGogLayers (golden master) > ritar legender direkt när ingen legendSink anges 1`] = `
+{
+  "draw": {
+    "calls": 3735,
+    "methods": {
+      "arc": 271,
+      "beginPath": 253,
+      "clip": 2,
+      "closePath": 106,
+      "createRadialGradient": 1,
+      "fill": 175,
+      "fillRect": 24,
+      "fillStyle": 97,
+      "fillText": 136,
+      "font": 17,
+      "globalAlpha": 48,
+      "gradient#1.addColorStop": 2,
+      "lineJoin": 25,
+      "lineTo": 1650,
+      "lineWidth": 29,
+      "moveTo": 301,
+      "quadraticCurveTo": 400,
+      "restore": 28,
+      "roundRect": 1,
+      "save": 28,
+      "setLineDash": 2,
+      "stroke": 100,
+      "strokeStyle": 27,
+      "textAlign": 6,
+      "textBaseline": 6,
+    },
+    "sha256": "89a4b3548ef3829360cefe6b46f4b6f400bbe49dfa57332605e76ef1edd198aa",
+  },
+  "hitBoxes": 497,
+}
+`;

@@ -1,15 +1,12 @@
-import { querySql, queryStoredAtomRows, refreshDb } from './db';
+import { countActiveAtoms, queryStoredAtomRows, refreshDb, type StoredAtomFilter } from './db';
 import { appendAtoms } from './storage';
 import { buildTombstoneAtom } from './connectionMapping';
 
 /** Demoposterna har id som börjar med "demo-" (se buildDemoAtoms). */
-const DEMO_FILTER = "id LIKE 'demo-%'";
+const DEMO_ATOMS: StoredAtomFilter = { idPrefix: 'demo-' };
 
-export async function demoAtomCount(): Promise<number> {
-  const rows = await querySql<{ n: number }>(
-    `SELECT COUNT(*) AS n FROM active_atoms WHERE ${DEMO_FILTER}`
-  );
-  return Number(rows[0]?.n ?? 0);
+export function demoAtomCount(): Promise<number> {
+  return countActiveAtoms(DEMO_ATOMS);
 }
 
 /**
@@ -17,7 +14,7 @@ export async function demoAtomCount(): Promise<number> {
  * historiken finns kvar men posterna försvinner ur vyerna och hjulet.
  */
 export async function deleteDemoAtoms(): Promise<number> {
-  const rows = await queryStoredAtomRows(DEMO_FILTER);
+  const rows = await queryStoredAtomRows(DEMO_ATOMS);
 
   if (rows.length === 0) return 0;
 

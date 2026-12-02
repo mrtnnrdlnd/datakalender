@@ -1,6 +1,7 @@
 import type { GogLayer } from '../../core/schema';
 import { BendingGeometry, projectPoint, viewCenterX } from '../projection';
 import type { RenderPoint } from './markRenderers';
+import { font } from './font';
 import { formatValue } from './text';
 
 /** Värdetext vid varje punkt; hoppas över när serien är för tät. */
@@ -13,7 +14,7 @@ export function drawDataLabels(
   if (!layer.showLabels || points.length > 200) return;
 
   const decimals = layer.labelDecimals ?? 1;
-  ctx.font = '600 9px ui-sans-serif, system-ui, sans-serif';
+  ctx.font = font(600, 9);
   ctx.fillStyle = 'rgba(228, 228, 231, 0.92)';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -37,7 +38,7 @@ export function drawValueAxis(
   const baseX = viewCenterX(geom) + axisX;
   if (layer.unit) {
     const top = projectPoint(baseX, yScale(domainMax), geom);
-    ctx.font = '700 9px ui-sans-serif, system-ui, sans-serif';
+    ctx.font = font(700, 9);
     ctx.fillStyle = 'rgba(228, 228, 231, 0.95)';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
@@ -48,7 +49,7 @@ export function drawValueAxis(
 
   const decimals = layer.labelDecimals ?? 1;
   const ticks = [domainMin, (domainMin + domainMax) / 2, domainMax];
-  ctx.font = '600 9px ui-sans-serif, system-ui, sans-serif';
+  ctx.font = font(600, 9);
   ctx.fillStyle = 'rgba(161, 161, 170, 0.95)';
   ctx.strokeStyle = 'rgba(161, 161, 170, 0.5)';
   ctx.lineWidth = 1;

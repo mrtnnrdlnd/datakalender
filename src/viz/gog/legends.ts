@@ -1,3 +1,4 @@
+import { font } from './font';
 import { formatValue } from './text';
 
 export interface LegendEntry {
@@ -62,14 +63,14 @@ export function drawLegends(ctx: CanvasRenderingContext2D, legends: LegendSpec[]
   let y = 10 + PADDING;
 
   for (const legend of visible) {
-    ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif';
+    ctx.font = font(700, 10);
     ctx.fillStyle = 'rgba(228, 228, 231, 0.95)';
     ctx.fillText(truncate(legend.title, 24), 10 + PADDING, y + LINE / 2);
     y += LINE;
 
     if (legend.kind === 'swatch') {
       const entries = legend.entries.slice(0, MAX_ENTRIES);
-      ctx.font = '500 10px ui-sans-serif, system-ui, sans-serif';
+      ctx.font = font(500, 10);
       for (const entry of entries) {
         ctx.fillStyle = entry.color;
         ctx.fillRect(10 + PADDING, y + 2, 9, 9);
@@ -91,7 +92,7 @@ export function drawLegends(ctx: CanvasRenderingContext2D, legends: LegendSpec[]
       }
       const unit = legend.unit ? ` ${legend.unit}` : '';
       ctx.fillStyle = 'rgba(212, 212, 216, 0.95)';
-      ctx.font = '500 10px ui-sans-serif, system-ui, sans-serif';
+      ctx.font = font(500, 10);
       ctx.fillText(
         `${formatValue(legend.min, 1)} – ${formatValue(legend.max, 1)}${unit}`,
         10 + PADDING,

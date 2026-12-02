@@ -8,6 +8,7 @@ import {
   viewCenterX,
 } from '../projection';
 import { traceRoundedCell } from './cells';
+import { font } from './font';
 import { formatValue } from './text';
 
 export interface RenderPoint {
@@ -265,7 +266,7 @@ const drawBoxplot: MarkRenderer = (c) => {
 /** Textetikett vid punkten; textkanalen kan vara ett fält eller en mall. */
 const drawText: MarkRenderer = (c) => {
   const { ctx, geom, points, layer } = c;
-  ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
+  ctx.font = font(600, 10);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
 

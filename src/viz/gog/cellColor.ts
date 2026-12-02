@@ -1,4 +1,5 @@
 import { Atom, CalendarColor, CalendarColorValue, GogLayer } from '../../core/schema';
+import { clamp01 } from '../../core/math';
 import {
   channelValue,
   isCategoricalChannel,
@@ -108,17 +109,17 @@ function mixHsl(parts: { hsl: Hsl; w: number }[]): Hsl {
 
 /** Köld→värme-skala för temperaturmätvärden (blå → cyan → grön → gul → röd). */
 function heatHsl(t: number): Hsl {
-  const clamped = Math.max(0, Math.min(1, t));
+  const clamped = clamp01(t);
   return { h: 215 - 215 * clamped, s: 0.85, l: 0.55 };
 }
 
 /** Mer data ger högre mättnad och ljushet, mindre data en dovare ton. */
 function modulateHsl(hsl: Hsl, strength: number): Hsl {
-  const t = Math.max(0, Math.min(1, strength));
+  const t = clamp01(strength);
   return {
     h: hsl.h,
-    s: Math.max(0, Math.min(1, 0.45 + 0.45 * t)),
-    l: Math.max(0, Math.min(1, 0.34 + 0.36 * t)),
+    s: clamp01(0.45 + 0.45 * t),
+    l: clamp01(0.34 + 0.36 * t),
   };
 }
 
@@ -288,7 +289,7 @@ function computeSequentialColors(
 
   const result = new Map<string, DayColor>();
   for (const [dateKey, average] of averages) {
-    const t = span > 0 ? Math.max(0, Math.min(1, (average - low) / span)) : 0.5;
+    const t = span > 0 ? clamp01((average - low) / span) : 0.5;
     result.set(
       dateKey,
       dayColorForRgb([

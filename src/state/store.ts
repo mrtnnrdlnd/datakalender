@@ -1,11 +1,12 @@
 import { create } from 'zustand';
 import { useMemo } from 'react';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import type { StateStorage } from 'zustand/middleware';
 import { Atom, AppView, CalendarSpec, GogLayer, ViewSpec } from '../core/schema';
+import { DEMO_LAYERS } from '../core/demoData';
 import { MS_PER_HOUR } from '../core/datetime';
 import { initDb, loadActiveAtoms, refreshDb } from '../core/db';
 import type { CellSelection, EventDraft } from '../core/eventDraft';
+import { errorMessage } from '../core/log';
 import { seedDemoAtoms, syncWithGithub } from '../core/storage';
 import { WheelCamera } from '../viz/projection';
 import {
@@ -14,81 +15,10 @@ import {
   filterAtomsForStreams,
   focusCenterTime,
 } from '../core/viewContext';
+import { createViewStorage } from './viewStorage';
+import { computeViewSpecUpdate } from './viewSpec';
 
-const DEMO_LAYERS: GogLayer[] = [
-  {
-    id: 'demo-temperatur',
-    mark: 'area',
-    stream: 'temperatur',
-    metric: 'temp',
-    color: '#38bdf8',
-    yTrack: 0,
-  },
-  {
-    id: 'demo-fokus',
-    mark: 'interval',
-    stream: 'fokus',
-    metric: 'minuter',
-    color: '#a3e635',
-    yTrack: 1,
-  },
-  {
-    id: 'demo-traning',
-    mark: 'line',
-    stream: 'träning',
-    metric: 'kalorier',
-    color: '#fb923c',
-    yTrack: 2,
-  },
-  {
-    id: 'demo-humor',
-    mark: 'point',
-    stream: 'humör',
-    metric: 'score',
-    color: '#c084fc',
-    yTrack: 3,
-  },
-  {
-    id: 'demo-mote',
-    mark: 'rule',
-    stream: 'möte',
-    color: '#f472b6',
-    yTrack: 4,
-  },
-];
-
-let lastPersistedView = '';
-
-const viewStorage: StateStorage = {
-  getItem: (name) => {
-    if (typeof localStorage === 'undefined') return null;
-    try {
-      const value = localStorage.getItem(name);
-      lastPersistedView = value ?? '';
-      return value;
-    } catch {
-      return null;
-    }
-  },
-  setItem: (name, value) => {
-    if (typeof localStorage === 'undefined' || value === lastPersistedView) return;
-    lastPersistedView = value;
-    try {
-      localStorage.setItem(name, value);
-    } catch {
-      // Ignorera otillgänglig lagring
-    }
-  },
-  removeItem: (name) => {
-    if (typeof localStorage === 'undefined') return;
-    lastPersistedView = '';
-    try {
-      localStorage.removeItem(name);
-    } catch {
-      // Ignorera otillgänglig lagring
-    }
-  },
-};
+const viewStorage = createViewStorage();
 
 interface AppState {
   atoms: Atom[];
@@ -131,7 +61,7 @@ interface AppState {
   createView: (name?: string) => void;
   renameView: (id: string, name: string) => void;
   deleteView: (id: string) => void;
-  /** Sätter vyns streamfilter; tom lista betyder all data. */
+  /** Sätter vyns streamfilter; tom lista betyder ingen data. */
   setViewStreams: (id: string, streams: string[]) => void;
 }
 
@@ -159,7 +89,7 @@ export const useAppStore = create<AppState>()(
           await get().reloadAtoms();
         } catch (err) {
           set({
-            statusMessage: err instanceof Error ? err.message : 'Kunde inte initiera databasen',
+            statusMessage: errorMessage(err, 'Kunde inte initiera databasen'),
           });
         }
       },
@@ -207,7 +137,7 @@ export const useAppStore = create<AppState>()(
           return true;
         } catch (err) {
           set({
-            statusMessage: err instanceof Error ? err.message : 'Kunde inte ladda demodata',
+            statusMessage: errorMessage(err, 'Kunde inte ladda demodata'),
           });
           return false;
         }
@@ -237,87 +167,7 @@ export const useAppStore = create<AppState>()(
           camera: { zoom: 1 },
         }),
 
-      applyViewSpec: (spec) =>
-        set((s) => {
-          const wheel = spec.wheel;
-          let nextCenter = s.centerTime;
-          let nextCamera = s.camera;
-
-          if (wheel?.focusStart) {
-            const t0 = new Date(wheel.focusStart).getTime();
-            const t1 = wheel.focusEnd ? new Date(wheel.focusEnd).getTime() : t0;
-            if (!Number.isNaN(t0)) {
-              nextCenter = !Number.isNaN(t1) && t1 > t0 ? (t0 + t1) * 0.5 : t0;
-              nextCamera = {
-                zoom: wheel.zoom ?? 3.4,
-              };
-            }
-          } else if (wheel?.zoom) {
-            nextCamera = { zoom: wheel.zoom };
-          }
-
-          const layers = wheel?.tracks ?? s.layers;
-          // Kalenderpatchen ändrar bara det den anger; color: null rensar färgkanalen.
-          const calendarPatch = wheel?.calendar;
-          const calendar: CalendarSpec = calendarPatch
-            ? {
-                ...s.calendar,
-                ...(calendarPatch.columnUnit ? { columnUnit: calendarPatch.columnUnit } : {}),
-                ...(calendarPatch.span !== undefined ? { span: calendarPatch.span } : {}),
-                ...(calendarPatch.unrollStart !== undefined
-                  ? { unrollStart: calendarPatch.unrollStart }
-                  : {}),
-                ...(calendarPatch.unrollEnd !== undefined
-                  ? { unrollEnd: calendarPatch.unrollEnd }
-                  : {}),
-                ...(calendarPatch.breakAngle !== undefined
-                  ? { breakAngle: calendarPatch.breakAngle }
-                  : {}),
-                ...(calendarPatch.breakAngleByZoom !== undefined
-                  ? { breakAngleByZoom: calendarPatch.breakAngleByZoom }
-                  : {}),
-                ...(calendarPatch.cameraAngleByZoom !== undefined
-                  ? { cameraAngleByZoom: calendarPatch.cameraAngleByZoom }
-                  : {}),
-                color:
-                  calendarPatch.color === null
-                    ? undefined
-                    : (calendarPatch.color ?? s.calendar.color),
-              }
-            : s.calendar;
-
-          // Skriv igenom till den aktiva vyn, så att den behåller sina lager,
-          // sin datakontext och sin graf när man växlar bort och tillbaka.
-          const views = s.views.map((view) => {
-            if (view.id !== s.activeViewId) return view;
-            // Anges streams explicit ersätter de vyns datakontext; annars ärvs den
-            // och lagrens streams läggs till.
-            // null betyder "behåll vyns streams", inte "töm filtret".
-            const providedStreams = spec.streams ?? undefined;
-            const streams = collectViewStreams(
-              providedStreams !== undefined ? [] : view.streams,
-              layers,
-              providedStreams ?? []
-            );
-            return {
-              ...view,
-              layers,
-              calendar,
-              zoom: nextCamera.zoom,
-              focusStart: wheel?.focusStart ?? view.focusStart,
-              focusEnd: wheel?.focusEnd ?? view.focusEnd,
-              streams,
-            };
-          });
-
-          return {
-            centerTime: nextCenter,
-            camera: nextCamera,
-            layers,
-            calendar,
-            views,
-          };
-        }),
+      applyViewSpec: (spec) => set((s) => computeViewSpecUpdate(s, spec)),
 
       selectAtom: (atom) => set({ selectedAtom: atom, cellSelection: null }),
 
@@ -370,7 +220,7 @@ export const useAppStore = create<AppState>()(
         } catch (err) {
           set({
             isSyncing: false,
-            statusMessage: err instanceof Error ? err.message : 'Synk misslyckades',
+            statusMessage: errorMessage(err, 'Synk misslyckades'),
           });
         }
       },
@@ -509,7 +359,7 @@ function createViewId(): string {
 
 const NO_STREAMS: string[] = [];
 
-/** Poster som den aktiva vyn visar — vyns streams, eller all data när vyn är oskopad. */
+/** Poster som den aktiva vyn visar: vyns streams. Ett tomt filter visar ingen data. */
 export function useVisibleAtoms(): Atom[] {
   const atoms = useAppStore((s) => s.atoms);
   const streams = useAppStore(

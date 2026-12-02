@@ -1,5 +1,48 @@
-import { Atom } from './schema';
+import { Atom, GogLayer } from './schema';
 import { MS_PER_DAY as DAY_MS, MS_PER_HOUR as HOUR_MS } from './datetime';
+
+/** Spåren som visas när demodatan läggs in: ett per datatyp i `buildDemoAtoms`. */
+export const DEMO_LAYERS: GogLayer[] = [
+  {
+    id: 'demo-temperatur',
+    mark: 'area',
+    stream: 'temperatur',
+    metric: 'temp',
+    color: '#38bdf8',
+    yTrack: 0,
+  },
+  {
+    id: 'demo-fokus',
+    mark: 'interval',
+    stream: 'fokus',
+    metric: 'minuter',
+    color: '#a3e635',
+    yTrack: 1,
+  },
+  {
+    id: 'demo-traning',
+    mark: 'line',
+    stream: 'träning',
+    metric: 'kalorier',
+    color: '#fb923c',
+    yTrack: 2,
+  },
+  {
+    id: 'demo-humor',
+    mark: 'point',
+    stream: 'humör',
+    metric: 'score',
+    color: '#c084fc',
+    yTrack: 3,
+  },
+  {
+    id: 'demo-mote',
+    mark: 'rule',
+    stream: 'möte',
+    color: '#f472b6',
+    yTrack: 4,
+  },
+];
 
 /** Deterministisk pseudo-slump i [0, 1) så att demodatan blir stabil mellan körningar. */
 function random01(seed: number): number {

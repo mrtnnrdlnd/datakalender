@@ -1,5 +1,6 @@
 import { scaleLinear } from 'd3-scale';
 import type { GogLayer } from '../../core/schema';
+import { clamp01 } from '../../core/math';
 import { BendingGeometry, projectPoint, viewCenterX } from '../projection';
 import type { WheelData } from './wheelData';
 import { drawDataLabels, drawValueAxis } from './annotations';
@@ -13,8 +14,9 @@ import {
   colorScaleStops,
   linearColorDomain,
 } from './colorScale';
+import { font } from './font';
 import { drawLegends, LegendSpec } from './legends';
-import { MARK_RENDERERS, RenderPoint } from './markRenderers';
+import { MARK_RENDERERS, MarkRenderContext, RenderPoint } from './markRenderers';
 import { buildPlotSeries, PlotDatum, PlotFacet } from './plotSeries';
 import type { RenderedHitBox } from './types';
 
@@ -115,10 +117,7 @@ function colorDomainFor(layer: GogLayer, facets: PlotFacet[]): [number, number] 
 
 /** Neutral mörkgrå → varm gul, utan blå nyans. */
 function heatColor(value: number, domain: [number, number]): string {
-  const t = Math.max(
-    0,
-    Math.min(1, domain[1] > domain[0] ? (value - domain[0]) / (domain[1] - domain[0]) : 0.5)
-  );
+  const t = clamp01(domain[1] > domain[0] ? (value - domain[0]) / (domain[1] - domain[0]) : 0.5);
   const mix = (a: number, b: number) => Math.round(a + (b - a) * t);
   return `rgb(${mix(24, 250)}, ${mix(24, 204)}, ${mix(27, 21)})`;
 }
@@ -188,6 +187,107 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
     opts.viewCenterTime ?? centerTime + (viewCenter / columnWidth) * geom.columnMs;
   const hitBoxes: RenderedHitBox[] = [];
 
+  const layerData = buildLayerData(layers, {
+    data,
+    centerTime,
+    centerColumnMs,
+    viewCenterTime,
+    geom,
+    halfColumns,
+  });
+  const tracks = allocateTracks(layerData);
+
+  const trackCount = Math.max(1, Math.max(-1, ...tracks.map((track) => track.trackIndex)) + 1);
+  const trackHeight = plotThickness / trackCount;
+  // Marginalen krymper när bandet delas i många spår, så att raden alltid får plats.
+  const trackMargin = Math.min(6, trackHeight * 0.18);
+
+  const axisSlots = assignAxisSlots(tracks);
+  const axisSpacing = Math.max(30, columnWidth * 1.8);
+
+  const axisDrawn = new Set<string>();
+  for (const track of tracks) {
+    const { layer, facets, domain, colorDomain } = track.data;
+    const facet = facets[track.facetIndex];
+    const bandInner = calThickness + track.trackIndex * trackHeight + trackMargin;
+    const bandOuter = calThickness + (track.trackIndex + 1) * trackHeight - trackMargin;
+    const yScale = scaleLinear().domain(domain).range([bandInner, bandOuter]);
+    const zeroY = yScale(Math.min(Math.max(0, domain[0]), domain[1]));
+
+    if (layer.facet && facet.key) {
+      drawFacetLabel(
+        ctx,
+        geom,
+        facet.key,
+        viewCenter - halfColumns * columnWidth + 8,
+        bandOuter - 4
+      );
+    }
+
+    for (const group of facet.groups) {
+      const datum =
+        layer.aggregate === 'none' || KEEP_ZERO_MARKS.has(layer.mark) || layer.transform
+          ? group.points
+          : group.points.filter((point) => point.value !== 0);
+      const points = renderPoints(datum, layer, yScale, geom, colorDomain);
+      if (points.length === 0) continue;
+
+      ctx.save();
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
+
+      drawMark(
+        {
+          ctx,
+          geom,
+          layer,
+          points,
+          values: group.points.map((point) => point.value),
+          zeroY,
+          yScale,
+          columnWidth,
+          plotThickness,
+          halfColumns,
+          bandInner,
+          bandOuter,
+        },
+        group.color,
+        domain
+      );
+
+      if (layer.mark !== 'text') drawDataLabels(ctx, geom, points, layer);
+      if (layer.mark !== 'heatmap' && !axisDrawn.has(layer.id)) {
+        const slot = axisSlots.get(track.trackIndex)?.get(layer.id) ?? 0;
+        drawValueAxis(ctx, geom, yScale, domain[0], domain[1], layer, slot * axisSpacing);
+        axisDrawn.add(layer.id);
+      }
+
+      hitBoxes.push(...pointHitBoxes(points, columnWidth, plotThickness));
+
+      ctx.restore();
+    }
+  }
+
+  const legends = buildLegends(layerData, tracks);
+  if (opts.legendSink) opts.legendSink.push(...legends);
+  else drawLegends(ctx, legends);
+
+  return hitBoxes;
+}
+
+/** Serier, värdedomäner och färgdomäner per spår. Lager utan data hoppas över. */
+function buildLayerData(
+  layers: GogLayer[],
+  view: {
+    data: WheelData;
+    centerTime: number;
+    centerColumnMs: number;
+    viewCenterTime: number;
+    geom: BendingGeometry;
+    halfColumns: number;
+  }
+): LayerData[] {
+  const { data, centerTime, centerColumnMs, viewCenterTime, geom, halfColumns } = view;
   const maxSeriesPoints = 1200;
   const stride = Math.max(1, Math.ceil((halfColumns * 2) / maxSeriesPoints));
 
@@ -201,7 +301,7 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
       columnMs: geom.columnMs,
       cellMs: geom.cellMs,
       rings: geom.rings,
-      columnWidth,
+      columnWidth: geom.columnWidth,
       halfColumns,
       stride,
     });
@@ -213,25 +313,27 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
       colorDomain: colorDomainFor(layer, facets),
     });
   }
+  return layerData;
+}
 
+/** En rad i bandet per lager, eller per facet-grupp när lagret har facet. */
+function allocateTracks(layerData: LayerData[]): Track[] {
   const tracks: Track[] = [];
-  let maxTrack = -1;
   for (const entry of layerData) {
     const base = Math.max(0, Math.floor(entry.layer.yTrack ?? 0));
     entry.facets.forEach((_, facetIndex) => {
       const trackIndex = entry.layer.facet ? base + facetIndex : base;
       tracks.push({ data: entry, facetIndex, trackIndex });
-      maxTrack = Math.max(maxTrack, trackIndex);
     });
   }
+  return tracks;
+}
 
-  const trackCount = Math.max(1, maxTrack + 1);
-  const trackHeight = plotThickness / trackCount;
-  // Marginalen krymper när bandet delas i många spår, så att raden alltid får plats.
-  const trackMargin = Math.min(6, trackHeight * 0.18);
-
-  // Flera spår på samma rad får varsin axel, förskjuten i sidled, så att deras
-  // siffror inte ritar över varandra.
+/**
+ * Flera spår på samma rad får varsin axel, förskjuten i sidled, så att deras siffror inte
+ * ritar över varandra. Ger lagrets plats per rad.
+ */
+function assignAxisSlots(tracks: Track[]): Map<number, Map<string, number>> {
   const axisSlots = new Map<number, Map<string, number>>();
   for (const track of tracks) {
     let slots = axisSlots.get(track.trackIndex);
@@ -241,113 +343,90 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
     }
     if (!slots.has(track.data.layer.id)) slots.set(track.data.layer.id, slots.size);
   }
-  const axisSpacing = Math.max(30, columnWidth * 1.8);
+  return axisSlots;
+}
 
-  const axisDrawn = new Set<string>();
-  for (const track of tracks) {
-    const { layer, facets, domain, colorDomain } = track.data;
-    const facet = facets[track.facetIndex];
-    const bandInner = calThickness + track.trackIndex * trackHeight + trackMargin;
-    const bandOuter = calThickness + (track.trackIndex + 1) * trackHeight - trackMargin;
-    const yScale = scaleLinear().domain(domain).range([bandInner, bandOuter]);
-    const zeroY = yScale(Math.min(Math.max(0, domain[0]), domain[1]));
+/** Liten radetikett så att facet-grupperna går att skilja åt. */
+function drawFacetLabel(
+  ctx: CanvasRenderingContext2D,
+  geom: BendingGeometry,
+  key: string,
+  x: number,
+  y: number
+): void {
+  const labelPos = projectPoint(x, y, geom);
+  if (
+    labelPos.sx > -40 &&
+    labelPos.sx < geom.width + 40 &&
+    labelPos.sy > -20 &&
+    labelPos.sy < geom.height + 20
+  ) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(161, 161, 170, 0.9)';
+    ctx.font = font(600, 9);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(key.slice(0, 18), labelPos.sx, labelPos.sy);
+    ctx.restore();
+  }
+}
 
-    // Liten radetikett så att facet-grupperna går att skilja åt.
-    if (layer.facet && facet.key) {
-      const labelPos = projectPoint(
-        viewCenter - halfColumns * columnWidth + 8,
-        bandOuter - 4,
-        geom
-      );
-      if (
-        labelPos.sx > -40 &&
-        labelPos.sx < geom.width + 40 &&
-        labelPos.sy > -20 &&
-        labelPos.sy < geom.height + 20
-      ) {
-        ctx.save();
-        ctx.fillStyle = 'rgba(161, 161, 170, 0.9)';
-        ctx.font = '600 9px ui-sans-serif, system-ui, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillText(facet.key.slice(0, 18), labelPos.sx, labelPos.sy);
-        ctx.restore();
-      }
-    }
+/** Ritar markens punkter i gruppens färg, eller i färgskalans färger när lagret har en. */
+function drawMark(
+  markContext: MarkRenderContext,
+  groupColor: string,
+  domain: [number, number]
+): void {
+  const { ctx, geom, layer, yScale, halfColumns, columnWidth } = markContext;
+  const colorScale = colorScaleOf(layer.color);
+  const render = MARK_RENDERERS[layer.mark];
 
-    const colorScale = colorScaleOf(layer.color);
-    for (const group of facet.groups) {
-      const datum =
-        layer.aggregate === 'none' || KEEP_ZERO_MARKS.has(layer.mark) || layer.transform
-          ? group.points
-          : group.points.filter((point) => point.value !== 0);
-      const points = renderPoints(datum, layer, yScale, geom, colorDomain);
-      if (points.length === 0) continue;
-
-      const markContext = {
-        ctx,
-        geom,
-        layer,
-        points,
-        values: group.points.map((point) => point.value),
-        zeroY,
-        yScale,
-        columnWidth,
-        plotThickness,
-        halfColumns,
-        bandInner,
-        bandOuter,
-      };
-
+  if (colorScale && layer.mark !== 'heatmap' && colorScale.type === 'threshold') {
+    // Klipp marken vid tröskeln i stället för att dela upp datan i flera serier.
+    const span = halfColumns * columnWidth + columnWidth * 2;
+    for (const interval of colorIntervals(colorScale)) {
       ctx.save();
-      ctx.lineWidth = 2;
-      ctx.lineJoin = 'round';
-
-      if (colorScale && layer.mark !== 'heatmap' && colorScale.type === 'threshold') {
-        // Klipp marken vid tröskeln i stället för att dela upp datan i flera serier.
-        const span = halfColumns * columnWidth + columnWidth * 2;
-        for (const interval of colorIntervals(colorScale)) {
-          ctx.save();
-          clipToColorInterval(ctx, geom, yScale, interval, span);
-          ctx.strokeStyle = interval.color;
-          ctx.fillStyle = interval.color;
-          MARK_RENDERERS[layer.mark](markContext);
-          ctx.restore();
-        }
-      } else if (colorScale && layer.mark !== 'heatmap' && colorScale.type === 'linear') {
-        const paint = colorGradient(ctx, geom, yScale, colorScale, domain);
-        ctx.strokeStyle = paint;
-        ctx.fillStyle = paint;
-        MARK_RENDERERS[layer.mark](markContext);
-      } else {
-        ctx.strokeStyle = group.color;
-        ctx.fillStyle = group.color;
-        MARK_RENDERERS[layer.mark](markContext);
-      }
-
-      if (layer.mark !== 'text') drawDataLabels(ctx, geom, points, layer);
-      if (layer.mark !== 'heatmap' && !axisDrawn.has(layer.id)) {
-        const slot = axisSlots.get(track.trackIndex)?.get(layer.id) ?? 0;
-        drawValueAxis(ctx, geom, yScale, domain[0], domain[1], layer, slot * axisSpacing);
-        axisDrawn.add(layer.id);
-      }
-
-      for (const pt of points) {
-        if (pt.primaryAtom) {
-          hitBoxes.push({
-            atom: pt.primaryAtom,
-            x0: pt.x - columnWidth * 0.45,
-            x1: pt.x + columnWidth * 0.45,
-            y0: pt.yVal - Math.max(4, Math.min(10, plotThickness * 0.06)),
-            y1: pt.yVal + Math.max(4, Math.min(10, plotThickness * 0.06)),
-          });
-        }
-      }
-
+      clipToColorInterval(ctx, geom, yScale, interval, span);
+      ctx.strokeStyle = interval.color;
+      ctx.fillStyle = interval.color;
+      render(markContext);
       ctx.restore();
     }
+  } else if (colorScale && layer.mark !== 'heatmap' && colorScale.type === 'linear') {
+    const paint = colorGradient(ctx, geom, yScale, colorScale, domain);
+    ctx.strokeStyle = paint;
+    ctx.fillStyle = paint;
+    render(markContext);
+  } else {
+    ctx.strokeStyle = groupColor;
+    ctx.fillStyle = groupColor;
+    render(markContext);
   }
+}
 
+/** Träffytor för de punkter som hör till en post. */
+function pointHitBoxes(
+  points: RenderPoint[],
+  columnWidth: number,
+  plotThickness: number
+): RenderedHitBox[] {
+  const halfHeight = Math.max(4, Math.min(10, plotThickness * 0.06));
+  const hitBoxes: RenderedHitBox[] = [];
+  for (const pt of points) {
+    if (!pt.primaryAtom) continue;
+    hitBoxes.push({
+      atom: pt.primaryAtom,
+      x0: pt.x - columnWidth * 0.45,
+      x1: pt.x + columnWidth * 0.45,
+      y0: pt.yVal - halfHeight,
+      y1: pt.yVal + halfHeight,
+    });
+  }
+  return hitBoxes;
+}
+
+/** Legender för färgskalor, heatmaps, kategorifärger och rader som delas av flera lager. */
+function buildLegends(layerData: LayerData[], tracks: Track[]): LegendSpec[] {
   const legends: LegendSpec[] = [];
   for (const entry of layerData) {
     const layer = entry.layer;
@@ -432,8 +511,5 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
     }
   }
 
-  if (opts.legendSink) opts.legendSink.push(...legends);
-  else drawLegends(ctx, legends);
-
-  return hitBoxes;
+  return legends;
 }
