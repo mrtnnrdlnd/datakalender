@@ -17,15 +17,11 @@ export function allStreams(atoms: Atom[]): string[] {
 
 /** Lägger till eller tar bort en stream i vyns filter; tomt filter = all data. */
 export function toggleViewStream(streams: string[], stream: string): string[] {
-  return streams.includes(stream)
-    ? streams.filter((s) => s !== stream)
-    : [...streams, stream];
+  return streams.includes(stream) ? streams.filter((s) => s !== stream) : [...streams, stream];
 }
 
 /** Mitten av vyns fokus, eller null när vyn inte har något sparat fokus. */
-export function focusCenterTime(
-  view: Pick<AppView, 'focusStart' | 'focusEnd'>
-): number | null {
+export function focusCenterTime(view: Pick<AppView, 'focusStart' | 'focusEnd'>): number | null {
   if (!view.focusStart) return null;
   const start = Date.parse(view.focusStart);
   if (Number.isNaN(start)) return null;
@@ -58,9 +54,7 @@ export function describeViewForPrompt(
   view: Pick<AppView, 'name' | 'streams' | 'layers' | 'calendar' | 'focusStart' | 'focusEnd'>,
   zoom: number
 ): string[] {
-  const layerLines = view.layers.map(
-    (layer, index) => `  ${index + 1}. ${JSON.stringify(layer)}`
-  );
+  const layerLines = view.layers.map((layer, index) => `  ${index + 1}. ${JSON.stringify(layer)}`);
 
   return [
     `Aktiv vy: "${view.name}".`,

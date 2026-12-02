@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { X, Database, Save, RefreshCw, Trash2, Zap } from 'lucide-react';
 import { AppConfig, DEFAULT_MODELS, DataConnection, ReasoningLevel } from '../core/schema';
 import { getConfig, saveConfig } from '../core/storage';
@@ -35,13 +35,15 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
   const [busyConnectionId, setBusyConnectionId] = useState<string | null>(null);
   const loadDemoData = useAppStore((s) => s.loadDemoData);
   const reloadAtoms = useAppStore((s) => s.reloadAtoms);
+  const formId = useId();
+  const idFor = (field: string) => `${formId}-${field}`;
 
   useEffect(() => {
     if (!open) return;
-    getConfig().then((cfg) => {
+    void getConfig().then((cfg) => {
       if (cfg) setForm((prev) => ({ ...prev, ...cfg }));
     });
-    getConnections().then(setConnections);
+    void getConnections().then(setConnections);
   }, [open]);
 
   if (!open) return null;
@@ -179,8 +181,11 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
 
         <form onSubmit={handleSave} className="space-y-3 text-sm">
           <div>
-            <label className="block text-xs text-zinc-400 mb-1">LLM-leverantör</label>
+            <label htmlFor={idFor('provider')} className="block text-xs text-zinc-400 mb-1">
+              LLM-leverantör
+            </label>
             <select
+              id={idFor('provider')}
               value={form.provider}
               onChange={(e) => {
                 const provider = e.target.value as AppConfig['provider'];
@@ -203,8 +208,11 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
           </div>
 
           <div>
-            <label className="block text-xs text-zinc-400 mb-1">API-nyckel (BYOK)</label>
+            <label htmlFor={idFor('api-key')} className="block text-xs text-zinc-400 mb-1">
+              API-nyckel (BYOK)
+            </label>
             <input
+              id={idFor('api-key')}
               type="password"
               value={form.apiKey}
               onChange={(e) => setForm({ ...form, apiKey: e.target.value })}
@@ -214,8 +222,11 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
           </div>
 
           <div>
-            <label className="block text-xs text-zinc-400 mb-1">Modell</label>
+            <label htmlFor={idFor('model')} className="block text-xs text-zinc-400 mb-1">
+              Modell
+            </label>
             <input
+              id={idFor('model')}
               value={form.model}
               onChange={(e) => setForm({ ...form, model: e.target.value })}
               placeholder={DEFAULT_MODELS[form.provider]}
@@ -223,8 +234,8 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
             />
             <p className="mt-1 text-[11px] text-zinc-500">
               DeepSeek använder OpenAI-kompatibelt API (<code>deepseek-chat</code> eller{' '}
-              <code>deepseek-reasoner</code>). Agenten kan även hämta extern data från API:er — väder,
-              aktier eller annat — med verktyget <code>fetch_url</code>.
+              <code>deepseek-reasoner</code>). Agenten kan även hämta extern data från API:er —
+              väder, aktier eller annat — med verktyget <code>fetch_url</code>.
             </p>
 
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -254,12 +265,13 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
           </div>
 
           <div>
-            <label className="block text-xs text-zinc-400 mb-1">Resonemangsnivå</label>
+            <label htmlFor={idFor('reasoning')} className="block text-xs text-zinc-400 mb-1">
+              Resonemangsnivå
+            </label>
             <select
+              id={idFor('reasoning')}
               value={form.reasoning ?? 'auto'}
-              onChange={(e) =>
-                setForm({ ...form, reasoning: e.target.value as ReasoningLevel })
-              }
+              onChange={(e) => setForm({ ...form, reasoning: e.target.value as ReasoningLevel })}
               className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-100"
             >
               {Object.entries(REASONING_LABELS).map(([value, label]) => (
@@ -279,8 +291,11 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-xs text-zinc-400 mb-1">GitHub Ägare</label>
+              <label htmlFor={idFor('github-owner')} className="block text-xs text-zinc-400 mb-1">
+                GitHub Ägare
+              </label>
               <input
+                id={idFor('github-owner')}
                 value={form.githubOwner ?? ''}
                 onChange={(e) => setForm({ ...form, githubOwner: e.target.value })}
                 placeholder="användarnamn"
@@ -288,8 +303,11 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
               />
             </div>
             <div>
-              <label className="block text-xs text-zinc-400 mb-1">GitHub Repo</label>
+              <label htmlFor={idFor('github-repo')} className="block text-xs text-zinc-400 mb-1">
+                GitHub Repo
+              </label>
               <input
+                id={idFor('github-repo')}
                 value={form.githubRepo ?? ''}
                 onChange={(e) => setForm({ ...form, githubRepo: e.target.value })}
                 placeholder="min-datakalender"
@@ -299,8 +317,11 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
           </div>
 
           <div>
-            <label className="block text-xs text-zinc-400 mb-1">GitHub Personal Access Token</label>
+            <label htmlFor={idFor('github-token')} className="block text-xs text-zinc-400 mb-1">
+              GitHub Personal Access Token
+            </label>
             <input
+              id={idFor('github-token')}
               type="password"
               value={form.githubToken ?? ''}
               onChange={(e) => setForm({ ...form, githubToken: e.target.value })}
@@ -355,8 +376,8 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
                             </span>
                           ) : (
                             <>
-                              {connection.kind === 'ics' ? 'kalender' : 'API'} ·{' '}
-                              {connection.stream} · {hostOf(connection.url)} ·{' '}
+                              {connection.kind === 'ics' ? 'kalender' : 'API'} · {connection.stream}{' '}
+                              · {hostOf(connection.url)} ·{' '}
                               {connection.intervalMinutes > 0
                                 ? `var ${connection.intervalMinutes} min`
                                 : 'manuell'}

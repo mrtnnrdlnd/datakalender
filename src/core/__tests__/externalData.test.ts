@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  describeFetchFailure,
-  pickPath,
-  readableBody,
-  summarizePayload,
-} from '../externalData';
+import { describeFetchFailure, pickPath, readableBody, summarizePayload } from '../externalData';
 
 describe('pickPath', () => {
   it('går genom objekt och arrayindex i punktnotation', () => {

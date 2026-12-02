@@ -35,9 +35,7 @@ const stocks = DataConnectionSchema.parse({
 
 describe('parseConnectionTime', () => {
   it('läser ISO 8601, epoch och datum', () => {
-    expect(parseConnectionTime('2026-11-30T12:00:00Z', 'iso')).toBe(
-      Date.UTC(2026, 10, 30, 12)
-    );
+    expect(parseConnectionTime('2026-11-30T12:00:00Z', 'iso')).toBe(Date.UTC(2026, 10, 30, 12));
     expect(parseConnectionTime(1_800_000_000, 'epoch_s')).toBe(1_800_000_000_000);
     expect(parseConnectionTime(1_800_000_000_000, 'epoch_ms')).toBe(1_800_000_000_000);
     expect(parseConnectionTime('2026-11-30', 'date')).toBe(
@@ -158,7 +156,10 @@ describe('buildTombstoneAtom', () => {
   });
 
   it('faller tillbaka på tomma objekt om JSON-kolumnerna är trasiga', () => {
-    const atom = buildTombstoneAtom({ ...row, values: 'inte json', tags: '' }, '2026-11-30T12:00:00Z');
+    const atom = buildTombstoneAtom(
+      { ...row, values: 'inte json', tags: '' },
+      '2026-11-30T12:00:00Z'
+    );
 
     expect(atom.values).toEqual({});
     expect(atom.tags).toEqual({});

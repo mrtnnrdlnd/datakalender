@@ -80,9 +80,7 @@ export function responsePeakTimeMs(model: ResponseModel): number | undefined {
 
 /** Värdet vid en tidpunkt: summan av alla doser som gett effekt ännu. */
 export function responseAt(timeMs: number, doses: ResponseDose[], model: ResponseModel): number {
-  const maxLag =
-    MAX_LAG_HALF_LIVES *
-    Math.max(model.halfLifeMs, model.absorptionHalfLifeMs ?? 0);
+  const maxLag = MAX_LAG_HALF_LIVES * Math.max(model.halfLifeMs, model.absorptionHalfLifeMs ?? 0);
   let total = model.baseline;
 
   // Doserna är sorterade; gå bakåt tills svansen är försumbar.

@@ -329,7 +329,8 @@ function computeAutoColors(
 
     for (const atom of atoms) {
       const valueKeys = Object.keys(atom.values);
-      const metric = metricByStream.get(atom.stream) ?? (valueKeys.length > 0 ? valueKeys[0] : undefined);
+      const metric =
+        metricByStream.get(atom.stream) ?? (valueKeys.length > 0 ? valueKeys[0] : undefined);
       const metricValue = metric ? atom.values[metric] : undefined;
 
       let aggregate = streams.get(atom.stream);
@@ -384,7 +385,8 @@ function computeAutoColors(
       if (aggregate.isTemperature && aggregate.temperatureCount > 0 && aggregate.metric) {
         const range = temperatureRange.get(`${stream}:${aggregate.metric}`);
         const average = aggregate.temperatureSum / aggregate.temperatureCount;
-        const t = range && range.max > range.min ? (average - range.min) / (range.max - range.min) : 0.5;
+        const t =
+          range && range.max > range.min ? (average - range.min) / (range.max - range.min) : 0.5;
         parts.push({ hsl: heatHsl(t), w: 1 });
         strength += 1;
       } else {

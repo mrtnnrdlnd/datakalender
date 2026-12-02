@@ -22,10 +22,7 @@ export interface CellSelection {
  * - timme: den klickade timmen
  * Cellens etikett ritas i UTC, så datumet/dygnstimmen läses ur UTC-delarna.
  */
-export function defaultEventRange(
-  cellStartMs: number,
-  columnUnit: CalendarColumnUnit
-): EventDraft {
+export function defaultEventRange(cellStartMs: number, columnUnit: CalendarColumnUnit): EventDraft {
   const cell = new Date(cellStartMs);
   const start =
     columnUnit === 'hour'

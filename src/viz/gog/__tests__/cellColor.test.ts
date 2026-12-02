@@ -174,7 +174,10 @@ describe('datadrivna cellfärger', () => {
 
   it('färgar temperaturmätvärden från kallt till varmt', () => {
     const colors = computeCellColors(
-      index([atom('väder', '2026-03-02', { temp: -10 }), atom('väder', '2026-03-03', { temp: 25 })]),
+      index([
+        atom('väder', '2026-03-02', { temp: -10 }),
+        atom('väder', '2026-03-03', { temp: 25 }),
+      ]),
       []
     );
 

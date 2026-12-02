@@ -8,8 +8,7 @@ export interface MetricRow {
 }
 
 export type MetricParseResult =
-  | { ok: true; values: Record<string, number> }
-  | { ok: false; error: string };
+  { ok: true; values: Record<string, number> } | { ok: false; error: string };
 
 /** Tolkar mätvärdesrader; helt tomma rader ignoreras. */
 export function parseMetricRows(rows: MetricRow[]): MetricParseResult {

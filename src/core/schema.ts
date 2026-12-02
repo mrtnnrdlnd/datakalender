@@ -40,7 +40,9 @@ export const AtomMutationInputSchema = z.object({
   values: z
     .record(z.string(), z.number())
     .optional()
-    .describe('Numeriska mätvärden, t.ex. { temp_c: -4.2 }. En rad per observation, inte aggregerat.'),
+    .describe(
+      'Numeriska mätvärden, t.ex. { temp_c: -4.2 }. En rad per observation, inte aggregerat.'
+    ),
   tags: z
     .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
     .optional()
@@ -85,7 +87,9 @@ export const GogColorScaleSchema = z.object({
   type: z
     .enum(['threshold', 'linear'])
     .default('threshold')
-    .describe("threshold = hårda gränser vid domain-trösklarna, linear = mjuk gradient över domain."),
+    .describe(
+      'threshold = hårda gränser vid domain-trösklarna, linear = mjuk gradient över domain.'
+    ),
   domain: z
     .array(z.number())
     .optional()
@@ -93,7 +97,9 @@ export const GogColorScaleSchema = z.object({
   range: z
     .array(z.string())
     .min(2)
-    .describe('Färger: en per intervall (threshold, n+1 för n trösklar) eller [låg, hög] (linear).'),
+    .describe(
+      'Färger: en per intervall (threshold, n+1 för n trösklar) eller [låg, hög] (linear).'
+    ),
 });
 
 export type GogColorScale = z.infer<typeof GogColorScaleSchema>;
@@ -104,7 +110,9 @@ export type GogColorScale = z.infer<typeof GogColorScaleSchema>;
  * träningsbelastning (CTL/ATL).
  */
 export const GogResponseTransformSchema = z.object({
-  type: z.literal('response').describe('Impuls-respons: doser avklingar exponentiellt och summeras.'),
+  type: z
+    .literal('response')
+    .describe('Impuls-respons: doser avklingar exponentiellt och summeras.'),
   halfLife: z
     .string()
     .optional()
@@ -198,17 +206,19 @@ export const GogLayerSchema = z.object({
   y1: z
     .string()
     .optional()
-    .describe('Undre kanal för errorbar/band: metric i Atom.values. Standard: min ur kolumnens värden.'),
+    .describe(
+      'Undre kanal för errorbar/band: metric i Atom.values. Standard: min ur kolumnens värden.'
+    ),
   y2: z
     .string()
     .optional()
-    .describe('Övre kanal för errorbar/band: metric i Atom.values. Standard: max ur kolumnens värden.'),
+    .describe(
+      'Övre kanal för errorbar/band: metric i Atom.values. Standard: max ur kolumnens värden.'
+    ),
   text: z
     .string()
     .optional()
-    .describe(
-      "Textkanal för mark 'text': metricnamn eller mall med {value}, {stream} och {x}."
-    ),
+    .describe("Textkanal för mark 'text': metricnamn eller mall med {value}, {stream} och {x}."),
   stream: z.string().optional().describe('Datafilter: bara atomer från den här streamen.'),
   metric: z.string().optional().describe('Äldre alias för y.'),
   transform: GogTransformSchema.optional().describe(
@@ -218,15 +228,27 @@ export const GogLayerSchema = z.object({
   aggregate: GogAggregateSchema.optional().describe(
     "sum (standard) | mean | min | max | count | none. 'none' ritar varje post för sig i stället för att summeras per cell — även i vecko- och dygnsvy."
   ),
-  yMin: z.number().optional().describe('Låst nedre gräns för spårets skala (annars anpassas den till datan).'),
+  yMin: z
+    .number()
+    .optional()
+    .describe('Låst nedre gräns för spårets skala (annars anpassas den till datan).'),
   yMax: z.number().optional().describe('Låst övre gräns för spårets skala.'),
   unit: z
     .string()
     .optional()
     .describe('Enhet som visas vid y-axelns topp, t.ex. "°C", "min" eller "kr".'),
   showLabels: z.boolean().optional().describe('Visa värdetext vid punkter/staplar.'),
-  labelDecimals: z.number().int().min(0).max(3).optional().describe('Antal decimaler i datalabels (standard 1).'),
-  showAxis: z.boolean().optional().describe('Visa värdeaxel med min/mitt/max-etiketter för spåret.'),
+  labelDecimals: z
+    .number()
+    .int()
+    .min(0)
+    .max(3)
+    .optional()
+    .describe('Antal decimaler i datalabels (standard 1).'),
+  showAxis: z
+    .boolean()
+    .optional()
+    .describe('Visa värdeaxel med min/mitt/max-etiketter för spåret.'),
 });
 
 export type GogLayer = z.infer<typeof GogLayerSchema>;
@@ -254,7 +276,9 @@ export const CalendarColorSchema = z.object({
   palette: z
     .array(z.string())
     .optional()
-    .describe('Färger för kategorier som saknar en egen färg i colors, t.ex. ["#facc15", "#38bdf8"].'),
+    .describe(
+      'Färger för kategorier som saknar en egen färg i colors, t.ex. ["#facc15", "#38bdf8"].'
+    ),
   range: z
     .array(z.string())
     .min(2)
@@ -293,7 +317,9 @@ export const CalendarSpecSchema = z.object({
     .min(1)
     .max(6)
     .optional()
-    .describe('Zoom där hjulet börjar rätas ut (standard 1.05). Högre värde = hjulet sitter ihop längre.'),
+    .describe(
+      'Zoom där hjulet börjar rätas ut (standard 1.05). Högre värde = hjulet sitter ihop längre.'
+    ),
   unrollEnd: z
     .number()
     .min(1)
@@ -344,11 +370,21 @@ export const WheelViewSchema = z.object({
     .array(GogLayerSchema)
     .nullable()
     .optional()
-    .describe('Spår i årshjulets yttre GoG-band, med Plot-lika kanaler (mark/x/y/color/facet). null = behåll.'),
-  calendar: CalendarPatchSchema.nullable().optional().describe(
-    'Kalenderläge och datumcellernas färg. Utelämnade fält behålls; color: null återställer automatisk färg.'
-  ),
-  zoom: z.number().min(1.0).max(6.0).nullable().optional().describe('Zoom 1–6. null = behåll vyns zoom.'),
+    .describe(
+      'Spår i årshjulets yttre GoG-band, med Plot-lika kanaler (mark/x/y/color/facet). null = behåll.'
+    ),
+  calendar: CalendarPatchSchema.nullable()
+    .optional()
+    .describe(
+      'Kalenderläge och datumcellernas färg. Utelämnade fält behålls; color: null återställer automatisk färg.'
+    ),
+  zoom: z
+    .number()
+    .min(1.0)
+    .max(6.0)
+    .nullable()
+    .optional()
+    .describe('Zoom 1–6. null = behåll vyns zoom.'),
   focusStart: z
     .string()
     .datetime({ offset: true })
@@ -421,11 +457,16 @@ export const DEFAULT_MODELS: Record<AppConfig['provider'], string> = {
 
 /** Indata till agentens `fetch_url`-verktyg för extern data (väder, aktier, …). */
 export const FetchUrlInputSchema = z.object({
-  url: z.string().url().describe('Fullständig https-URL till ett API som svarar med JSON eller text.'),
+  url: z
+    .string()
+    .url()
+    .describe('Fullständig https-URL till ett API som svarar med JSON eller text.'),
   headers: z
     .record(z.string(), z.string())
     .optional()
-    .describe('Extra HTTP-headers, t.ex. { "Authorization": "Bearer …" } för API:er som kräver nyckel.'),
+    .describe(
+      'Extra HTTP-headers, t.ex. { "Authorization": "Bearer …" } för API:er som kräver nyckel.'
+    ),
   path: z
     .string()
     .optional()
@@ -446,12 +487,17 @@ export const ConnectionDefinitionSchema = z.object({
   id: z
     .string()
     .min(1)
-    .describe('Stabilt id (a-z, 0-9, bindestreck). Återanvänd samma id för att uppdatera kopplingen.'),
+    .describe(
+      'Stabilt id (a-z, 0-9, bindestreck). Återanvänd samma id för att uppdatera kopplingen.'
+    ),
   name: z.string().min(1).describe('Visningsnamn, t.ex. "Stockholm väder" eller "Arbetskalender".'),
   kind: ConnectionKindSchema.default('json').describe(
     'json = data-API som svarar med JSON; ics = iCal/ICS-kalender att prenumerera på. För ics används bara url, stream, tz och intervall — fältmappningen ignoreras.'
   ),
-  url: z.string().url().describe('Fullständig https-URL som svarar med JSON (json) eller ICS (ics).'),
+  url: z
+    .string()
+    .url()
+    .describe('Fullständig https-URL som svarar med JSON (json) eller ICS (ics).'),
   stream: z
     .string()
     .min(1)
@@ -463,15 +509,22 @@ export const ConnectionDefinitionSchema = z.object({
     .string()
     .optional()
     .describe('Punktnotation till listan/objektet i svaret, t.ex. "hourly" eller "data.rows".'),
-  timeField: z.string().default('time').describe('Postfältet som anger tiden, t.ex. "time" eller "date".'),
+  timeField: z
+    .string()
+    .default('time')
+    .describe('Postfältet som anger tiden, t.ex. "time" eller "date".'),
   timeFormat: z
     .enum(['iso', 'date', 'epoch_s', 'epoch_ms'])
     .default('iso')
-    .describe('iso = ISO 8601, date = YYYY-MM-DD (lokal midnatt), epoch_s/epoch_ms = sekunder/millisekunder.'),
+    .describe(
+      'iso = ISO 8601, date = YYYY-MM-DD (lokal midnatt), epoch_s/epoch_ms = sekunder/millisekunder.'
+    ),
   valueFields: z
     .record(z.string(), z.string())
     .default({})
-    .describe('Postfält → metriknamn, t.ex. { "temperature_2m": "temp_c" }. Endast numeriska fält.'),
+    .describe(
+      'Postfält → metriknamn, t.ex. { "temperature_2m": "temp_c" }. Endast numeriska fält.'
+    ),
   headers: z
     .record(z.string(), z.string())
     .optional()

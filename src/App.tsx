@@ -1,12 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import {
-  RefreshCw,
-  Settings,
-  RotateCcw,
-  Layers,
-  ChevronDown,
-  CalendarPlus,
-} from 'lucide-react';
+import { RefreshCw, Settings, RotateCcw, Layers, ChevronDown, CalendarPlus } from 'lucide-react';
 import { useAppStore } from './state/store';
 import { refreshDueConnections } from './core/connections';
 import { defaultEventRange } from './core/eventDraft';
@@ -33,7 +26,7 @@ export const App: React.FC = () => {
   );
 
   useEffect(() => {
-    initialize();
+    void initialize();
   }, [initialize]);
 
   // Hämtar data för kopplingar vars intervall passerat — appen sköter det själv,
@@ -51,7 +44,7 @@ export const App: React.FC = () => {
     };
 
     void tick();
-    const timer = window.setInterval(tick, 60_000);
+    const timer = window.setInterval(() => void tick(), 60_000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') void tick();
     };

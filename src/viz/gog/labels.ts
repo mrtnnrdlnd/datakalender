@@ -18,9 +18,7 @@ export const MONTHS_SV = [
 /** ISO 8601-veckonummer (1–53) för en tidpunkt, UTC-baserat. */
 export function isoWeekNumber(ms: number): number {
   const date = new Date(ms);
-  const target = new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
-  );
+  const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   const weekday = (target.getUTCDay() + 6) % 7;
   target.setUTCDate(target.getUTCDate() - weekday + 3);
 
@@ -68,9 +66,7 @@ export function computeWheelLabelLayout(opts: {
 
   // Båglängden per kolumn på radiellt avstånd y: etiketten ligger på radien R + y.
   const arcPerColumn = (y: number) =>
-    Number.isFinite(radius)
-      ? (columnWidth * Math.max(1, radius + y)) / radius
-      : columnWidth;
+    Number.isFinite(radius) ? (columnWidth * Math.max(1, radius + y)) / radius : columnWidth;
 
   const weekY = -9 * zoomScale;
   const defaultMonthY = -24 * zoomScale;
@@ -85,10 +81,8 @@ export function computeWheelLabelLayout(opts: {
 
   // 1 = etiketten ryms precis, över 1 = den har marginal kvar.
   const weekFit =
-    (arcPerColumn(weekY) * weekNumberSpanColumns) /
-    (measure('53', weekFont) + weekPadding);
-  const monthFit =
-    (monthGapColumns * arcPerColumn(defaultMonthY)) / (widestMonth + monthPadding);
+    (arcPerColumn(weekY) * weekNumberSpanColumns) / (measure('53', weekFont) + weekPadding);
+  const monthFit = (monthGapColumns * arcPerColumn(defaultMonthY)) / (widestMonth + monthPadding);
 
   // Omläggningen tar slut när den trängsta etiketten precis ryms och börjar
   // först när båda har rejält med luft, så att den aldrig sker i ett hopp.

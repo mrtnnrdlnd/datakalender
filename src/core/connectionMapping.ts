@@ -20,8 +20,7 @@ export function parseConnectionTime(
   if (typeof value !== 'string' || value.trim() === '') return null;
   // Datum utan klockslag tolkas som lokal midnatt, så dygnsrader hamnar rätt i
   // användarens tidszon i stället för att förskjutas av UTC.
-  const ms =
-    format === 'date' ? Date.parse(`${value.trim()}T00:00:00`) : Date.parse(value);
+  const ms = format === 'date' ? Date.parse(`${value.trim()}T00:00:00`) : Date.parse(value);
   return Number.isNaN(ms) ? null : ms;
 }
 

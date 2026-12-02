@@ -8,12 +8,7 @@ export function drawCurvedText(
   geom: BendingGeometry
 ) {
   const pos = projectPoint(x, y, geom);
-  if (
-    pos.sx < -60 ||
-    pos.sx > geom.width + 60 ||
-    pos.sy < -60 ||
-    pos.sy > geom.height + 60
-  ) {
+  if (pos.sx < -60 || pos.sx > geom.width + 60 || pos.sy < -60 || pos.sy > geom.height + 60) {
     return;
   }
 

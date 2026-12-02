@@ -89,7 +89,16 @@ describe('prepareWheelData – aggregering', () => {
   it('behåller varje post för sig när aggregate är none', () => {
     const data = prepareWheelData(
       atoms,
-      [{ id: 'fokus', mark: 'point', stream: 'fokus', metric: 'minuter', yTrack: 0, aggregate: 'none' }],
+      [
+        {
+          id: 'fokus',
+          mark: 'point',
+          stream: 'fokus',
+          metric: 'minuter',
+          yTrack: 0,
+          aggregate: 'none',
+        },
+      ],
       MS_PER_DAY
     );
 

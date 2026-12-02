@@ -90,7 +90,11 @@ function unescapeText(value: string): string {
   return value.replace(/\\([\\;,nN])/g, (_, ch: string) => (ch === 'n' || ch === 'N' ? '\n' : ch));
 }
 
-function parseDateValue(value: string, params: Record<string, string>, defaultTz: string): DateValue | null {
+function parseDateValue(
+  value: string,
+  params: Record<string, string>,
+  defaultTz: string
+): DateValue | null {
   const raw = value.trim();
 
   const dateOnly = /^(\d{4})(\d{2})(\d{2})$/.exec(raw);
@@ -421,10 +425,7 @@ function parseEventBlock(
  * DTEND/DURATION, TZID, hela dagar och en enkel RRULE (DAILY, WEEKLY, MONTHLY,
  * YEARLY med INTERVAL/COUNT/UNTIL/BYDAY) samt EXDATE.
  */
-export function parseIcsEvents(
-  text: string,
-  opts: { tz: string; now?: number }
-): IcsEvent[] {
+export function parseIcsEvents(text: string, opts: { tz: string; now?: number }): IcsEvent[] {
   const timeZone = opts.tz || 'Europe/Stockholm';
   const now = opts.now ?? Date.now();
   const windowStart = now - RECURRENCE_LOOKBACK_DAYS * MS_PER_DAY;

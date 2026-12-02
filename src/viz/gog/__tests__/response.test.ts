@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Atom } from '../../../core/schema';
-import {
-  createResponseModel,
-  parseDurationMs,
-  responseAt,
-  responseDoses,
-} from '../response';
+import { createResponseModel, parseDurationMs, responseAt, responseDoses } from '../response';
 
 const HOUR = 3_600_000;
 
@@ -34,10 +29,7 @@ describe('impuls-respons', () => {
 
   it('avklingar med halveringstid', () => {
     const model = createResponseModel({ type: 'response', halfLife: '5h' });
-    const doses = responseDoses(
-      [atom('koffein', '2026-01-01T00:00:00.000Z', { mg: 100 })],
-      'mg'
-    );
+    const doses = responseDoses([atom('koffein', '2026-01-01T00:00:00.000Z', { mg: 100 })], 'mg');
     const t0 = Date.parse('2026-01-01T00:00:00.000Z');
 
     expect(responseAt(t0, doses, model)).toBeCloseTo(100, 6);
@@ -65,10 +57,7 @@ describe('impuls-respons', () => {
       halfLife: '5h',
       absorption: '15m',
     });
-    const doses = responseDoses(
-      [atom('koffein', '2026-01-01T00:00:00.000Z', { mg: 100 })],
-      'mg'
-    );
+    const doses = responseDoses([atom('koffein', '2026-01-01T00:00:00.000Z', { mg: 100 })], 'mg');
     const t0 = Date.parse('2026-01-01T00:00:00.000Z');
 
     expect(responseAt(t0, doses, model)).toBeCloseTo(0, 8);

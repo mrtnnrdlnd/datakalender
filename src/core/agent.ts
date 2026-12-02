@@ -18,12 +18,7 @@ import { appendAtoms, getConfig, syncWithGithub } from './storage';
 import { querySql, refreshDb } from './db';
 import { prepareAtomMutation } from './atomMutation';
 import { fetchExternalData } from './externalData';
-import {
-  deleteConnection,
-  getConnections,
-  runConnection,
-  upsertConnection,
-} from './connections';
+import { deleteConnection, getConnections, runConnection, upsertConnection } from './connections';
 import { describeViewForPrompt } from './viewContext';
 import { PROVIDERS, providerLabel } from './providers';
 import { describeAgentError } from './llmErrors';
@@ -69,9 +64,7 @@ function resolveModel(
         headers: { 'anthropic-dangerous-direct-browser-access': 'true' },
       })(cfg.model || DEFAULT_MODELS.anthropic);
     case 'google':
-      return createGoogleGenerativeAI({ apiKey: cfg.apiKey })(
-        cfg.model || DEFAULT_MODELS.google
-      );
+      return createGoogleGenerativeAI({ apiKey: cfg.apiKey })(cfg.model || DEFAULT_MODELS.google);
     case 'deepseek':
       // DeepSeek är OpenAI-kompatibelt: samma klient, men annan baseURL.
       // Standardläget 'compatible' låter bli OpenAI-specifika fält som DeepSeek inte känner igen.
@@ -84,15 +77,12 @@ function resolveModel(
 }
 
 export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOptions = {}) {
-  const { view, viewNames = [], onDataChanged, onViewChange, onSwitchView, onCreateView } =
-    options;
+  const { view, viewNames = [], onDataChanged, onViewChange, onSwitchView, onCreateView } = options;
   const cfg = await getConfig();
   if (!cfg?.apiKey) throw new Error('API-nyckel saknas i inställningarna.');
 
   const reasoning = getReasoningRequest(cfg);
-  type ProviderOptions = NonNullable<
-    Parameters<typeof generateText>[0]['providerOptions']
-  >;
+  type ProviderOptions = NonNullable<Parameters<typeof generateText>[0]['providerOptions']>;
   const providerOptions: ProviderOptions = {};
   if (reasoning.anthropicDisabled) {
     providerOptions.anthropic = { thinking: { type: 'disabled' } };
@@ -122,10 +112,10 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `- metrics_long(id, stream, start, "end", tz, tags, metric, value)`,
     `- daily_slices(id, stream, tz, tags, metric, local_date, sliced_value) -- använd denna för dygns-/vecko-/månadsaggregeringar.`,
     `Regler:`,
-    `1. Kör alltid query_sql för att utforska aktiva streams/metrics innan du gissar kolumnnamn.`, 
+    `1. Kör alltid query_sql för att utforska aktiva streams/metrics innan du gissar kolumnnamn.`,
     `   Tidskolumnerna start, "end" och updated_at är TIMESTAMPTZ. Använd timezone(tz, start) eller start AT TIME ZONE 'Europe/Stockholm' — epoch_ms(start) ger BIGINT och kan inte användas med AT TIME ZONE.`,
     `2. Använd mutate_atoms med dry_run=true först och be om bekräftelse innan du skriver med dry_run=false.`,
-    `3. Visualisera alltid i årshjulets yttre GoG-band med set_view — rita aldrig grafer som bilder, tabeller eller ASCII i chatten.`, 
+    `3. Visualisera alltid i årshjulets yttre GoG-band med set_view — rita aldrig grafer som bilder, tabeller eller ASCII i chatten.`,
     `   wheel.tracks följer Observable Plot:s kanaler: [{ id, mark, x, y, color, facet, stream, yTrack, … }]. mark: line | area | step | point | bar | boxplot | errorbar | band | heatmap | text | interval | rule.`,
     `   x är tiden ('start' standard eller 'end'); y är metric i Atom.values (t.ex. 'temp_c'); metric är äldre alias. color är '#hex' eller en kanal ('stream'/'tags.<namn>'/metric); facet ('stream'/'tags.<namn>') ger en rad per grupp från yTrack. yTrack är radnumret i bandet (0 = innerst, närmast kalendern).`,
     `   Mark-specifika kanaler: y1/y2 för errorbar/band (metricnamn; annars min/max ur kolumnen), text för text (fält eller mall med {value}, {stream}, {x}), boxplot använder råvärdena i kolumnen och heatmap färgar per värde.`,
@@ -149,15 +139,15 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     `   wheel.calendar.color sätter datumcellernas färg — det är kalendern, inte ett spår. Kortform: color:'temp_medel_c' (sekventiell skala över metricen), color:'stream' eller color:'#facc15' (fast färg). Full form: { by: 'stream' | 'tags.<namn>' | '<metric>', colors: { värde: '#hex' }, palette: ['#…'], range: ['#låg', '#hög'], min, max }. Kategoriell by (stream/tags) tar colors först, sedan palette, sedan lagrets färg; sekventiell by (metric) färgar cellens medelvärde på en skala (range/min/max valfritt). Utan color färgas cellerna automatiskt. Sätt color: null för att återgå till automatik. Exempel: set_view({ wheel: { calendar: { color: 'temp_medel_c' } } }) eller set_view({ wheel: { calendar: { color: { by: 'stream', colors: { fokus: '#facc15', träning: '#f472b6' } } } } }).`,
     `   Ändra bara det du vill: utelämnade fält behålls, och focusStart/focusEnd/zoom/tracks kan skickas som null utan att ändras.`,
     `4. Extern data: använd fetch_url för att hämta JSON från öppna API:er (väder, aktier, valutor, statistik …) när det gäller en engångshämtning eller för att prova URL:en. Anropet sker i webbläsaren och kräver att API:et tillåter CORS — misslyckas det, föreslå ett annat API i stället för att gissa värden.`,
-    `5. Återkommande data: när användaren vill ha data löpande (väder varje timme, kurser varje dag …) sätter du upp en sparad koppling med save_connection i stället för att hämta manuellt. Användaren ska inte behöva be dig ladda in samma data igen.`, 
+    `5. Återkommande data: när användaren vill ha data löpande (väder varje timme, kurser varje dag …) sätter du upp en sparad koppling med save_connection i stället för att hämta manuellt. Användaren ska inte behöva be dig ladda in samma data igen.`,
     `   En koppling anger url, path, layout ('rows' = array av poster, 'columns' = parallella arrayer som i Open-Meteos hourly), timeField, timeFormat, valueFields (API-fält → metriknamn) och intervalMinutes (0 = bara manuellt). Kör run_connection direkt efteråt för att verifiera.`,
     `   reconcile (standard true) tar bort poster som kopplingen skrev tidigare men som inte längre finns i svaret. Sätt reconcile=false för rullande fönster (prognoser eller "senaste N dagar") där en utebliven rad inte betyder borttagen data.`,
     `   Kalenderprenumeration: för en ICS/iCal-länk sätter du kind='ics' med url, stream (t.ex. "kalender:arbete"), tz och intervalMinutes (t.ex. 360). timeField och valueFields behövs inte, och webcal:// fungerar också. Händelserna blir poster med tid, slut och titel i note.`,
-    `6. Skriv extern data som Atom-rader med mutate_atoms eller via en koppling: stream = datakällans namn (t.ex. "weather" eller "stock:AAPL"), start = ISO 8601 med offset eller YYYY-MM-DD (midnatt UTC), values = numeriska fält med enhet i namnet (t.ex. { temp_c: 4.2 }). Skriv detaljerade observationer — en rad per timme/dygn — och låt query_sql, daily_slices eller grafens aggregate räkna fram vecko-/månadsaggregat.`, 
+    `6. Skriv extern data som Atom-rader med mutate_atoms eller via en koppling: stream = datakällans namn (t.ex. "weather" eller "stock:AAPL"), start = ISO 8601 med offset eller YYYY-MM-DD (midnatt UTC), values = numeriska fält med enhet i namnet (t.ex. { temp_c: 4.2 }). Skriv detaljerade observationer — en rad per timme/dygn — och låt query_sql, daily_slices eller grafens aggregate räkna fram vecko-/månadsaggregat.`,
     `7. Skicka aldrig användarens kalenderinnehåll eller poster till ett externt API utan att användaren uttryckligen bett om det.`,
-    `8. Vyer: appen har flera vyer, och din kontext är den aktiva vyn. Vyn filtrerar hjulet — bara poster från vyns streams visas, och ett tomt filter visar ingen data alls. Streams kan även innehålla data som inte ritas.`, 
+    `8. Vyer: appen har flera vyer, och din kontext är den aktiva vyn. Vyn filtrerar hjulet — bara poster från vyns streams visas, och ett tomt filter visar ingen data alls. Streams kan även innehålla data som inte ritas.`,
     `   Chatten är knuten till vyn: historiken du ser kommer endast från samtal i den här vyn.`,
-    `   Samma data kan visas olika i olika vyer: streams är datan, medan lager, kalenderläge och zoom är vyns presentation. Skapa en ny vy med create_view (den ärver vyns data) och ställ in presentationen med set_view.`, 
+    `   Samma data kan visas olika i olika vyer: streams är datan, medan lager, kalenderläge och zoom är vyns presentation. Skapa en ny vy med create_view (den ärver vyns data) och ställ in presentationen med set_view.`,
     `   Svara utifrån vyn när användaren säger "vyn" eller "den här datan", filtrera query_sql mot vyns streams när frågan gäller vyn, och använd set_view med streams för att sätta vyns data. Vill användaren se allt, lista alla streams (hämta dem med query_sql: SELECT DISTINCT stream FROM active_atoms) — [] betyder ingen data. Använd switch_view för att byta vy.`,
     `9. Demodata: poster skapade med "Ladda demodata" har id som börjar med demo-. Ta bort dem med delete_demo_data (dry_run=true först, sedan dry_run=false efter bekräftelse) i stället för att skriva SQL.`,
   ].join('\n');
@@ -171,7 +161,8 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
     ...(reasoning.maxTokens ? { maxTokens: reasoning.maxTokens } : {}),
     tools: {
       query_sql: tool({
-        description: 'Kör en läsande DuckDB SQL-fråga mot active_atoms, metrics_long eller daily_slices.',
+        description:
+          'Kör en läsande DuckDB SQL-fråga mot active_atoms, metrics_long eller daily_slices.',
         parameters: z.object({
           sql: z.string().describe('Giltig SELECT- eller WITH-fråga i DuckDB SQL.'),
         }),
@@ -198,16 +189,15 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
         execute: async ({ atoms, commitMessage, dry_run }) => {
           try {
             const now = new Date().toISOString();
-            const prepared = atoms.map((a) =>
-              prepareAtomMutation(a, now, crypto.randomUUID())
-            );
+            const prepared = atoms.map((a) => prepareAtomMutation(a, now, crypto.randomUUID()));
 
             if (dry_run) {
               return {
                 status: 'dry_run',
                 previewCount: prepared.length,
                 preview: prepared,
-                instruction: 'Visa ändringen för användaren och invänta bekräftelse innan dry_run=false.',
+                instruction:
+                  'Visa ändringen för användaren och invänta bekräftelse innan dry_run=false.',
               };
             }
 
@@ -296,7 +286,8 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
       }),
 
       list_connections: tool({
-        description: 'Listar sparade datakopplingar med intervall, senaste körning och eventuellt fel.',
+        description:
+          'Listar sparade datakopplingar med intervall, senaste körning och eventuellt fel.',
         parameters: z.object({}),
         execute: async () => ({ connections: await getConnections() }),
       }),
@@ -325,19 +316,24 @@ export async function runAgentTurn(messages: CoreMessage[], options: AgentTurnOp
         description:
           'Tar bort alla demoposter (id börjar med demo-) som skapats med "Ladda demodata". Kör med dry_run=true först och be om bekräftelse.',
         parameters: z.object({
-          dry_run: z.boolean().default(true).describe('true = visa bara hur många poster som skulle tas bort.'),
+          dry_run: z
+            .boolean()
+            .default(true)
+            .describe('true = visa bara hur många poster som skulle tas bort.'),
         }),
         execute: async ({ dry_run }) => {
           try {
             const count = await demoAtomCount();
-            if (count === 0) return { ok: true, status: 'empty', message: 'Det finns inga demoposter.' };
+            if (count === 0)
+              return { ok: true, status: 'empty', message: 'Det finns inga demoposter.' };
 
             if (dry_run) {
               return {
                 ok: true,
                 status: 'dry_run',
                 count,
-                instruction: 'Visa antalet för användaren och kör med dry_run=false först efter bekräftelse.',
+                instruction:
+                  'Visa antalet för användaren och kör med dry_run=false först efter bekräftelse.',
               };
             }
 

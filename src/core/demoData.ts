@@ -92,9 +92,7 @@ export function buildDemoAtoms(year: number, updatedAt: string): Atom[] {
         const minutes = Math.round(30 + random01(day * 5.1 + session * 9.7) * 120);
         const start = dayStart + (8 + session * 3) * HOUR_MS;
         add(
-          session === 0
-            ? `demo-${year}-${day}-fokus`
-            : `demo-${year}-${day}-fokus-${session + 1}`,
+          session === 0 ? `demo-${year}-${day}-fokus` : `demo-${year}-${day}-fokus-${session + 1}`,
           'fokus',
           start,
           start + minutes * 60_000,

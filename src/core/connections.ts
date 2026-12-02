@@ -1,10 +1,5 @@
 import { get, set } from 'idb-keyval';
-import {
-  Atom,
-  DataConnection,
-  DataConnectionSchema,
-  SaveConnectionInput,
-} from './schema';
+import { Atom, DataConnection, DataConnectionSchema, SaveConnectionInput } from './schema';
 import { appendAtoms } from './storage';
 import { queryStoredAtomRows, refreshDb } from './db';
 import { fetchExternalData, fetchExternalText } from './externalData';
@@ -105,9 +100,7 @@ async function updateConnectionState(
   patch: Partial<Pick<DataConnection, 'lastRunAt' | 'lastError' | 'lastCount'>>
 ): Promise<void> {
   const connections = await getConnections();
-  await writeConnections(
-    connections.map((c) => (c.id === id ? { ...c, ...patch } : c))
-  );
+  await writeConnections(connections.map((c) => (c.id === id ? { ...c, ...patch } : c)));
 }
 
 /**
@@ -162,8 +155,7 @@ export async function runConnection(
 }
 
 type LoadedAtoms =
-  | { ok: true; atoms: Atom[]; truncated?: boolean }
-  | { ok: false; message: string };
+  { ok: true; atoms: Atom[]; truncated?: boolean } | { ok: false; message: string };
 
 /**
  * Poster som kopplingen skrev vid ett tidigare tillfälle men som inte finns i

@@ -15,15 +15,15 @@ describe('getReasoningRequest', () => {
     expect(
       getReasoningRequest({ provider: 'openai', model: 'o3-mini', reasoning: 'high' })
     ).toEqual({ openaiEffort: 'high' });
-    expect(
-      getReasoningRequest({ provider: 'openai', model: 'gpt-5', reasoning: 'low' })
-    ).toEqual({ openaiEffort: 'low' });
+    expect(getReasoningRequest({ provider: 'openai', model: 'gpt-5', reasoning: 'low' })).toEqual({
+      openaiEffort: 'low',
+    });
   });
 
   it('låter bli modeller som inte stöder resonemang', () => {
-    expect(
-      getReasoningRequest({ provider: 'openai', model: 'gpt-4o', reasoning: 'high' })
-    ).toEqual({});
+    expect(getReasoningRequest({ provider: 'openai', model: 'gpt-4o', reasoning: 'high' })).toEqual(
+      {}
+    );
     expect(
       getReasoningRequest({
         provider: 'anthropic',

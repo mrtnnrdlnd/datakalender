@@ -2,11 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X, Plus, Trash2, Layers, Database } from 'lucide-react';
 import { AngleKeyframe, CalendarColumnUnit, CalendarSpec } from '../core/schema';
 import { allStreams, filterAtomsForStreams, toggleViewStream } from '../core/viewContext';
-import {
-  parseWheelSpanDays,
-  resolveBreakAngle,
-  resolveCameraAngle,
-} from '../viz/projection';
+import { parseWheelSpanDays, resolveBreakAngle, resolveCameraAngle } from '../viz/projection';
 import { useAppStore, useVisibleAtoms } from '../state/store';
 
 const SPAN_PATTERN = /^\d+(?:\.\d+)?\s*(min|mo|m|h|d|w|y)$/i;
@@ -120,10 +116,7 @@ const AngleKeyframeEditor: React.FC<AngleKeyframeEditorProps> = ({
  * välja vilka streams vyn ser och kalenderkolumn. Ersätter de tidigare
  * kontrollerna i headern och inställningarna.
  */
-export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
-  open,
-  onClose,
-}) => {
+export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   const views = useAppStore((s) => s.views);
   const activeViewId = useAppStore((s) => s.activeViewId);
   const activateView = useAppStore((s) => s.activateView);
@@ -140,9 +133,7 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
   const visibleAtoms = useVisibleAtoms();
   const [streamDraft, setStreamDraft] = useState('');
   const [spanDraft, setSpanDraft] = useState(calendar.span ?? '1y');
-  const [unrollStartDraft, setUnrollStartDraft] = useState(
-    String(calendar.unrollStart ?? 1.05)
-  );
+  const [unrollStartDraft, setUnrollStartDraft] = useState(String(calendar.unrollStart ?? 1.05));
   const [unrollEndDraft, setUnrollEndDraft] = useState(String(calendar.unrollEnd ?? 2.4));
 
   useEffect(() => {
@@ -265,14 +256,12 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
   const addBreakKeyframe = () => addAngleKeyframe('breakAngleByZoom');
   const commitBreakKeyframe = (index: number, field: 'zoom' | 'angle', raw: string) =>
     commitAngleKeyframe('breakAngleByZoom', index, field, raw);
-  const removeBreakKeyframe = (index: number) =>
-    removeAngleKeyframe('breakAngleByZoom', index);
+  const removeBreakKeyframe = (index: number) => removeAngleKeyframe('breakAngleByZoom', index);
 
   const addCameraKeyframe = () => addAngleKeyframe('cameraAngleByZoom');
   const commitCameraKeyframe = (index: number, field: 'zoom' | 'angle', raw: string) =>
     commitAngleKeyframe('cameraAngleByZoom', index, field, raw);
-  const removeCameraKeyframe = (index: number) =>
-    removeAngleKeyframe('cameraAngleByZoom', index);
+  const removeCameraKeyframe = (index: number) => removeAngleKeyframe('cameraAngleByZoom', index);
 
   const spanDays = parseWheelSpanDays(calendar.span);
   const columnDays = calendar.columnUnit === 'week' ? 7 : 1;
@@ -284,7 +273,11 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
 
   return (
     <div className="fixed inset-0 z-50">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div
+        role="presentation"
+        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        onClick={onClose}
+      />
 
       <aside
         className="absolute inset-y-0 left-0 flex w-[min(23rem,92vw)] flex-col border-r border-zinc-800 bg-zinc-950 shadow-2xl"
@@ -330,9 +323,7 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
                   <li
                     key={view.id}
                     className={`rounded-xl border px-2.5 py-2 ${
-                      isActive
-                        ? 'border-sky-500/50 bg-sky-500/10'
-                        : 'border-zinc-800 bg-zinc-900'
+                      isActive ? 'border-sky-500/50 bg-sky-500/10' : 'border-zinc-800 bg-zinc-900'
                     }`}
                   >
                     <div className="flex items-center gap-2">
@@ -367,8 +358,8 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
                     </div>
                     <p className="mt-0.5 text-[11px] text-zinc-500">
                       {count} poster ·{' '}
-                      {view.streams.length > 0 ? `${view.streams.length} streams` : 'inga streams'} ·{' '}
-                      {view.layers.length} lager
+                      {view.streams.length > 0 ? `${view.streams.length} streams` : 'inga streams'}{' '}
+                      · {view.layers.length} lager
                     </p>
                   </li>
                 );
@@ -453,12 +444,13 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({
             <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-zinc-500">
               Presentation
             </h3>
-            <label className="mb-1 block text-[11px] text-zinc-400">Kalenderkolumn</label>
+            <label htmlFor="view-column-unit" className="mb-1 block text-[11px] text-zinc-400">
+              Kalenderkolumn
+            </label>
             <select
+              id="view-column-unit"
               value={calendar.columnUnit}
-              onChange={(e) =>
-                updateCalendar({ columnUnit: e.target.value as CalendarColumnUnit })
-              }
+              onChange={(e) => updateCalendar({ columnUnit: e.target.value as CalendarColumnUnit })}
               className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
             >
               <option value="week">Vecka – 7 dygnsringar</option>

@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Atom } from '../../../core/schema';
-import {
-  loessFit,
-  movingAverageFit,
-  polynomialFit,
-  trendPoints,
-} from '../trend';
+import { loessFit, movingAverageFit, polynomialFit, trendPoints } from '../trend';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 0, 1);

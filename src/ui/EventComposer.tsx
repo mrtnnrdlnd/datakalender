@@ -1,12 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarPlus, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { EventDraft } from '../core/eventDraft';
-import {
-  composeEventAtom,
-  deleteEventAtom,
-  parseMetricRows,
-  MetricRow,
-} from '../core/eventForm';
+import { composeEventAtom, deleteEventAtom, parseMetricRows, MetricRow } from '../core/eventForm';
 import { appendAtoms } from '../core/storage';
 import { useAppStore } from '../state/store';
 
@@ -200,6 +195,7 @@ const EventComposerForm: React.FC<{ draft: EventDraft }> = ({ draft }) => {
 
   return (
     <div
+      role="presentation"
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center sm:p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) closeEventDraft();
@@ -237,6 +233,8 @@ const EventComposerForm: React.FC<{ draft: EventDraft }> = ({ draft }) => {
         <label className="block text-xs font-medium text-zinc-400">
           Titel
           <input
+            // Dialogen flyttar fokus hit när den öppnas, som WAI-ARIA-mönstret för modaler kräver.
+            // eslint-disable-next-line jsx-a11y/no-autofocus
             autoFocus
             value={title}
             onChange={(event) => setTitle(event.target.value)}

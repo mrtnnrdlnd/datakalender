@@ -32,10 +32,7 @@ export function trendPoints(
   return points.sort((a, b) => a.x - b.x);
 }
 
-export function createTrendFit(
-  points: TrendPoint[],
-  transform: GogTrendTransform
-): TrendFn | null {
+export function createTrendFit(points: TrendPoint[], transform: GogTrendTransform): TrendFn | null {
   switch (transform.method) {
     case 'polynomial':
       return polynomialFit(points, transform.degree ?? 2);
@@ -104,10 +101,7 @@ export function loessFit(points: TrendPoint[], bandwidth = DEFAULT_BANDWIDTH): T
   const sorted = [...points].sort((a, b) => a.x - b.x);
   const neighbors = Math.max(
     3,
-    Math.min(
-      sorted.length,
-      Math.ceil(Math.max(0.05, Math.min(1, bandwidth)) * sorted.length)
-    )
+    Math.min(sorted.length, Math.ceil(Math.max(0.05, Math.min(1, bandwidth)) * sorted.length))
   );
 
   return (x0) => {

@@ -201,9 +201,7 @@ describe('buildPlotSeries', () => {
   });
 
   it('använder end som x-kanal när den är vald', () => {
-    const withEnd = [
-      atom('e1', 'E', '2026-06-01', 8, { value: 2 }, '2026-06-02T08:00:00.000Z'),
-    ];
+    const withEnd = [atom('e1', 'E', '2026-06-01', 8, { value: 2 }, '2026-06-02T08:00:00.000Z')];
     const facets = make(
       { mark: 'point', y: 'value', stream: 'E', aggregate: 'none', x: 'end' },
       withEnd

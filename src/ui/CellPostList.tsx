@@ -48,12 +48,11 @@ export const CellPostList: React.FC = () => {
 
   if (!selection) return null;
 
-  const atoms = [...selection.atoms].sort(
-    (a, b) => Date.parse(a.start) - Date.parse(b.start)
-  );
+  const atoms = [...selection.atoms].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 
   return (
     <div
+      role="presentation"
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center sm:p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) closeCellSelection();
@@ -108,9 +107,7 @@ export const CellPostList: React.FC = () => {
                   <span className="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-400">
                     {atom.stream}
                   </span>
-                  {values && (
-                    <span className="truncate text-[11px] text-zinc-500">{values}</span>
-                  )}
+                  {values && <span className="truncate text-[11px] text-zinc-500">{values}</span>}
                 </div>
               </button>
             );

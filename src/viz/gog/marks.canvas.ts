@@ -95,10 +95,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
   const gapY = Math.min(2.5, ringStep * 0.08);
   const cellWidth = Math.max(0.01, columnWidth - gapX);
   const cellHeight = Math.max(0.01, ringStep - gapY);
-  const cellCornerRadius = Math.max(
-    0,
-    Math.min(7, Math.min(cellWidth, cellHeight) * 0.28)
-  );
+  const cellCornerRadius = Math.max(0, Math.min(7, Math.min(cellWidth, cellHeight) * 0.28));
   const fontSize = Math.max(6, Math.min(13, Math.min(cellWidth, cellHeight) * 0.5));
   // Vid årsöversikt kan tim-/dygnsceller bli mindre än en bildpunkt: rita då
   // kalenderbandet som en sammanhängande ring istället för tusentals osynliga rutor.
@@ -140,7 +137,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
     measure: (text, fontPx) => {
       ctx.font = `600 ${fontPx}px ui-sans-serif, system-ui, sans-serif`;
       return ctx.measureText(text).width;
-    }
+    },
   });
 
   ctx.textAlign = 'center';
@@ -155,8 +152,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
     const columnWeekday = (columnDate.getUTCDay() + 6) % 7;
     const showWeekNumber =
       calendar.columnUnit === 'week' ||
-      (columnWeekday === 0 &&
-        (calendar.columnUnit !== 'hour' || columnDate.getUTCHours() === 0));
+      (columnWeekday === 0 && (calendar.columnUnit !== 'hour' || columnDate.getUTCHours() === 0));
 
     if (showWeekNumber && labels.weekAlpha > 0.02) {
       ctx.font = `600 ${labels.weekFont}px ui-sans-serif, system-ui, sans-serif`;
@@ -253,13 +249,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
           const yearFont = Math.max(9, Math.min(14, 10 * Math.sqrt(camera.zoom)));
           ctx.font = `700 ${yearFont}px ui-sans-serif, system-ui, sans-serif`;
           ctx.fillStyle = 'rgba(228, 228, 231, 0.9)';
-          drawCurvedText(
-            ctx,
-            String(cellDate.getUTCFullYear()),
-            xMid,
-            labels.yearY,
-            geom
-          );
+          drawCurvedText(ctx, String(cellDate.getUTCFullYear()), xMid, labels.yearY, geom);
         }
       }
 

@@ -8,6 +8,7 @@ import { Atom } from './schema';
 import type { StoredAtomRow } from './connectionMapping';
 import { readAllPartitions } from './storage';
 import { toPlainValue } from './json';
+import { createTaskQueue } from './lock';
 
 const MANUAL_BUNDLES: duckdb.DuckDBBundles = {
   mvp: {
@@ -20,40 +21,75 @@ const MANUAL_BUNDLES: duckdb.DuckDBBundles = {
   },
 };
 
-let dbInstance: duckdb.AsyncDuckDB | null = null;
-let connInstance: duckdb.AsyncDuckDBConnection | null = null;
-let initPromise: Promise<void> | null = null;
-let registeredFiles: string[] = [];
-
-export function initDb(): Promise<void> {
-  if (dbInstance) return Promise.resolve();
-  if (initPromise) return initPromise;
-
-  initPromise = (async () => {
-    const bundle = await duckdb.selectBundle(MANUAL_BUNDLES);
-    const worker = new Worker(bundle.mainWorker!);
-    const db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING), worker);
-    await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
-
-    dbInstance = db;
-    connInstance = await db.connect();
-    await refreshDb();
-  })();
-
-  return initPromise;
+interface DuckDbHandle {
+  db: duckdb.AsyncDuckDB;
+  conn: duckdb.AsyncDuckDBConnection;
 }
 
-export async function refreshDb(): Promise<void> {
-  if (!dbInstance || !connInstance) await initDb();
-  const db = dbInstance!;
-  const conn = connInstance!;
+let handlePromise: Promise<DuckDbHandle> | null = null;
+let readyPromise: Promise<void> | null = null;
+let registeredFiles: string[] = [];
+/**
+ * En uppdatering byter ut filer och vyer i flera steg och ändrar `registeredFiles`. Två
+ * uppdateringar som överlappar skulle släppa varandras filer, så de körs en i taget.
+ */
+const refreshQueue = createTaskQueue();
+
+async function startDuckDb(): Promise<DuckDbHandle> {
+  const { mainModule, mainWorker, pthreadWorker } = await duckdb.selectBundle(MANUAL_BUNDLES);
+  if (!mainWorker) throw new Error('DuckDB-Wasm-paketet saknar en worker.');
+
+  const worker = new Worker(mainWorker);
+  try {
+    const db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING), worker);
+    await db.instantiate(mainModule, pthreadWorker);
+    return { db, conn: await db.connect() };
+  } catch (error) {
+    worker.terminate();
+    throw error;
+  }
+}
+
+/** Startar DuckDB-Wasm första gången. Samtidiga anrop delar instans; efter ett fel börjar nästa om. */
+function connect(): Promise<DuckDbHandle> {
+  handlePromise ??= startDuckDb().catch((error: unknown) => {
+    handlePromise = null;
+    throw error;
+  });
+  return handlePromise;
+}
+
+/**
+ * Löses när DuckDB är igång och vyerna finns. Misslyckas den första uppdateringen får nästa
+ * anrop börja om i stället för att få samma fel igen.
+ */
+export function initDb(): Promise<void> {
+  return readyPromise ?? refreshDb();
+}
+
+/** Läser om alla partitioner och bygger om vyerna. Anropen köas och körs en i taget. */
+export function refreshDb(): Promise<void> {
+  const run = refreshQueue.run(refreshNow);
+  if (!readyPromise) {
+    readyPromise = run;
+    run.catch(() => {
+      if (readyPromise === run) readyPromise = null;
+    });
+  }
+  return run;
+}
+
+async function refreshNow(): Promise<void> {
+  const { db, conn } = await connect();
+
+  // Läs först: OPFS-läsningen tar tid, och frågor som körs under tiden ska ha kvar sina filer.
+  const partitions = await readAllPartitions();
 
   for (const oldName of registeredFiles) {
     await db.dropFile(oldName);
   }
   registeredFiles = [];
 
-  const partitions = await readAllPartitions();
   for (const [path, text] of Object.entries(partitions)) {
     if (!text.trim()) continue;
     const flatName = path.replace(/\//g, '_');
@@ -172,8 +208,11 @@ export async function querySql<T = Record<string, unknown>>(sql: string): Promis
   if (!/^\s*(SELECT|WITH|DESCRIBE|SHOW|EXPLAIN)\b/i.test(sql)) {
     throw new Error('Endast läsande SQL-frågor (SELECT/WITH) är tillåtna.');
   }
-  if (!connInstance) await initDb();
-  const table = await connInstance!.query(sql);
+  await initDb();
+  // En uppdatering byter ut filer och vyer i flera steg; vänta tills den är klar.
+  await refreshQueue.idle();
+  const { conn } = await connect();
+  const table = await conn.query(sql);
   // BigInt/Date från Arrow gör annars att verktygsresultatet inte kan skickas
   // som JSON till LLM:en ("Do not know how to serialize a BigInt").
   return table.toArray().map((row) => toPlainValue(row.toJSON()) as T);
@@ -214,8 +253,8 @@ export async function loadActiveAtoms(): Promise<Atom[]> {
     start: String(r.start),
     end: r.end ? String(r.end) : null,
     tz: r.tz || 'Europe/Stockholm',
-    values: typeof r.values === 'string' ? JSON.parse(r.values) : r.values ?? {},
-    tags: typeof r.tags === 'string' ? JSON.parse(r.tags) : r.tags ?? {},
+    values: typeof r.values === 'string' ? JSON.parse(r.values) : (r.values ?? {}),
+    tags: typeof r.tags === 'string' ? JSON.parse(r.tags) : (r.tags ?? {}),
     note: r.note ?? undefined,
     updated_at: String(r.updated_at),
     deleted_at: null,

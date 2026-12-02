@@ -7,6 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "format": "prettier --write \"src/**/*.{ts,tsx}\" eslint.config.js",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx}\" eslint.config.js",
     "test": "vitest run",
     "icons": "node scripts/generate-icons.mjs"
   },
@@ -29,6 +32,7 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@tailwindcss/vite": "^4.0.0",
     "@types/d3-array": "^3.2.1",
     "@types/d3-scale": "^4.0.8",
@@ -36,8 +40,14 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "eslint": "^9.39.5",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.1",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.3",
+    "typescript-eslint": "^8.74.0",
     "vite": "^6.1.0",
     "vite-plugin-pwa": "^0.21.1",
     "vitest": "^3.0.5",

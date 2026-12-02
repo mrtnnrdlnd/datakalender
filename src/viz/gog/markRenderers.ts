@@ -82,13 +82,7 @@ const drawRule: MarkRenderer = (c) => {
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
   if (geom.isPolar) {
-    ctx.arc(
-      geom.cx,
-      geom.cy,
-      geom.R + y,
-      toCanvasAngle(from, geom),
-      toCanvasAngle(to, geom)
-    );
+    ctx.arc(geom.cx, geom.cy, geom.R + y, toCanvasAngle(from, geom), toCanvasAngle(to, geom));
   } else {
     const p0 = projectPoint(from, y, geom);
     const p1 = projectPoint(to, y, geom);
@@ -187,9 +181,7 @@ const drawErrorbar: MarkRenderer = (c) => {
 /** Fyllt band mellan undre och övre kanal. */
 const drawBand: MarkRenderer = (c) => {
   const { ctx, geom, points } = c;
-  const valid = points.filter(
-    (pt) => pt.lowerY !== undefined && pt.upperY !== undefined
-  );
+  const valid = points.filter((pt) => pt.lowerY !== undefined && pt.upperY !== undefined);
   if (valid.length < 2) return;
 
   ctx.beginPath();

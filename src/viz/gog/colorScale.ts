@@ -182,10 +182,7 @@ export function linearColorDomain(
   return linearDomain(scale, dataDomain);
 }
 
-function linearDomain(
-  scale: GogColorScale,
-  dataDomain: [number, number]
-): [number, number] {
+function linearDomain(scale: GogColorScale, dataDomain: [number, number]): [number, number] {
   if (scale.domain && scale.domain.length >= 2) {
     const low = Math.min(...scale.domain);
     const high = Math.max(...scale.domain);

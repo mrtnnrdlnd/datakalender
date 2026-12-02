@@ -12,16 +12,16 @@ export interface BendingGeometry {
   width: number;
   height: number;
   zoom: number;
-  curvature: number;      // k i [0, 1]
+  curvature: number; // k i [0, 1]
   pixelsPerDay: number;
-  calThickness: number;   // Höjd/tjocklek för kalenderringarna
-  plotThickness: number;  // Höjd/tjocklek för det yttre GoG-spåret
-  columnMs: number;       // Tid per kolumn (vecka, dag eller timme)
-  cellMs: number;         // Tid per ruta (kolumnens tid delat på antal ringar)
-  rings: number;          // Antal ringar i kalenderbandet
-  columnWidth: number;    // Kolumnens bredd i pixlar (lika stor som en ringhöjd)
+  calThickness: number; // Höjd/tjocklek för kalenderringarna
+  plotThickness: number; // Höjd/tjocklek för det yttre GoG-spåret
+  columnMs: number; // Tid per kolumn (vecka, dag eller timme)
+  cellMs: number; // Tid per ruta (kolumnens tid delat på antal ringar)
+  rings: number; // Antal ringar i kalenderbandet
+  columnWidth: number; // Kolumnens bredd i pixlar (lika stor som en ringhöjd)
   referenceColumnWidth: number; // Veckans cellbredd vid zoom 1 (normalstor ruta)
-  columnsAround: number;  // Antal kolumner runt hela hjulet
+  columnsAround: number; // Antal kolumner runt hela hjulet
   /** Hjulets rotation i radianer; flyttar brytningen/gapet. */
   rotation: number;
   /** Kameravinkel vid denna zoom (0–360°); 0 = kameran rakt ovanifrån. */
@@ -124,10 +124,7 @@ export function computeWheelZoomTarget(currentZoom: number, deltaY: number): num
   const notches = Math.max(0.35, Math.min(2.5, Math.abs(deltaY) / 100));
   const step = 0.12 / Math.sqrt(Math.max(1, currentZoom));
 
-  return Math.max(
-    MIN_ZOOM,
-    Math.min(MAX_ZOOM, currentZoom + direction * notches * step)
-  );
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, currentZoom + direction * notches * step));
 }
 
 /** Vinkel vid en zoomnivå; keyframes interpoleras och kläms vid ändarna. */
@@ -198,10 +195,8 @@ function edgeDistance(width: number, height: number, angle: number): number {
   const originY = height / 2;
   const dx = Math.sin(angle);
   const dy = -Math.cos(angle);
-  const tx =
-    dx > 1e-9 ? (width - originX) / dx : dx < -1e-9 ? -originX / dx : Infinity;
-  const ty =
-    dy > 1e-9 ? (height - originY) / dy : dy < -1e-9 ? -originY / dy : Infinity;
+  const tx = dx > 1e-9 ? (width - originX) / dx : dx < -1e-9 ? -originX / dx : Infinity;
+  const ty = dy > 1e-9 ? (height - originY) / dy : dy < -1e-9 ? -originY / dy : Infinity;
   return Math.min(tx, ty);
 }
 
@@ -258,10 +253,7 @@ export function getBendingGeometry(
   // Vid maxzoom ska alla kolumnenheter vara minst MAX_ZOOM gånger större än vid
   // zoom 1, så att zoomningen både magnifierar och böjer ut hjulet. Korta
   // perioder har redan breda kolumner och får då en egen, större målbredd.
-  const targetColumnWidth = Math.max(
-    weekColumnWidth * MAX_ZOOM,
-    baseColumnWidth * MAX_ZOOM
-  );
+  const targetColumnWidth = Math.max(weekColumnWidth * MAX_ZOOM, baseColumnWidth * MAX_ZOOM);
   const zoomExponent = Math.log(targetColumnWidth / baseColumnWidth) / Math.log(MAX_ZOOM);
 
   const columnWidth = baseColumnWidth * Math.pow(zoom, zoomExponent);
@@ -308,16 +300,12 @@ export function getBendingGeometry(
   // riktningen, annars hamnar grafen utanför bild. Kravet trappas in med
   // kamerans effekt, så zoom 1 och kameravinkel 0 är orörda.
   const margin = Math.min(width, height) * 0.02;
-  const cameraEffect = Math.min(
-    1,
-    Math.abs(effectiveCameraAngle) / (Math.PI / 2)
-  );
+  const cameraEffect = Math.min(1, Math.abs(effectiveCameraAngle) / (Math.PI / 2));
   const sidewaysEdge = edgeDistance(width, height, rotation + cameraRotation);
   const maxPlotThickness = Math.max(0, sidewaysEdge - calThickness / 2 - margin);
   const fitPlotThickness = Math.min(rawPlotThickness, maxPlotThickness);
   const plotThickness =
-    rawPlotThickness +
-    (fitPlotThickness - rawPlotThickness) * cameraBlend * cameraEffect;
+    rawPlotThickness + (fitPlotThickness - rawPlotThickness) * cameraBlend * cameraEffect;
 
   // Begränsa båglängden så att hjulet inte växer ur bild vid mellanzoom.
   // Veckoläget behåller sin nuvarande geometri; dygn/timmar hålls kvar nära årscirkeln.
@@ -528,5 +516,3 @@ export function computeDragDeltaDays(
   const dx = dTheta / geom.kappa;
   return -dx / geom.pixelsPerDay;
 }
-
-

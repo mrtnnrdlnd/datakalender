@@ -7,9 +7,12 @@ Backend-fri Progressive Web App (PWA) med lokal OPFS/IndexedDB-lagring, GitHub-b
 ```bash
 npm install
 npm run typecheck
+npm run lint
 npm test
 npm run dev
 ```
+
+Koden formateras med Prettier: `npm run format` formaterar och `npm run format:check` kontrollerar. ESLint (`npm run lint`) kontrollerar bland annat arkitekturgränserna i `CLAUDE.md` — `src/viz/` får inte importera DuckDB, lagring, Octokit eller AI SDK, och `src/ui/` går inte direkt mot `core/db`. CI (`.github/workflows/ci.yml`) kör typkontroll, lint, formatkontroll och tester på varje pull request, och deploy-workflowen kör samma steg innan något publiceras.
 
 Öppna appen i webbläsaren:
 1. Klicka på **Ladda demodata** uppe till vänster (eller i **Inställningar**) för att fylla kalendern med 365 dagars exempelposter. Demoposterna har id som börjar med `demo-` och kan tas bort igen med **Ta bort demodata** i Inställningar, eller genom att be agenten (`delete_demo_data`).

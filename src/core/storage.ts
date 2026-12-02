@@ -2,10 +2,13 @@ import { get, set } from 'idb-keyval';
 import { Octokit } from '@octokit/rest';
 import { Atom, AtomSchema, AppConfig } from './schema';
 import { buildDemoAtoms } from './demoData';
+import { withLock } from './lock';
 
 const CONFIG_KEY = 'datakalender_config_v1';
 const SHA_CACHE_KEY = 'datakalender_github_shas_v1';
 const IDB_PARTITIONS_KEY = 'datakalender_partitions_fallback_v1';
+/** Skyddar alla läs-ändra-skriv av partitionsfilerna, även mellan flikar. */
+const STORAGE_LOCK = 'datakalender-storage';
 
 export const getConfig = () => get<AppConfig>(CONFIG_KEY);
 export const saveConfig = (cfg: AppConfig) => set(CONFIG_KEY, cfg);
@@ -71,13 +74,19 @@ export async function appendAtoms(atoms: Atom[]): Promise<string[]> {
     list.push(atom);
     byPath.set(path, list);
   }
+  if (byPath.size === 0) return [];
 
-  for (const [path, batch] of byPath) {
-    const existing = await readTextFile(path);
-    const prefix = existing.length > 0 && !existing.endsWith('\n') ? '\n' : '';
-    const lines = batch.map((a) => JSON.stringify(a)).join('\n') + '\n';
-    await writeTextFile(path, existing + prefix + lines);
-  }
+  // Hela partitionsfilen läses, byggs ut och skrivs tillbaka. Utan lås kan två samtidiga anrop
+  // (kopplingsuppdatering, händelseformuläret, agenten, en annan flik) läsa samma innehåll, och
+  // det senare skriver då över det förras rader.
+  await withLock(STORAGE_LOCK, async () => {
+    for (const [path, batch] of byPath) {
+      const existing = await readTextFile(path);
+      const prefix = existing.length > 0 && !existing.endsWith('\n') ? '\n' : '';
+      const lines = batch.map((a) => JSON.stringify(a)).join('\n') + '\n';
+      await writeTextFile(path, existing + prefix + lines);
+    }
+  });
 
   return Array.from(byPath.keys());
 }
@@ -129,7 +138,21 @@ function decodeBase64Utf8(b64: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-function mergeJsonl(localText: string, remoteText: string): string {
+/**
+ * Tidsstämplar jämförs som tidpunkter. Textordning stämmer inte när formaten skiljer sig:
+ * "10:00+01:00" är tidigare än "09:30Z" men större som text, och ".500Z" sorterar före "Z".
+ */
+function isNewerOrEqual(candidate: string, current: string): boolean {
+  const a = Date.parse(candidate);
+  const b = Date.parse(current);
+  return Number.isNaN(a) || Number.isNaN(b) ? candidate >= current : a >= b;
+}
+
+/**
+ * Slår ihop två JSONL-texter: den senast uppdaterade raden per id vinner, och vid lika tid vinner
+ * den lokala. Ogiltiga rader hoppas över.
+ */
+export function mergeJsonl(localText: string, remoteText: string): string {
   const byId = new Map<string, Atom>();
   for (const raw of `${remoteText}\n${localText}`.split('\n')) {
     const trimmed = raw.trim();
@@ -138,7 +161,7 @@ function mergeJsonl(localText: string, remoteText: string): string {
       const parsed = AtomSchema.safeParse(JSON.parse(trimmed));
       if (!parsed.success) continue;
       const prev = byId.get(parsed.data.id);
-      if (!prev || parsed.data.updated_at >= prev.updated_at) {
+      if (!prev || isNewerOrEqual(parsed.data.updated_at, prev.updated_at)) {
         byId.set(parsed.data.id, parsed.data);
       }
     } catch {
@@ -151,6 +174,19 @@ function mergeJsonl(localText: string, remoteText: string): string {
       .map((a) => JSON.stringify(a))
       .join('\n') + '\n'
   );
+}
+
+/**
+ * Skriver den sammanslagna filen lokalt. Synken läste den lokala filen innan den väntade på
+ * GitHub, och under tiden kan filen ha fått nya rader. Därför läses den om under låset och
+ * slås ihop med det som ska skrivas. Låset hålls inte under nätverksanropen, så att man kan
+ * spara händelser medan en synk pågår.
+ */
+async function writeMergedPartition(path: string, merged: string): Promise<void> {
+  await withLock(STORAGE_LOCK, async () => {
+    const current = await readTextFile(path);
+    await writeTextFile(path, mergeJsonl(current, merged));
+  });
 }
 
 export async function syncWithGithub(commitMessage = 'sync: uppdaterade kalenderdata'): Promise<{
@@ -188,7 +224,7 @@ export async function syncWithGithub(commitMessage = 'sync: uppdaterade kalender
 
     const merged = mergeJsonl(localContent, remoteContent);
     if (merged !== localContent) {
-      await writeTextFile(path, merged);
+      await writeMergedPartition(path, merged);
     }
 
     if (merged !== remoteContent) {

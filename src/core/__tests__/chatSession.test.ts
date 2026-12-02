@@ -32,10 +32,7 @@ describe('chatSession', () => {
     const answered = appendAssistantMessage(asked, [reply], 'Det är soligt.');
 
     expect(asked.history).toHaveLength(1);
-    expect(answered.history).toEqual([
-      { role: 'user', content: 'Hur mår vädret?' },
-      reply,
-    ]);
+    expect(answered.history).toEqual([{ role: 'user', content: 'Hur mår vädret?' }, reply]);
     expect(answered.messages).toHaveLength(3);
     expect(answered.messages[2]).toEqual({ role: 'assistant', text: 'Det är soligt.' });
   });

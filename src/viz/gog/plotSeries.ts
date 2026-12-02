@@ -70,10 +70,7 @@ const isMetricField = (field: string | undefined, atoms: Atom[]): boolean =>
   !isCategoricalChannel(field) &&
   atoms.some((atom) => typeof atom.values[field] === 'number');
 
-function aggregateValue(
-  mode: NonNullable<GogLayer['aggregate']>,
-  values: number[]
-): number {
+function aggregateValue(mode: NonNullable<GogLayer['aggregate']>, values: number[]): number {
   if (values.length === 0) return 0;
   switch (mode) {
     case 'mean':
@@ -132,10 +129,7 @@ function textChannel(atom: Atom, field: string | undefined): string | undefined 
  * Nya marks behöver bara konsumera `PlotDatum`; de behöver inte känna till
  * atomer, celler eller fältnamn.
  */
-export function buildPlotSeries(
-  layer: GogLayer,
-  ctx: PlotSeriesContext
-): PlotFacet[] {
+export function buildPlotSeries(layer: GogLayer, ctx: PlotSeriesContext): PlotFacet[] {
   const atoms = layer.stream
     ? ctx.data.atoms.filter((atom) => atom.stream === layer.stream)
     : ctx.data.atoms;
@@ -211,7 +205,7 @@ function buildTrendPoints(
   // definierat ända ut i vyn.
   const marginMs =
     transform.method === 'movingAverage'
-      ? parseDurationMs(transform.window ?? '7d') ?? 7 * MS_PER_DAY
+      ? (parseDurationMs(transform.window ?? '7d') ?? 7 * MS_PER_DAY)
       : 0;
   const points = trendPoints(atoms, metricField(layer), start - marginMs, end + marginMs);
   if (points.length === 0) return [];
@@ -335,8 +329,7 @@ function buildPoints(
   for (let c = -ctx.halfColumns; c < ctx.halfColumns; c += ctx.stride) {
     const columnStartMs = ctx.centerColumnMs + c * ctx.columnMs;
     const x =
-      ((columnStartMs - ctx.centerTime) / ctx.columnMs) * ctx.columnWidth +
-      ctx.columnWidth * 0.5;
+      ((columnStartMs - ctx.centerTime) / ctx.columnMs) * ctx.columnWidth + ctx.columnWidth * 0.5;
 
     const samples: number[] = [];
     const lowerValues: number[] = [];
@@ -368,9 +361,7 @@ function buildPoints(
       samples.length > 0
         ? aggregateValue(aggregate, samples)
         : lowerValues.length > 0 && upperValues.length > 0
-          ? (aggregateValue(aggregate, lowerValues) +
-              aggregateValue(aggregate, upperValues)) /
-            2
+          ? (aggregateValue(aggregate, lowerValues) + aggregateValue(aggregate, upperValues)) / 2
           : 0;
 
     const lower =
@@ -394,8 +385,7 @@ function buildPoints(
       upper,
       primaryAtom,
       textValue,
-      colorValue:
-        colorValues.length > 0 ? aggregateValue(aggregate, colorValues) : undefined,
+      colorValue: colorValues.length > 0 ? aggregateValue(aggregate, colorValues) : undefined,
     });
   }
 

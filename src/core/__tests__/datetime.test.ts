@@ -12,9 +12,7 @@ describe('normalizeDateTimeInput', () => {
   });
 
   it('normaliserar full ISO med offset till UTC', () => {
-    expect(normalizeDateTimeInput('2026-01-01T08:30:00+01:00')).toBe(
-      '2026-01-01T07:30:00.000Z'
-    );
+    expect(normalizeDateTimeInput('2026-01-01T08:30:00+01:00')).toBe('2026-01-01T07:30:00.000Z');
   });
 
   it('avvisar ogiltiga datum', () => {

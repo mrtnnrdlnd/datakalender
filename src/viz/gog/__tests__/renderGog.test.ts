@@ -7,12 +7,7 @@ import { prepareWheelData } from '../wheelData';
 
 const MS_DAY = 86_400_000;
 
-function atom(
-  id: string,
-  stream: string,
-  date: string,
-  values: Record<string, number>
-): Atom {
+function atom(id: string, stream: string, date: string, values: Record<string, number>): Atom {
   return {
     id,
     stream,

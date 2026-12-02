@@ -39,7 +39,6 @@ describe('Bending year wheel projection & rotation', () => {
     expect(dTop).toBeLessThan(0);
     expect(dBottom).toBeCloseTo(dTop, 5);
   });
-
 });
 
 describe('Hjulets period, upprullning och brytning', () => {
@@ -54,12 +53,7 @@ describe('Hjulets period, upprullning och brytning', () => {
   });
 
   it('visar ett dygn som 24 timkolumner och zoomar in dem', () => {
-    const base = getBendingGeometry(
-      400,
-      800,
-      { zoom: 1 },
-      { columnUnit: 'hour', span: '1d' }
-    );
+    const base = getBendingGeometry(400, 800, { zoom: 1 }, { columnUnit: 'hour', span: '1d' });
     const zoomed = getBendingGeometry(
       400,
       800,
@@ -81,12 +75,7 @@ describe('Hjulets period, upprullning och brytning', () => {
   });
 
   it('roterar hjulet så att brytningen hamnar på vald vinkel', () => {
-    const geom = getBendingGeometry(
-      400,
-      800,
-      { zoom: 1 },
-      { columnUnit: 'week', breakAngle: 90 }
-    );
+    const geom = getBendingGeometry(400, 800, { zoom: 1 }, { columnUnit: 'week', breakAngle: 90 });
     expect(geom.rotation).toBeCloseTo(-Math.PI / 2, 6);
 
     const p = projectPoint(0, 0, geom);
@@ -315,7 +304,7 @@ describe('Kalendergranularitet', () => {
     for (const [width, height] of [
       [400, 800],
       [1280, 720],
-      [1440, 900]
+      [1440, 900],
     ] as const) {
       const geom = getBendingGeometry(width, height, { zoom: MAX_ZOOM }, { columnUnit: 'week' });
       const band = geom.calThickness + geom.plotThickness;

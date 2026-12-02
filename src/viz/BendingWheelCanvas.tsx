@@ -50,8 +50,7 @@ export const BendingWheelCanvas: React.FC = () => {
   // Tung databearbetning (cellindex, färger, spårvärden) cachas mellan frames.
   // Den beror inte på centerTime/zoom och behöver därför inte räknas om vid panering.
   const wheelData = useMemo(
-    () =>
-      prepareWheelData(atoms, layers, getCalendarLayout(calendar).cellMs, calendar.color),
+    () => prepareWheelData(atoms, layers, getCalendarLayout(calendar).cellMs, calendar.color),
     [atoms, layers, calendar]
   );
 
@@ -173,11 +172,7 @@ export const BendingWheelCanvas: React.FC = () => {
         const geom = getBendingGeometry(rect.width, rect.height, state.camera, calendar);
         // Pekaren ligger i den roterade vyn; ta tillbaka den till geometrin.
         const p1 = rotateScreenPoint({ sx: x - rect.left, sy: y - rect.top }, geom, true);
-        const p0 = rotateScreenPoint(
-          { sx: x - rect.left - dx, sy: y - rect.top - dy },
-          geom,
-          true
-        );
+        const p0 = rotateScreenPoint({ sx: x - rect.left - dx, sy: y - rect.top - dy }, geom, true);
 
         const deltaDays = computeDragDeltaDays(p0.sx, p0.sy, p1.sx, p1.sy, geom);
         setCenterTime(state.centerTime + deltaDays * MS_PER_DAY);
@@ -264,8 +259,7 @@ export const BendingWheelCanvas: React.FC = () => {
           const first = hit.atoms[0];
           const startMs = hit.cellStartMs ?? Date.parse(first.start);
           const endMs =
-            hit.cellEndMs ??
-            (first.end ? Date.parse(first.end) : startMs + MS_PER_HOUR);
+            hit.cellEndMs ?? (first.end ? Date.parse(first.end) : startMs + MS_PER_HOUR);
           openCellSelection(hit.atoms, startMs, endMs);
           return;
         }

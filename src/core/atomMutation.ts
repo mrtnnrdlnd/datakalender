@@ -5,11 +5,7 @@ import { normalizeDateTimeInput } from './datetime';
  * Gör om agentens mutate-indata till en fullständig Atom. Datum utan tid blir
  * midnatt UTC, och raden får ny `updated_at` så att den vinner över äldre rader.
  */
-export function prepareAtomMutation(
-  input: AtomMutationInput,
-  now: string,
-  fallbackId: string
-) {
+export function prepareAtomMutation(input: AtomMutationInput, now: string, fallbackId: string) {
   return AtomSchema.parse({
     ...input,
     start: normalizeDateTimeInput(input.start),

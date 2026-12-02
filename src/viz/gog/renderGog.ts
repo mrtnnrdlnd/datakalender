@@ -156,10 +156,10 @@ function renderPoints(
       primaryAtom: point.primaryAtom,
       fillColor:
         layer.mark === 'heatmap'
-          ? literal ??
+          ? (literal ??
             (scale
               ? colorForValue(point.colorValue ?? point.value, scale, colorDomain)
-              : heatColor(point.colorValue ?? point.value, colorDomain))
+              : heatColor(point.colorValue ?? point.value, colorDomain)))
           : undefined,
     };
 
@@ -411,7 +411,8 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
   const rowLayers = new Map<number, { id: string; color: string }[]>();
   for (const track of tracks) {
     const layer = track.data.layer;
-    if (hasCategoricalColorChannel(layer.color) || layer.facet || colorScaleOf(layer.color)) continue;
+    if (hasCategoricalColorChannel(layer.color) || layer.facet || colorScaleOf(layer.color))
+      continue;
 
     const list = rowLayers.get(track.trackIndex) ?? [];
     if (!list.some((entry) => entry.id === layer.id)) {
