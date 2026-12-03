@@ -12,6 +12,7 @@ import {
   projectPoint,
   resolveBreakAngle,
   resolveCameraAngle,
+  resolveColumnUnit,
   rotateScreenPoint,
   unprojectPoint,
   viewCenterX,
@@ -328,6 +329,48 @@ describe('Kalendergranularitet', () => {
         expect(geom.calThickness / geom.rings).toBeCloseTo(geom.columnWidth, 6);
       }
     }
+  });
+
+  it('byter kalenderkolumn som trappsteg per zoom', () => {
+    const calendar: CalendarSpec = {
+      columnUnit: 'week',
+      columnUnitByZoom: [
+        { zoom: 3.5, unit: 'hour' },
+        { zoom: 2, unit: 'day' },
+      ],
+    };
+
+    expect(resolveColumnUnit(calendar, 1)).toBe('week');
+    expect(resolveColumnUnit(calendar, 1.99)).toBe('week');
+    expect(resolveColumnUnit(calendar, 2)).toBe('day');
+    expect(resolveColumnUnit(calendar, 3.49)).toBe('day');
+    expect(resolveColumnUnit(calendar, 3.5)).toBe('hour');
+    expect(resolveColumnUnit(calendar, 5)).toBe('hour');
+    expect(resolveColumnUnit({ columnUnit: 'day' }, 2)).toBe('day');
+  });
+
+  it('använder zoomens kalenderkolumn i geometrin', () => {
+    const calendar: CalendarSpec = {
+      columnUnit: 'week',
+      columnUnitByZoom: [
+        { zoom: 1, unit: 'week' },
+        { zoom: 2, unit: 'day' },
+        { zoom: 3, unit: 'hour' },
+      ],
+    };
+
+    const week = getBendingGeometry(400, 800, { zoom: 1 }, calendar);
+    const day = getBendingGeometry(400, 800, { zoom: 2 }, calendar);
+    const hour = getBendingGeometry(400, 800, { zoom: 3 }, calendar);
+
+    expect(week.columnUnit).toBe('week');
+    expect(week.rings).toBe(7);
+    expect(day.columnUnit).toBe('day');
+    expect(day.rings).toBe(1);
+    expect(day.columnMs).toBe(MS_PER_DAY);
+    expect(hour.columnUnit).toBe('hour');
+    expect(hour.rings).toBe(1);
+    expect(hour.columnMs).toBe(MS_PER_HOUR);
   });
 
   it('fyller skärmen mer och mer utan att klippa överkanten', () => {

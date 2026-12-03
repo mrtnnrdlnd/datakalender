@@ -1,9 +1,78 @@
 import React from 'react';
 import { Check, RotateCcw, SlidersHorizontal } from 'lucide-react';
-import { CalendarSpec } from '../core/schema';
+import { CalendarColumnUnit, CalendarSpec } from '../core/schema';
 import { keyframeAtZoom, upsertAngleKeyframe } from '../state/angleKeyframes';
+import { columnKeyframeAtZoom, upsertColumnKeyframe } from '../state/columnKeyframes';
 import { useAppStore } from '../state/store';
-import { resolveBreakAngle, resolveCameraAngle } from '../viz/projection';
+import { resolveBreakAngle, resolveCameraAngle, resolveColumnUnit } from '../viz/projection';
+
+const COLUMN_UNITS: { unit: CalendarColumnUnit; label: string }[] = [
+  { unit: 'week', label: 'Vecka' },
+  { unit: 'day', label: 'Dag' },
+  { unit: 'hour', label: 'Timme' },
+];
+
+interface ColumnUnitPickerProps {
+  value: CalendarColumnUnit;
+  pinned: boolean;
+  canReset: boolean;
+  onChange: (unit: CalendarColumnUnit) => void;
+  onReset: () => void;
+}
+
+/** Kalenderkolumnen som ett trevägsval, med värdet och återställning av zoomnivåerna. */
+const ColumnUnitPicker: React.FC<ColumnUnitPickerProps> = ({
+  value,
+  pinned,
+  canReset,
+  onChange,
+  onReset,
+}) => (
+  <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-2">
+    <div className="flex items-center justify-between gap-2">
+      <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-zinc-400">
+        <span className="truncate">Kalenderkolumn</span>
+        {pinned && (
+          <span
+            className="shrink-0 rounded-full bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-medium text-sky-300"
+            title="Kolumnen är sparad vid den här zoomnivån"
+          >
+            sparad
+          </span>
+        )}
+      </span>
+      <button
+        type="button"
+        onClick={onReset}
+        disabled={!canReset}
+        className="shrink-0 rounded-md p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-30"
+        title="Återställ zoomnivåerna för kalenderkolumnen"
+      >
+        <RotateCcw className="h-3 w-3" />
+      </button>
+    </div>
+    <div className="mt-1 grid grid-cols-3 gap-1">
+      {COLUMN_UNITS.map(({ unit, label }) => {
+        const active = unit === value;
+        return (
+          <button
+            key={unit}
+            type="button"
+            onClick={() => onChange(unit)}
+            aria-pressed={active}
+            className={`rounded-lg border px-1 py-1 text-[10px] font-medium ${
+              active
+                ? 'border-sky-500/60 bg-sky-500/15 text-sky-200'
+                : 'border-zinc-700 text-zinc-400 hover:bg-zinc-800'
+            }`}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  </div>
+);
 
 interface AngleSliderProps {
   label: string;
@@ -68,9 +137,9 @@ const AngleSlider: React.FC<AngleSliderProps> = ({
 );
 
 /**
- * Reglageläge: sliders längs skärmens nederkant som ställer in kameravinkel
- * och brytningsvinkel för den aktuella zoomnivån. Ändringarna sparas som
- * zoomnivåer i vyns kalender, så de följer med vyn.
+ * Reglageläge: reglage längs skärmens nederkant som ställer in kameravinkel,
+ * brytning och kalenderkolumn för den aktuella zoomnivån. Ändringarna sparas
+ * som zoomnivåer i vyns kalender, så de följer med vyn.
  */
 export const VizEditBar: React.FC = () => {
   const editMode = useAppStore((s) => s.editMode);
@@ -90,8 +159,10 @@ export const VizEditBar: React.FC = () => {
 
   const cameraAngle = resolveCameraAngle(calendar, zoom);
   const breakAngle = resolveBreakAngle(calendar, zoom);
+  const columnUnit = resolveColumnUnit(calendar, zoom);
   const cameraPinned = keyframeAtZoom(calendar.cameraAngleByZoom, zoom) !== undefined;
   const breakPinned = keyframeAtZoom(calendar.breakAngleByZoom, zoom) !== undefined;
+  const columnPinned = columnKeyframeAtZoom(calendar.columnUnitByZoom, zoom) !== undefined;
   const unrollStart = Math.min(calendar.unrollStart ?? 1.05, calendar.unrollEnd ?? 2.4);
   const cameraHint =
     zoom <= unrollStart
@@ -115,8 +186,18 @@ export const VizEditBar: React.FC = () => {
   const setCameraAngle = (angle: number) => updateAngle('cameraAngleByZoom', angle);
   const setBreakAngle = (angle: number) => updateAngle('breakAngleByZoom', angle);
 
+  const setColumnUnit = (unit: CalendarColumnUnit) => {
+    const state = useAppStore.getState();
+    const current = state.calendar;
+    setCalendar({
+      ...current,
+      columnUnitByZoom: upsertColumnKeyframe(current.columnUnitByZoom, state.camera.zoom, unit),
+    });
+  };
+
   const resetCameraAngles = () => updateCalendar({ cameraAngleByZoom: undefined });
   const resetBreakAngles = () => updateCalendar({ breakAngleByZoom: undefined });
+  const resetColumnUnits = () => updateCalendar({ columnUnitByZoom: undefined });
 
   return (
     <aside
@@ -139,7 +220,7 @@ export const VizEditBar: React.FC = () => {
               {zoom.toFixed(2)}x
             </span>
             <span className="hidden truncate text-[10px] text-zinc-500 sm:inline">
-              Vinklarna sparas vid den här zoomnivån
+              Inställningarna sparas vid den här zoomnivån
             </span>
           </div>
           <button
@@ -153,7 +234,7 @@ export const VizEditBar: React.FC = () => {
           </button>
         </div>
 
-        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
           <AngleSlider
             label="Kameravinkel"
             value={cameraAngle}
@@ -170,6 +251,13 @@ export const VizEditBar: React.FC = () => {
             canReset={(calendar.breakAngleByZoom?.length ?? 0) > 0}
             onChange={setBreakAngle}
             onReset={resetBreakAngles}
+          />
+          <ColumnUnitPicker
+            value={columnUnit}
+            pinned={columnPinned}
+            canReset={(calendar.columnUnitByZoom?.length ?? 0) > 0}
+            onChange={setColumnUnit}
+            onReset={resetColumnUnits}
           />
         </div>
       </div>

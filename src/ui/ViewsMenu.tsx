@@ -1,8 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { X, Plus, Trash2, Layers, Database, SlidersHorizontal } from 'lucide-react';
-import { AngleKeyframe, CalendarColumnUnit, CalendarSpec } from '../core/schema';
+import {
+  AngleKeyframe,
+  CalendarColumnUnit,
+  CalendarSpec,
+  ColumnUnitKeyframe,
+} from '../core/schema';
 import { allStreams, filterAtomsForStreams, toggleViewStream } from '../core/viewContext';
-import { parseWheelSpanDays, resolveBreakAngle, resolveCameraAngle } from '../viz/projection';
+import {
+  parseWheelSpanDays,
+  resolveBreakAngle,
+  resolveCameraAngle,
+  resolveColumnUnit,
+} from '../viz/projection';
+import { upsertColumnKeyframe } from '../state/columnKeyframes';
 import { useAppStore, useVisibleAtoms } from '../state/store';
 
 const SPAN_PATTERN = /^\d+(?:\.\d+)?\s*(min|mo|m|h|d|w|y)$/i;
@@ -107,6 +118,101 @@ const AngleKeyframeEditor: React.FC<AngleKeyframeEditorProps> = ({
       </>
     ) : (
       <p className="mt-1 text-[11px] text-zinc-500">{emptyHint}</p>
+    )}
+  </div>
+);
+
+/** Redigerbara kalenderkolumner per zoomnivå. */
+const COLUMN_UNIT_OPTIONS: { unit: CalendarColumnUnit; label: string }[] = [
+  { unit: 'week', label: 'Vecka' },
+  { unit: 'day', label: 'Dag' },
+  { unit: 'hour', label: 'Timme' },
+];
+
+interface ColumnKeyframeEditorProps {
+  keyframes: ColumnUnitKeyframe[];
+  cameraZoom: number;
+  onAdd: () => void;
+  onCommitZoom: (index: number, raw: string) => number | undefined;
+  onCommitUnit: (index: number, unit: CalendarColumnUnit) => void;
+  onRemove: (index: number) => void;
+}
+
+const ColumnKeyframeEditor: React.FC<ColumnKeyframeEditorProps> = ({
+  keyframes,
+  cameraZoom,
+  onAdd,
+  onCommitZoom,
+  onCommitUnit,
+  onRemove,
+}) => (
+  <div className="mt-3 rounded-xl border border-zinc-800 bg-zinc-950/40 p-2">
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[11px] text-zinc-400">Kalenderkolumn per zoom</span>
+      <button
+        type="button"
+        onClick={onAdd}
+        className="rounded-lg border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800"
+        title="Lägg till en kalenderkolumn vid aktuell zoom"
+      >
+        + {cameraZoom.toFixed(1)}x
+      </button>
+    </div>
+
+    {keyframes.length > 0 ? (
+      <>
+        <div className="mt-2 grid grid-cols-[1fr_1.4fr_auto] gap-2 text-[10px] text-zinc-500">
+          <span>Zoom</span>
+          <span>Kolumn</span>
+          <span />
+        </div>
+        <div className="space-y-2">
+          {keyframes.map((keyframe, index) => (
+            <div key={index} className="grid grid-cols-[1fr_1.4fr_auto] gap-2">
+              <input
+                key={`column-zoom-${index}-${keyframe.zoom}`}
+                type="number"
+                min={1}
+                max={6}
+                step={0.1}
+                defaultValue={keyframe.zoom}
+                onBlur={(e) => {
+                  const value = onCommitZoom(index, e.target.value);
+                  if (value !== undefined) e.target.value = String(value);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                }}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
+              />
+              <select
+                value={keyframe.unit}
+                onChange={(e) => onCommitUnit(index, e.target.value as CalendarColumnUnit)}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
+              >
+                {COLUMN_UNIT_OPTIONS.map(({ unit, label }) => (
+                  <option key={unit} value={unit}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => onRemove(index)}
+                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-red-400"
+                title="Ta bort zoomnivån"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+        <p className="mt-1 text-[11px] text-zinc-500">
+          Trappsteg: nivån gäller från sin zoom och uppåt; under första nivån gäller baskolumnen.
+        </p>
+      </>
+    ) : (
+      <p className="mt-1 text-[11px] text-zinc-500">Utan zoomnivåer gäller baskolumnen ovan.</p>
     )}
   </div>
 );
@@ -265,11 +371,58 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
     commitAngleKeyframe('cameraAngleByZoom', index, field, raw);
   const removeCameraKeyframe = (index: number) => removeAngleKeyframe('cameraAngleByZoom', index);
 
+  const addColumnKeyframe = () => {
+    const current = useAppStore.getState().calendar;
+    const zoom = clamp(Number(cameraZoom.toFixed(2)), 1, 6);
+    setCalendar({
+      ...current,
+      columnUnitByZoom: upsertColumnKeyframe(
+        current.columnUnitByZoom,
+        zoom,
+        resolveColumnUnit(current, zoom)
+      ),
+    });
+  };
+
+  const commitColumnZoom = (index: number, raw: string) => {
+    const current = useAppStore.getState().calendar;
+    const list = [...(current.columnUnitByZoom ?? [])];
+    const existing = list[index];
+    if (!existing) return undefined;
+
+    const parsed = Number(raw);
+    const value = Number.isFinite(parsed) ? clamp(parsed, 1, 6) : existing.zoom;
+    list[index] = { ...existing, zoom: value };
+    setCalendar({ ...current, columnUnitByZoom: list });
+    return value;
+  };
+
+  const commitColumnUnit = (index: number, unit: CalendarColumnUnit) => {
+    const current = useAppStore.getState().calendar;
+    const list = [...(current.columnUnitByZoom ?? [])];
+    const existing = list[index];
+    if (!existing) return;
+    list[index] = { ...existing, unit };
+    setCalendar({ ...current, columnUnitByZoom: list });
+  };
+
+  const removeColumnKeyframe = (index: number) => {
+    const current = useAppStore.getState().calendar;
+    const list = [...(current.columnUnitByZoom ?? [])];
+    list.splice(index, 1);
+    setCalendar({
+      ...current,
+      columnUnitByZoom: list.length > 0 ? list : undefined,
+    });
+  };
+
   const spanDays = parseWheelSpanDays(calendar.span);
-  const columnDays = calendar.columnUnit === 'week' ? 7 : 1;
+  const resolvedColumnUnit = resolveColumnUnit(calendar, cameraZoom);
+  const columnDays = resolvedColumnUnit === 'week' ? 7 : 1;
   const tooFewColumns = spanDays / columnDays < 2;
   const breakKeyframes = calendar.breakAngleByZoom ?? [];
   const cameraKeyframes = calendar.cameraAngleByZoom ?? [];
+  const columnKeyframes = calendar.columnUnitByZoom ?? [];
   const cameraAngle = resolveCameraAngle(calendar, cameraZoom);
   const cameraHint = `Kameran flyttar runt hjulet när det rätas ut: 0° = ovanifrån, 90° = till höger (veckorna går nedåt), 180° = nederst, 270° = vänster. Vid zoom 1 står hjulet alltid centrerat. Vid ${cameraZoom.toFixed(1)}x: ${Math.round(cameraAngle)}°. Interpoleras (kortaste vägen); utanför ändarna gäller närmaste värde.`;
 
@@ -450,8 +603,8 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
                   Reglageläge
                 </h3>
                 <p className="mt-1 text-[11px] text-zinc-500">
-                  Kameravinkel och brytning som sliders längs skärmens nederkant, för den aktuella
-                  zoomnivån. Vinklarna sparas i vyn.
+                  Kameravinkel, brytning och kalenderkolumn längs skärmens nederkant, för den
+                  aktuella zoomnivån. Inställningarna sparas i vyn.
                 </p>
               </div>
               <button
@@ -476,7 +629,7 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
               Presentation
             </h3>
             <label htmlFor="view-column-unit" className="mb-1 block text-[11px] text-zinc-400">
-              Kalenderkolumn
+              Kalenderkolumn (bas)
             </label>
             <select
               id="view-column-unit"
@@ -490,7 +643,17 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
             </select>
             <p className="mt-1 text-[11px] text-zinc-500">
               Kolumnenheten styr detaljnivån; perioden nedan bestämmer hur mycket hjulet omfattar.
+              Basen gäller under den första zoomnivån i listan nedan.
             </p>
+
+            <ColumnKeyframeEditor
+              keyframes={columnKeyframes}
+              cameraZoom={cameraZoom}
+              onAdd={addColumnKeyframe}
+              onCommitZoom={commitColumnZoom}
+              onCommitUnit={commitColumnUnit}
+              onRemove={removeColumnKeyframe}
+            />
 
             <label className="mt-3 block text-[11px] text-zinc-400" htmlFor="view-span">
               Period
@@ -521,8 +684,8 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
             <p className="mt-1 text-[11px] text-zinc-500">Format: 1y, 6mo, 1w, 1d, 12h.</p>
             {tooFewColumns && (
               <p className="mt-1 text-[11px] text-amber-400">
-                Perioden ger mindre än två kolumner. Välj en mindre kolumnenhet (t.ex. Dygn för en
-                vecka eller Timme för ett dygn).
+                Perioden ger mindre än två kolumner vid aktuell zoom. Välj en mindre kolumnenhet
+                (t.ex. Dygn för en vecka eller Timme för ett dygn).
               </p>
             )}
 

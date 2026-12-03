@@ -53,7 +53,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
   ctx.clearRect(0, 0, width, height);
 
   const geom = getBendingGeometry(width, height, camera, calendar);
-  const { calThickness, curvature, columnMs, rings, columnWidth } = geom;
+  const { calThickness, curvature, columnMs, rings, columnWidth, columnUnit } = geom;
   const legends: LegendSpec[] = [];
 
   // Kameran sitter på vald vinkel runt hjulet: kalenderbandets mitt flyttas
@@ -69,13 +69,13 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
   // Kameravinkeln panorerar också tiden: celler och spår hämtas kring vyens mitt.
   const viewCenter = viewCenterX(geom);
   const viewCenterTime = centerTime + (viewCenter / columnWidth) * columnMs;
-  const centerColumnMs = startOfColumnUtc(viewCenterTime, calendar.columnUnit);
+  const centerColumnMs = startOfColumnUtc(viewCenterTime, columnUnit);
   const maxHalfColumns = Math.floor(geom.columnsAround / 2);
   const halfColumns =
     curvature > 0.85
       ? maxHalfColumns
       : Math.min(maxHalfColumns, Math.ceil(width / columnWidth / 2) + 3);
-  const today = todayMarker(Date.now(), calendar, geom);
+  const today = todayMarker(Date.now(), geom);
 
   drawPlotGrid(ctx, geom);
 
@@ -89,8 +89,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
     columnWidth,
     radius: geom.R,
     zoom: camera.zoom,
-    weekNumberSpanColumns:
-      calendar.columnUnit === 'week' ? 1 : calendar.columnUnit === 'day' ? 7 : 7 * 24,
+    weekNumberSpanColumns: columnUnit === 'week' ? 1 : columnUnit === 'day' ? 7 : 7 * 24,
     measure: (text, fontPx) => {
       ctx.font = font(600, fontPx);
       return ctx.measureText(text).width;
@@ -105,7 +104,6 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
       ...drawColumn({
         ctx,
         geom,
-        calendar,
         data,
         labels,
         cells,
@@ -149,8 +147,8 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
   return hitBoxes;
 }
 
-function todayMarker(nowMs: number, calendar: CalendarSpec, geom: BendingGeometry): TodayMarker {
-  const columnMs = startOfColumnUtc(nowMs, calendar.columnUnit);
+function todayMarker(nowMs: number, geom: BendingGeometry): TodayMarker {
+  const columnMs = startOfColumnUtc(nowMs, geom.columnUnit);
   return {
     key: String(Math.floor(nowMs / geom.cellMs)),
     columnMs,
@@ -230,7 +228,6 @@ function drawCalendarRing(ctx: CanvasRenderingContext2D, geom: BendingGeometry):
 interface ColumnOptions {
   ctx: CanvasRenderingContext2D;
   geom: BendingGeometry;
-  calendar: CalendarSpec;
   data: WheelData;
   labels: WheelLabelLayout;
   cells: CellMetrics;
@@ -245,7 +242,7 @@ interface ColumnOptions {
 
 /** En tidskolumn: veckonummer, skiljelinje, alla dess celler och cellernas siffror. */
 function drawColumn(opts: ColumnOptions): RenderedHitBox[] {
-  const { ctx, geom, calendar, labels, cells, centerTime, columnStartMs } = opts;
+  const { ctx, geom, labels, cells, centerTime, columnStartMs } = opts;
   const { calThickness, plotThickness, columnMs, cellMs, rings, columnWidth } = geom;
   const ringStep = calThickness / rings;
 
@@ -255,8 +252,8 @@ function drawColumn(opts: ColumnOptions): RenderedHitBox[] {
   const columnDate = new Date(columnStartMs);
   const columnWeekday = (columnDate.getUTCDay() + 6) % 7;
   const showWeekNumber =
-    calendar.columnUnit === 'week' ||
-    (columnWeekday === 0 && (calendar.columnUnit !== 'hour' || columnDate.getUTCHours() === 0));
+    geom.columnUnit === 'week' ||
+    (columnWeekday === 0 && (geom.columnUnit !== 'hour' || columnDate.getUTCHours() === 0));
 
   if (showWeekNumber && labels.weekAlpha > 0.02) {
     ctx.font = font(600, labels.weekFont);
@@ -307,7 +304,7 @@ function cellAppearance(
 
   let fill = 'rgba(24, 24, 27, 0.9)';
   let text = 'rgba(161, 161, 170, 0.7)';
-  if (opts.calendar.columnUnit === 'week' && ringIndex === 6) {
+  if (opts.geom.columnUnit === 'week' && ringIndex === 6) {
     text = 'rgba(248, 113, 113, 0.88)';
   }
 
@@ -330,7 +327,7 @@ function drawCell(
   cell: { ringIndex: number; cellStartMs: number; xMid: number; yMid: number },
   cellLabels: CellLabel[]
 ): RenderedHitBox | null {
-  const { ctx, geom, calendar, labels, cells } = opts;
+  const { ctx, geom, labels, cells } = opts;
   const { cellStartMs, xMid, yMid, ringIndex } = cell;
   const cellDate = new Date(cellStartMs);
   const cellKey = String(Math.floor(cellStartMs / geom.cellMs));
@@ -352,7 +349,7 @@ function drawCell(
 
   if (cells.drawCells && Math.min(cells.cellWidth, cells.cellHeight) >= 6) {
     const text =
-      calendar.columnUnit === 'hour'
+      geom.columnUnit === 'hour'
         ? String(cellDate.getUTCHours()).padStart(2, '0')
         : String(cellDate.getUTCDate());
 
@@ -366,7 +363,7 @@ function drawCell(
 
   // Månadsetikett innanför/under kalenderbandet (årtal visas stabilt i toppanelen)
   const isMonthStart =
-    cellDate.getUTCDate() === 1 && (calendar.columnUnit !== 'hour' || cellDate.getUTCHours() === 0);
+    cellDate.getUTCDate() === 1 && (geom.columnUnit !== 'hour' || cellDate.getUTCHours() === 0);
   if (isMonthStart) {
     const m = cellDate.getUTCMonth();
     ctx.font = font(600, labels.monthFont);

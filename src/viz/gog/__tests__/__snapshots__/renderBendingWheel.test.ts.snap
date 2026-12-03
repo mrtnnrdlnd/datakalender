@@ -40,6 +40,42 @@ exports[`renderBendingWheel (golden master) > ritar 'dag, helt uträtat, färgsk
 }
 `;
 
+exports[`renderBendingWheel (golden master) > ritar 'kalenderkolumn per zoom, vecka till d…' 1`] = `
+{
+  "draw": {
+    "calls": 930,
+    "methods": {
+      "beginPath": 107,
+      "clearRect": 1,
+      "closePath": 1,
+      "fill": 45,
+      "fillStyle": 101,
+      "fillText": 56,
+      "font": 67,
+      "globalAlpha": 16,
+      "lineJoin": 3,
+      "lineTo": 164,
+      "lineWidth": 51,
+      "measureText": 13,
+      "moveTo": 63,
+      "restore": 6,
+      "roundRect": 44,
+      "save": 6,
+      "setLineDash": 1,
+      "stroke": 107,
+      "strokeStyle": 72,
+      "textAlign": 3,
+      "textBaseline": 3,
+    },
+    "sha256": "2a75dc6303a645afe2493b764d6c300b3d1727c5b56145da8e3560eba4df8fe8",
+  },
+  "hitBoxes": {
+    "count": 136,
+    "sha256": "cad64703fc034052fd6fbe47fef1cd879626c9c9f73866e64e9a2a74d571bc3c",
+  },
+}
+`;
+
 exports[`renderBendingWheel (golden master) > ritar 'timme, polärt, för små celler för att…' 1`] = `
 {
   "draw": {

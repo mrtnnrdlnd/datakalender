@@ -64,6 +64,11 @@ export function describeViewForPrompt(
     `Lager som ritas (skicka med dem som ska finnas kvar i wheel.tracks):`,
     ...(layerLines.length > 0 ? layerLines : ['  (inga)']),
     `Kalenderkolumn: ${view.calendar.columnUnit}. Period: ${view.calendar.span ?? '1y'}. Upprullning: ${view.calendar.unrollStart ?? 1.05}–${view.calendar.unrollEnd ?? 2.4}. Brytning: ${view.calendar.breakAngle ?? 180}°. Zoom: ${zoom.toFixed(2)}.`,
+    ...(view.calendar.columnUnitByZoom?.length
+      ? [
+          `Kalenderkolumn per zoom: ${JSON.stringify(view.calendar.columnUnitByZoom)} (trappsteg: nivån gäller från sin zoom och uppåt; under första nivån gäller columnUnit).`,
+        ]
+      : []),
     ...(view.calendar.breakAngleByZoom?.length
       ? [`Brytning per zoom: ${JSON.stringify(view.calendar.breakAngleByZoom)}.`]
       : []),

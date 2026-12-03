@@ -13,6 +13,7 @@ import {
   MIN_ZOOM,
   MS_PER_DAY,
   MS_PER_HOUR,
+  resolveColumnUnit,
   rotateScreenPoint,
   unprojectPoint,
 } from './projection';
@@ -50,10 +51,15 @@ export const BendingWheelCanvas: React.FC = () => {
   const openCellSelection = useAppStore((s) => s.openCellSelection);
 
   // Tung databearbetning (cellindex, färger, spårvärden) cachas mellan frames.
-  // Den beror inte på centerTime/zoom och behöver därför inte räknas om vid panering.
+  // Den beror inte på centerTime utan bara på cellstorleken, som byter först när
+  // zoomnivån ger en annan kalenderkolumn (columnUnitByZoom).
+  const cellMs = useMemo(
+    () => getCalendarLayout(calendar, camera.zoom).cellMs,
+    [calendar, camera.zoom]
+  );
   const wheelData = useMemo(
-    () => prepareWheelData(atoms, layers, getCalendarLayout(calendar).cellMs, calendar.color),
-    [atoms, layers, calendar]
+    () => prepareWheelData(atoms, layers, cellMs, calendar.color),
+    [atoms, layers, cellMs, calendar.color]
   );
 
   const stopInertia = useCallback(() => {
@@ -273,7 +279,10 @@ export const BendingWheelCanvas: React.FC = () => {
           return;
         }
         if (hit.cellStartMs !== undefined && hit.cellEndMs !== undefined) {
-          const range = defaultEventRange(hit.cellStartMs, calendar.columnUnit);
+          const range = defaultEventRange(
+            hit.cellStartMs,
+            resolveColumnUnit(state.calendar, state.camera.zoom)
+          );
           openEventDraft(range.startMs, range.endMs);
           return;
         }

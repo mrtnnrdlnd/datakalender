@@ -4,6 +4,7 @@ import { useAppStore } from './state/store';
 import { refreshDueConnections } from './core/connections';
 import { defaultEventRange } from './core/eventDraft';
 import { BendingWheelCanvas } from './viz/BendingWheelCanvas';
+import { resolveColumnUnit } from './viz/projection';
 import { EventComposer } from './ui/EventComposer';
 import { CellPostList } from './ui/CellPostList';
 import { ChatDrawer } from './ui/ChatDrawer';
@@ -84,7 +85,10 @@ export const App: React.FC = () => {
           <button
             onClick={() => {
               const state = useAppStore.getState();
-              const range = defaultEventRange(state.centerTime, state.calendar.columnUnit);
+              const range = defaultEventRange(
+                state.centerTime,
+                resolveColumnUnit(state.calendar, state.camera.zoom)
+              );
               state.openEventDraft(range.startMs, range.endMs);
             }}
             className="rounded-full border border-zinc-800 bg-zinc-900/85 p-2 text-zinc-300 backdrop-blur hover:bg-zinc-800"

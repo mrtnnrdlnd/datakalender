@@ -12,11 +12,11 @@ body,
 
 /* Hjulet håller sig ovanför reglagelägets sliders. */
 .viz-edit-inset {
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 12rem);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16.5rem);
 }
 
 @media (min-width: 640px) {
   .viz-edit-inset {
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 8rem);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 8.25rem);
   }
 }

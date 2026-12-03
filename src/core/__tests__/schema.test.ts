@@ -149,6 +149,26 @@ describe('ViewSpec', () => {
     });
   });
 
+  it('tar emot kalenderkolumn per zoom', () => {
+    const parsed = ViewSpecSchema.parse({
+      wheel: {
+        calendar: {
+          columnUnitByZoom: [
+            { zoom: 1, unit: 'week' },
+            { zoom: 2.4, unit: 'day' },
+            { zoom: 3.5, unit: 'hour' },
+          ],
+        },
+      },
+    });
+
+    expect(parsed.wheel?.calendar?.columnUnitByZoom).toHaveLength(3);
+    expect(parsed.wheel?.calendar?.columnUnitByZoom?.[1]).toMatchObject({
+      zoom: 2.4,
+      unit: 'day',
+    });
+  });
+
   it('tar emot en respons-transform för beräknade kurvor', () => {
     const parsed = ViewSpecSchema.parse({
       wheel: {

@@ -302,10 +302,25 @@ export const AngleKeyframeSchema = z.object({
 });
 export type AngleKeyframe = z.infer<typeof AngleKeyframeSchema>;
 
+/** En kalenderkolumn som gäller från en viss zoomnivå och uppåt. */
+export const ColumnUnitKeyframeSchema = z.object({
+  zoom: z.number().min(1).max(6).describe('Zoomnivån där kolumnen börjar gälla.'),
+  unit: CalendarColumnUnitSchema.describe(
+    'Kolumnens tidsenhet: week = 7 dygnsringar, day = 1 ring per dygn, hour = 1 ring per timme.'
+  ),
+});
+export type ColumnUnitKeyframe = z.infer<typeof ColumnUnitKeyframeSchema>;
+
 export const CalendarSpecSchema = z.object({
   columnUnit: CalendarColumnUnitSchema.default('week').describe(
     'Kolumnens tidsenhet: week = 7 dagar med 7 dygnsringar, day = 1 dag med 1 ring, hour = 1 timme med 1 ring.'
   ),
+  columnUnitByZoom: z
+    .array(ColumnUnitKeyframeSchema)
+    .optional()
+    .describe(
+      "Kalenderkolumn per zoomnivå som trappsteg: den senaste nivån med zoom <= aktuell zoom gäller, och under den första nivån används columnUnit. T.ex. [{ zoom:1, unit:'week' }, { zoom:2.4, unit:'day' }]. [] återställer."
+    ),
   span: z
     .string()
     .optional()
@@ -356,6 +371,7 @@ export type CalendarSpec = z.infer<typeof CalendarSpecSchema>;
 /** Kalenderändring i set_view: fält som utelämnas behåller vyns värden. color: null återställer automatik. */
 export const CalendarPatchSchema = z.object({
   columnUnit: CalendarColumnUnitSchema.optional(),
+  columnUnitByZoom: z.array(ColumnUnitKeyframeSchema).optional(),
   span: z.string().optional(),
   unrollStart: z.number().min(1).max(6).optional(),
   unrollEnd: z.number().min(1).max(6).optional(),

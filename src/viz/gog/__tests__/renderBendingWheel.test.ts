@@ -213,6 +213,21 @@ const SCENARIOS: Scenario[] = [
     layers: BASIC_LAYERS.slice(0, 3),
     selected: true,
   },
+  {
+    name: 'kalenderkolumn per zoom, vecka till dag vid 2.4x',
+    width: 600,
+    height: 700,
+    zoom: 2.4,
+    calendar: {
+      columnUnit: 'week',
+      span: '6mo',
+      columnUnitByZoom: [
+        { zoom: 1, unit: 'week' },
+        { zoom: 2.4, unit: 'day' },
+      ],
+    },
+    layers: BASIC_LAYERS.slice(0, 3),
+  },
 ];
 
 beforeEach(() => {
@@ -236,7 +251,7 @@ describe('renderBendingWheel (golden master)', () => {
     const data = prepareWheelData(
       atoms,
       scenario.layers,
-      getCalendarLayout(scenario.calendar).cellMs,
+      getCalendarLayout(scenario.calendar, scenario.zoom).cellMs,
       scenario.calendar.color
     );
 
