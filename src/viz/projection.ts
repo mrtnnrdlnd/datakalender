@@ -1,6 +1,7 @@
-import type { CalendarColumnUnit, CalendarSpec } from '../core/schema';
+import type { CalendarSpec, ColumnSpanUnit } from '../core/schema';
 import { MS_PER_DAY, MS_PER_HOUR } from '../core/datetime';
 import { clamp } from '../core/math';
+import { baseColumnStep, dominantColumnStep } from './columnScale';
 
 export { MS_PER_DAY, MS_PER_HOUR };
 
@@ -19,8 +20,10 @@ export interface BendingGeometry {
   plotThickness: number; // Höjd/tjocklek för det yttre GoG-spåret
   columnMs: number; // Tid per kolumn (vecka, dag eller timme)
   cellMs: number; // Tid per ruta (kolumnens tid delat på antal ringar)
-  /** Kalenderkolumnen som gäller vid den här zoomen. */
-  columnUnit: CalendarColumnUnit;
+  /** Cellstorlek för databuckets; grövre än cellMs när perioden är stor. */
+  dataCellMs: number;
+  /** Kalenderkolumnens rutenhet som gäller vid den här zoomen. */
+  columnUnit: ColumnSpanUnit;
   rings: number; // Antal ringar i kalenderbandet
   columnWidth: number; // Kolumnens bredd i pixlar (lika stor som en ringhöjd)
   referenceColumnWidth: number; // Veckans cellbredd vid zoom 1 (normalstor ruta)
@@ -89,43 +92,39 @@ export function parseWheelSpanDays(span: string | undefined): number {
   return Number.isFinite(days) && days > 0 ? days : WHEEL_SPAN_DAYS;
 }
 
-/** Vecka = 7 dygnsringar, dag och timme = 1 ring (rutan är hela dygnet/timmen). */
-function layoutForColumnUnit(columnUnit: CalendarColumnUnit): CalendarLayout {
-  switch (columnUnit) {
-    case 'day':
-      return { columnMs: MS_PER_DAY, cellMs: MS_PER_DAY, rings: 1 };
-    case 'hour':
-      return { columnMs: MS_PER_HOUR, cellMs: MS_PER_HOUR, rings: 1 };
-    case 'week':
-    default:
-      return { columnMs: 7 * MS_PER_DAY, cellMs: MS_PER_DAY, rings: 7 };
-  }
-}
+/** Ungefärligt tak för hur många databuckets ett hjul får bygga. */
+const DATA_CELL_BUDGET = 50_000;
+
+/** Hjälpbuckets som är jämna nog att gruppera data i. */
+const NICE_DATA_CELLS_MS = [
+  1_000, 2_000, 5_000, 10_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000,
+  1_800_000, 3_600_000, 7_200_000, 10_800_000, 21_600_000, 43_200_000, 86_400_000, 172_800_000,
+  259_200_000, 432_000_000, 604_800_000, 1_209_600_000, 2_592_000_000, 7_776_000_000,
+  31_536_000_000,
+];
 
 /**
- * Kalenderkolumnen vid en zoomnivå. columnUnitByZoom är trappsteg: den senaste
- * nivån med zoom <= aktuell zoom gäller, och under den första nivån används
- * columnUnit. Utan zoom läses den fasta columnUnit.
+ * Databuckets får inte bli fler än att indexeringen ryms. Särskilt viktigt
+ * för sekund- och minutkolumner över en lång period, där långa intervall
+ * annars skulle kopieras till miljontals celler.
  */
-export function resolveColumnUnit(calendar: CalendarSpec, zoom: number): CalendarColumnUnit {
-  const keyframes = [...(calendar.columnUnitByZoom ?? [])]
-    .filter((keyframe) => Number.isFinite(keyframe.zoom))
-    .sort((a, b) => a.zoom - b.zoom);
-
-  let unit = calendar.columnUnit;
-  for (const keyframe of keyframes) {
-    if (keyframe.zoom > zoom) break;
-    unit = keyframe.unit;
-  }
-  return unit;
+export function resolveDataCellMs(cellMs: number, calendar: CalendarSpec): number {
+  const spanMs = parseWheelSpanDays(calendar.span) * MS_PER_DAY;
+  const minimum = spanMs / DATA_CELL_BUDGET;
+  if (minimum <= cellMs) return cellMs;
+  return (
+    NICE_DATA_CELLS_MS.find((candidate) => candidate >= minimum) ??
+    Math.ceil(minimum / MS_PER_DAY) * MS_PER_DAY
+  );
 }
 
+/** Startkolumnens layout, eller den dominerande kolumnen vid en zoomnivå. */
 export function getCalendarLayout(
   calendar: CalendarSpec = { columnUnit: 'week' },
   zoom?: number
 ): CalendarLayout {
-  const columnUnit = zoom === undefined ? calendar.columnUnit : resolveColumnUnit(calendar, zoom);
-  return layoutForColumnUnit(columnUnit);
+  const step = zoom === undefined ? baseColumnStep(calendar) : dominantColumnStep(calendar, zoom);
+  return { columnMs: step.columnMs, cellMs: step.cellMs, rings: step.rings };
 }
 
 /**
@@ -269,8 +268,9 @@ export function getBendingGeometry(
   const zoom = clamp(camera.zoom, MIN_ZOOM, MAX_ZOOM);
   const baseOuter = Math.min(width, height) * 0.48;
   const k = computeCurvature(zoom, calendar.unrollStart, calendar.unrollEnd);
-  const columnUnit = resolveColumnUnit(calendar, zoom);
-  const { columnMs, cellMs, rings } = layoutForColumnUnit(columnUnit);
+  const columnStep = dominantColumnStep(calendar, zoom);
+  const { columnMs, cellMs, rings, unit: columnUnit } = columnStep;
+  const dataCellMs = resolveDataCellMs(cellMs, calendar);
 
   // Hjulet visar den valda perioden (standard ett år). Antalet kolumner runt
   // cirkeln blir period / kolumnlängd (veckor, dygn eller timmar).
@@ -286,7 +286,16 @@ export function getBendingGeometry(
   const targetColumnWidth = Math.max(weekColumnWidth * MAX_ZOOM, baseColumnWidth * MAX_ZOOM);
   const zoomExponent = Math.log(targetColumnWidth / baseColumnWidth) / Math.log(MAX_ZOOM);
 
-  const columnWidth = baseColumnWidth * Math.pow(zoom, zoomExponent);
+  let columnWidth = baseColumnWidth * Math.pow(zoom, zoomExponent);
+
+  // Många rutor (t.ex. 24 timmar eller 60 minuter) får mindre rutor, så att
+  // kalenderbandet ryms. Veckans 7 ringar och färre påverkas inte.
+  const labelReserve = 112;
+  const availableBandThickness = height * 0.96 - labelReserve;
+  if (rings > 7) {
+    const maxWidth = Math.max(4, (availableBandThickness * 0.78) / rings);
+    columnWidth = Math.min(columnWidth, maxWidth);
+  }
 
   // Cellerna ska vara kvadratiska även när man zoomar: ringhöjden följer
   // kolumnbredden, så tidszoomen gör rutorna större både på bredden och höjden.
@@ -311,9 +320,7 @@ export function getBendingGeometry(
   // Vikten följer uträtningen direkt, så ytan fylls successivt i stället för
   // att hoppa till i slutet av zoomintervallet. Nedtill reserveras plats för
   // vecko-, månads- och årtalsetiketterna som sitter innanför kalenderbandet.
-  const labelReserve = 112;
   const basePlotThickness = baseOuter * 0.34 * Math.pow(zoom, 0.25);
-  const availableBandThickness = height * 0.96 - labelReserve;
   const fillWeight = 1 - k;
   const desiredPlotThickness =
     basePlotThickness +
@@ -338,9 +345,9 @@ export function getBendingGeometry(
     rawPlotThickness + (fitPlotThickness - rawPlotThickness) * cameraBlend * cameraEffect;
 
   // Begränsa båglängden så att hjulet inte växer ur bild vid mellanzoom.
-  // Veckoläget behåller sin nuvarande geometri; dygn/timmar hålls kvar nära årscirkeln.
+  // Veckoläget behåller sin nuvarande geometri; finare kolumner hålls nära årscirkeln.
   const arcCap =
-    columnUnit === 'week'
+    columnMs === 7 * MS_PER_DAY
       ? COLUMNS_AROUND_WEEK * targetColumnWidth
       : COLUMNS_AROUND_WEEK * weekColumnWidth * 2;
   const spanArcLength = Math.min(columnsAround * columnWidth, arcCap);
@@ -370,6 +377,7 @@ export function getBendingGeometry(
       plotThickness,
       columnMs,
       cellMs,
+      dataCellMs,
       columnUnit,
       rings,
       columnWidth,
@@ -418,6 +426,7 @@ export function getBendingGeometry(
     plotThickness,
     columnMs,
     cellMs,
+    dataCellMs,
     columnUnit,
     rings,
     columnWidth,

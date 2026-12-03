@@ -169,6 +169,29 @@ describe('ViewSpec', () => {
     });
   });
 
+  it('tar emot kolumnlängder per zoom', () => {
+    const parsed = ViewSpecSchema.parse({
+      wheel: {
+        calendar: {
+          columnSpan: '7d',
+          columnSpanByZoom: [
+            { zoom: 1, span: '7d' },
+            { zoom: 2.4, span: '1d' },
+            { zoom: 3.5, span: '45m' },
+            { zoom: 4.5, span: '30s' },
+          ],
+        },
+      },
+    });
+
+    expect(parsed.wheel?.calendar?.columnSpan).toBe('7d');
+    expect(parsed.wheel?.calendar?.columnSpanByZoom).toHaveLength(4);
+    expect(parsed.wheel?.calendar?.columnSpanByZoom?.[2]).toMatchObject({
+      zoom: 3.5,
+      span: '45m',
+    });
+  });
+
   it('tar emot en respons-transform för beräknade kurvor', () => {
     const parsed = ViewSpecSchema.parse({
       wheel: {

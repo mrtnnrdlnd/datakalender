@@ -300,6 +300,7 @@ function buildLayerData(
       viewCenterTime,
       columnMs: geom.columnMs,
       cellMs: geom.cellMs,
+      dataCellMs: geom.dataCellMs,
       rings: geom.rings,
       columnWidth: geom.columnWidth,
       halfColumns,

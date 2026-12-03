@@ -12,12 +12,21 @@ import {
   projectPoint,
   resolveBreakAngle,
   resolveCameraAngle,
-  resolveColumnUnit,
+  resolveDataCellMs,
   rotateScreenPoint,
   unprojectPoint,
   viewCenterX,
   WHEEL_SPAN_DAYS,
 } from '../../viz/projection';
+import {
+  COLUMN_STEPS,
+  columnStepIndex,
+  dominantColumnStep,
+  formatColumnSpan,
+  formatColumnSpanValue,
+  parseColumnSpan,
+  resolveColumnScale,
+} from '../../viz/columnScale';
 
 describe('Bending year wheel projection & rotation', () => {
   it('inverterar polär projektion exakt vid årshjulsläge (zoom = 1.0, k = 1)', () => {
@@ -331,46 +340,159 @@ describe('Kalendergranularitet', () => {
     }
   });
 
-  it('byter kalenderkolumn som trappsteg per zoom', () => {
-    const calendar: CalendarSpec = {
-      columnUnit: 'week',
-      columnUnitByZoom: [
-        { zoom: 3.5, unit: 'hour' },
-        { zoom: 2, unit: 'day' },
-      ],
-    };
-
-    expect(resolveColumnUnit(calendar, 1)).toBe('week');
-    expect(resolveColumnUnit(calendar, 1.99)).toBe('week');
-    expect(resolveColumnUnit(calendar, 2)).toBe('day');
-    expect(resolveColumnUnit(calendar, 3.49)).toBe('day');
-    expect(resolveColumnUnit(calendar, 3.5)).toBe('hour');
-    expect(resolveColumnUnit(calendar, 5)).toBe('hour');
-    expect(resolveColumnUnit({ columnUnit: 'day' }, 2)).toBe('day');
+  it('går genom stegen 10–1 dagar, 24–1 timmar, 60–1 minuter och 60–1 sekunder', () => {
+    expect(COLUMN_STEPS).toHaveLength(10 + 24 + 60 + 60);
+    expect(COLUMN_STEPS[0]).toMatchObject({
+      unit: 'day',
+      count: 10,
+      rings: 10,
+      cellMs: MS_PER_DAY,
+      columnMs: 10 * MS_PER_DAY,
+    });
+    expect(COLUMN_STEPS[9]).toMatchObject({ unit: 'day', count: 1, rings: 1 });
+    expect(COLUMN_STEPS[10]).toMatchObject({
+      unit: 'hour',
+      count: 24,
+      rings: 24,
+      cellMs: MS_PER_HOUR,
+    });
+    expect(COLUMN_STEPS[33]).toMatchObject({ unit: 'hour', count: 1, rings: 1 });
+    expect(COLUMN_STEPS[34]).toMatchObject({
+      unit: 'minute',
+      count: 60,
+      rings: 60,
+      cellMs: 60_000,
+    });
+    expect(COLUMN_STEPS[93]).toMatchObject({ unit: 'minute', count: 1, rings: 1 });
+    expect(COLUMN_STEPS[94]).toMatchObject({
+      unit: 'second',
+      count: 60,
+      rings: 60,
+      cellMs: 1_000,
+    });
+    expect(COLUMN_STEPS[153]).toMatchObject({ unit: 'second', count: 1, rings: 1 });
   });
 
-  it('använder zoomens kalenderkolumn i geometrin', () => {
+  it('tolkar och formaterar kolumnlängder', () => {
+    expect(parseColumnSpan('10d')).toMatchObject({ unit: 'day', count: 10 });
+    expect(parseColumnSpan('7d')).toMatchObject({ unit: 'day', count: 7 });
+    expect(parseColumnSpan('24h')).toMatchObject({ unit: 'hour', count: 24 });
+    expect(parseColumnSpan('45m')).toMatchObject({ unit: 'minute', count: 45 });
+    expect(parseColumnSpan('30s')).toMatchObject({ unit: 'second', count: 30 });
+    expect(parseColumnSpan('1w')).toMatchObject({ unit: 'day', count: 7 });
+    expect(parseColumnSpan('99d')).toMatchObject({ unit: 'day', count: 10 });
+    expect(parseColumnSpan('nope')).toBeUndefined();
+
+    const seven = parseColumnSpan('7d')!;
+    const oneHour = parseColumnSpan('1h')!;
+    const fortyFive = parseColumnSpan('45m')!;
+    expect(columnStepIndex(seven)).toBe(3);
+    expect(columnStepIndex(oneHour)).toBe(33);
+    expect(columnStepIndex(fortyFive)).toBe(34 + 15);
+    expect(formatColumnSpan(seven)).toBe('7 dagar');
+    expect(formatColumnSpan(oneHour)).toBe('1 timme');
+    expect(formatColumnSpan(fortyFive)).toBe('45 minuter');
+    expect(formatColumnSpanValue(seven)).toBe('7d');
+    expect(formatColumnSpanValue(fortyFive)).toBe('45m');
+  });
+
+  it('interpolerar genom kolumnstegen mellan zoomnivåerna', () => {
     const calendar: CalendarSpec = {
       columnUnit: 'week',
-      columnUnitByZoom: [
-        { zoom: 1, unit: 'week' },
-        { zoom: 2, unit: 'day' },
-        { zoom: 3, unit: 'hour' },
+      columnSpan: '7d',
+      columnSpanByZoom: [{ zoom: 2, span: '1d' }],
+    };
+
+    expect(resolveColumnScale(calendar, 1)).toMatchObject({ t: 0 });
+    expect(resolveColumnScale(calendar, 1).from).toMatchObject({ unit: 'day', count: 7 });
+    expect(resolveColumnScale(calendar, 1.25).from).toMatchObject({ unit: 'day', count: 6 });
+    expect(resolveColumnScale(calendar, 1.25).to).toMatchObject({ unit: 'day', count: 5 });
+    expect(resolveColumnScale(calendar, 1.25).t).toBeCloseTo(0.5, 6);
+    expect(resolveColumnScale(calendar, 1.5).from).toMatchObject({ unit: 'day', count: 4 });
+    expect(resolveColumnScale(calendar, 2).from).toMatchObject({ unit: 'day', count: 1 });
+    expect(resolveColumnScale(calendar, 4).from).toMatchObject({ unit: 'day', count: 1 });
+  });
+
+  it('går över från 1 dag till 24 timmar och väljer den dominanta kolumnen', () => {
+    const calendar: CalendarSpec = {
+      columnUnit: 'week',
+      columnSpan: '1d',
+      columnSpanByZoom: [{ zoom: 2, span: '24h' }],
+    };
+
+    const mid = resolveColumnScale(calendar, 1.5);
+    expect(mid.from).toMatchObject({ unit: 'day', count: 1, rings: 1 });
+    expect(mid.to).toMatchObject({ unit: 'hour', count: 24, rings: 24 });
+    expect(mid.t).toBeCloseTo(0.5, 6);
+    expect(dominantColumnStep(calendar, 1.4).unit).toBe('day');
+    expect(dominantColumnStep(calendar, 1.5).unit).toBe('hour');
+  });
+
+  it('använder zoomens kolumnlängd i geometrin', () => {
+    const calendar: CalendarSpec = {
+      columnUnit: 'week',
+      columnSpan: '7d',
+      columnSpanByZoom: [
+        { zoom: 2, span: '1d' },
+        { zoom: 3, span: '1h' },
       ],
     };
 
     const week = getBendingGeometry(400, 800, { zoom: 1 }, calendar);
+    const mid = getBendingGeometry(400, 800, { zoom: 1.5 }, calendar);
     const day = getBendingGeometry(400, 800, { zoom: 2 }, calendar);
     const hour = getBendingGeometry(400, 800, { zoom: 3 }, calendar);
 
-    expect(week.columnUnit).toBe('week');
-    expect(week.rings).toBe(7);
-    expect(day.columnUnit).toBe('day');
-    expect(day.rings).toBe(1);
-    expect(day.columnMs).toBe(MS_PER_DAY);
-    expect(hour.columnUnit).toBe('hour');
-    expect(hour.rings).toBe(1);
-    expect(hour.columnMs).toBe(MS_PER_HOUR);
+    expect(week).toMatchObject({ columnUnit: 'day', rings: 7, columnMs: 7 * MS_PER_DAY });
+    expect(mid).toMatchObject({ columnUnit: 'day', rings: 4, columnMs: 4 * MS_PER_DAY });
+    expect(day).toMatchObject({ columnUnit: 'day', rings: 1, columnMs: MS_PER_DAY });
+    expect(hour).toMatchObject({ columnUnit: 'hour', rings: 1, columnMs: MS_PER_HOUR });
+  });
+
+  it('bygger rätt antal ringar för dygn, timmar, minuter och sekunder', () => {
+    const tenDays = getBendingGeometry(
+      400,
+      800,
+      { zoom: 1 },
+      { columnUnit: 'week', columnSpan: '10d' }
+    );
+    const oneDay = getBendingGeometry(
+      400,
+      800,
+      { zoom: 1 },
+      { columnUnit: 'week', columnSpan: '1d' }
+    );
+    const hours = getBendingGeometry(
+      400,
+      800,
+      { zoom: 1 },
+      { columnUnit: 'week', columnSpan: '24h' }
+    );
+    const minutes = getBendingGeometry(
+      400,
+      800,
+      { zoom: 1 },
+      { columnUnit: 'week', columnSpan: '45m' }
+    );
+    const seconds = getBendingGeometry(
+      400,
+      800,
+      { zoom: 1 },
+      { columnUnit: 'week', columnSpan: '30s' }
+    );
+
+    expect(tenDays).toMatchObject({ columnUnit: 'day', rings: 10, cellMs: MS_PER_DAY });
+    expect(oneDay).toMatchObject({ columnUnit: 'day', rings: 1, cellMs: MS_PER_DAY });
+    expect(hours).toMatchObject({ columnUnit: 'hour', rings: 24, cellMs: MS_PER_HOUR });
+    expect(minutes).toMatchObject({ columnUnit: 'minute', rings: 45, cellMs: 60_000 });
+    expect(seconds).toMatchObject({ columnUnit: 'second', rings: 30, cellMs: 1_000 });
+  });
+
+  it('begränsar databuckets för fina kolumner över en lång period', () => {
+    expect(resolveDataCellMs(1_000, { columnUnit: 'week', span: '1d' })).toBe(2_000);
+    expect(resolveDataCellMs(1_000, { columnUnit: 'week', span: '1y' })).toBe(900_000);
+    expect(resolveDataCellMs(MS_PER_HOUR, { columnUnit: 'week', span: '1y' })).toBe(MS_PER_HOUR);
+    expect(resolveDataCellMs(MS_PER_DAY, { columnUnit: 'week', span: '1y' })).toBe(MS_PER_DAY);
   });
 
   it('fyller skärmen mer och mer utan att klippa överkanten', () => {

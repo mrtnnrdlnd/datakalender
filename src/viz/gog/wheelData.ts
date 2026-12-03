@@ -16,9 +16,15 @@ export interface LayerPoint {
 }
 
 export interface WheelData {
+  /** Databuckets storlek som indexeringen byggdes med. */
+  cellMs: number;
   /** Alla synliga atomer, för marks som behöver råvärden (boxplot, heatmap, facet). */
   atoms: Atom[];
   cellAtoms: Map<string, Atom[]>;
+  /** Atomerna per stream, så att spår slipper filtrera om varje frame. */
+  streamAtoms: Map<string, Atom[]>;
+  /** Samma databuckets per stream, för spår som filtrerar på stream. */
+  streamCellAtoms: Map<string, Map<string, Atom[]>>;
   cellColors: Map<string, DayColor>;
   layerValues: Map<string, Map<string, CellValue>>;
   layerPoints: Map<string, LayerPoint[]>;
@@ -92,13 +98,20 @@ export function prepareWheelData(
   const cellColors = computeCellColors(cellAtoms, layers, undefined, calendarColor);
   const layerValues = new Map<string, Map<string, CellValue>>();
   const layerPoints = new Map<string, LayerPoint[]>();
+  const streamAtoms = new Map<string, Atom[]>();
+  const streamCellAtoms = new Map<string, Map<string, Atom[]>>();
+  for (const layer of layers) {
+    const stream = layer.stream;
+    if (!stream || streamAtoms.has(stream)) continue;
+    const atomsForStream = atoms.filter((atom) => atom.stream === stream);
+    streamAtoms.set(stream, atomsForStream);
+    streamCellAtoms.set(stream, indexAtomsByCell(atomsForStream, cellMs));
+  }
 
   for (const layer of layers) {
     const aggregate = layer.aggregate ?? 'sum';
     const metric = layer.y ?? layer.metric;
-    const atomsForLayer = layer.stream
-      ? atoms.filter((atom) => atom.stream === layer.stream)
-      : atoms;
+    const atomsForLayer = layer.stream ? streamAtoms.get(layer.stream)! : atoms;
 
     if (aggregate === 'none') {
       const points = atomsForLayer
@@ -115,7 +128,7 @@ export function prepareWheelData(
       continue;
     }
 
-    const cellMap = layer.stream ? indexAtomsByCell(atomsForLayer, cellMs) : cellAtoms;
+    const cellMap = layer.stream ? streamCellAtoms.get(layer.stream)! : cellAtoms;
     const values = new Map<string, CellValue>();
 
     for (const [key, atomsInCell] of cellMap) {
@@ -145,5 +158,14 @@ export function prepareWheelData(
     layerPoints.set(layer.id, []);
   }
 
-  return { atoms, cellAtoms, cellColors, layerValues, layerPoints };
+  return {
+    cellMs,
+    atoms,
+    cellAtoms,
+    streamAtoms,
+    streamCellAtoms,
+    cellColors,
+    layerValues,
+    layerPoints,
+  };
 }

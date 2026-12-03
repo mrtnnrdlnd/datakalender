@@ -253,6 +253,10 @@ export const GogLayerSchema = z.object({
 
 export type GogLayer = z.infer<typeof GogLayerSchema>;
 
+/** Enhet för en kalenderkolumns rutor (en ring per enhet). */
+export const ColumnSpanUnitSchema = z.enum(['day', 'hour', 'minute', 'second']);
+export type ColumnSpanUnit = z.infer<typeof ColumnSpanUnitSchema>;
+
 /** App-specifika vyval för årshjulet. */
 export const CalendarColumnUnitSchema = z.enum(['week', 'day', 'hour']);
 export type CalendarColumnUnit = z.infer<typeof CalendarColumnUnitSchema>;
@@ -304,22 +308,43 @@ export type AngleKeyframe = z.infer<typeof AngleKeyframeSchema>;
 
 /** En kalenderkolumn som gäller från en viss zoomnivå och uppåt. */
 export const ColumnUnitKeyframeSchema = z.object({
-  zoom: z.number().min(1).max(6).describe('Zoomnivån där kolumnen börjar gälla.'),
+  zoom: z.number().min(1).max(6).describe('Zoomnivån där kolumnen är helt framblandad.'),
   unit: CalendarColumnUnitSchema.describe(
     'Kolumnens tidsenhet: week = 7 dygnsringar, day = 1 ring per dygn, hour = 1 ring per timme.'
   ),
 });
 export type ColumnUnitKeyframe = z.infer<typeof ColumnUnitKeyframeSchema>;
 
+/** En kolumnlängd vid en zoomnivå, t.ex. '10d', '7d', '24h', '45m' eller '30s'. */
+export const ColumnSpanKeyframeSchema = z.object({
+  zoom: z.number().min(1).max(6).describe('Zoomnivån där kolumnlängden är helt framblandad.'),
+  span: z
+    .string()
+    .describe("Kolumnens tidslängd: 10d–1d, 24h–1h, 60m–1m eller 60s–1s, t.ex. '7d' eller '45m'."),
+});
+export type ColumnSpanKeyframe = z.infer<typeof ColumnSpanKeyframeSchema>;
+
 export const CalendarSpecSchema = z.object({
   columnUnit: CalendarColumnUnitSchema.default('week').describe(
-    'Kolumnens tidsenhet: week = 7 dagar med 7 dygnsringar, day = 1 dag med 1 ring, hour = 1 timme med 1 ring.'
+    'Äldre startkolumn: week = 7 dagar med 7 dygnsringar, day = 1 dag med 1 ring, hour = 1 timme med 1 ring. Använd columnSpan för de kontinuerliga kolumnlängderna.'
   ),
+  columnSpan: z
+    .string()
+    .optional()
+    .describe(
+      "Startkolumn vid zoom 1: en längd i stegen 10d–1d, 24h–1h, 60m–1m eller 60s–1s, t.ex. '7d' (vecka), '10d', '24h', '45m' eller '30s'."
+    ),
+  columnSpanByZoom: z
+    .array(ColumnSpanKeyframeSchema)
+    .optional()
+    .describe(
+      "Kolumnlängder per zoomnivå med kontinuerlig övergång: nivån interpoleras genom hela stegen 10–1 dagar, 24–1 timmar, 60–1 minuter och 60–1 sekunder, så att kolumnen gradvis blir finare. T.ex. [{ zoom:1, span:'7d' }, { zoom:2.4, span:'1d' }, { zoom:4, span:'15m' }]. [] återställer."
+    ),
   columnUnitByZoom: z
     .array(ColumnUnitKeyframeSchema)
     .optional()
     .describe(
-      "Kalenderkolumn per zoomnivå som trappsteg: den senaste nivån med zoom <= aktuell zoom gäller, och under den första nivån används columnUnit. T.ex. [{ zoom:1, unit:'week' }, { zoom:2.4, unit:'day' }]. [] återställer."
+      'Äldre kolumn per zoom (week/day/hour). Läses bara när columnSpanByZoom saknas. Använd columnSpanByZoom i stället.'
     ),
   span: z
     .string()
@@ -371,6 +396,8 @@ export type CalendarSpec = z.infer<typeof CalendarSpecSchema>;
 /** Kalenderändring i set_view: fält som utelämnas behåller vyns värden. color: null återställer automatik. */
 export const CalendarPatchSchema = z.object({
   columnUnit: CalendarColumnUnitSchema.optional(),
+  columnSpan: z.string().optional(),
+  columnSpanByZoom: z.array(ColumnSpanKeyframeSchema).optional(),
   columnUnitByZoom: z.array(ColumnUnitKeyframeSchema).optional(),
   span: z.string().optional(),
   unrollStart: z.number().min(1).max(6).optional(),

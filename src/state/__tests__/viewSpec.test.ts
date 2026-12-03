@@ -239,6 +239,22 @@ describe('computeViewSpecUpdate: kalenderpatch', () => {
     expect(activeView(result).calendar.columnUnitByZoom).toEqual(keyframes);
   });
 
+  it('tillämpar kontinuerliga kolumnlängder per zoom', () => {
+    const keyframes = [
+      { zoom: 1, span: '7d' },
+      { zoom: 2.4, span: '1d' },
+      { zoom: 3.5, span: '45m' },
+    ];
+
+    const result = update({
+      wheel: { calendar: { columnSpan: '7d', columnSpanByZoom: keyframes } },
+    });
+
+    expect(result.calendar.columnSpan).toBe('7d');
+    expect(result.calendar.columnSpanByZoom).toEqual(keyframes);
+    expect(activeView(result).calendar.columnSpanByZoom).toEqual(keyframes);
+  });
+
   it('lämnar kalendern orörd när patchen saknas eller är null', () => {
     expect(update({}, s).calendar).toBe(baseCalendar);
     expect(update({ wheel: { calendar: null } }, s).calendar).toBe(baseCalendar);

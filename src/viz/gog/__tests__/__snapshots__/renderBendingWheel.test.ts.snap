@@ -40,7 +40,7 @@ exports[`renderBendingWheel (golden master) > ritar 'dag, helt uträtat, färgsk
 }
 `;
 
-exports[`renderBendingWheel (golden master) > ritar 'kalenderkolumn per zoom, vecka till d…' 1`] = `
+exports[`renderBendingWheel (golden master) > ritar 'kolumnlängder per zoom, vecka till dy…' 1`] = `
 {
   "draw": {
     "calls": 930,

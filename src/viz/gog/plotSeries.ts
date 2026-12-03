@@ -58,6 +58,8 @@ export interface PlotSeriesContext {
   viewCenterTime?: number;
   columnMs: number;
   cellMs: number;
+  /** Cellstorlek för databuckets; standard samma som cellMs. */
+  dataCellMs?: number;
   rings: number;
   columnWidth: number;
   halfColumns: number;
@@ -69,6 +71,8 @@ const isMetricField = (field: string | undefined, atoms: Atom[]): boolean =>
   !isColorLiteral(field) &&
   !isCategoricalChannel(field) &&
   atoms.some((atom) => typeof atom.values[field] === 'number');
+
+const EMPTY_ATOMS: Atom[] = [];
 
 function aggregateValue(mode: NonNullable<GogLayer['aggregate']>, values: number[]): number {
   if (values.length === 0) return 0;
@@ -131,7 +135,7 @@ function textChannel(atom: Atom, field: string | undefined): string | undefined 
  */
 export function buildPlotSeries(layer: GogLayer, ctx: PlotSeriesContext): PlotFacet[] {
   const atoms = layer.stream
-    ? ctx.data.atoms.filter((atom) => atom.stream === layer.stream)
+    ? (ctx.data.streamAtoms.get(layer.stream) ?? EMPTY_ATOMS)
     : ctx.data.atoms;
   if (atoms.length === 0) return [];
 
@@ -323,7 +327,17 @@ function buildPoints(
       .sort((a, b) => a.x - b.x);
   }
 
-  const buckets = indexAtomsByCell(atoms, ctx.cellMs);
+  const dataCellMs = ctx.dataCellMs ?? ctx.cellMs;
+  const baseAtoms = layer.stream ? ctx.data.streamAtoms.get(layer.stream) : ctx.data.atoms;
+  // Vanliga spår (utan facet/färggrupper) återanvänder databucketen som redan
+  // byggdes när datan förbereddes, i stället för att indexera om alla atomer.
+  const cachedBuckets =
+    ctx.data.cellMs === dataCellMs && atoms === baseAtoms
+      ? layer.stream
+        ? ctx.data.streamCellAtoms.get(layer.stream)
+        : ctx.data.cellAtoms
+      : undefined;
+  const buckets = cachedBuckets ?? indexAtomsByCell(atoms, dataCellMs);
   const points: PlotDatum[] = [];
 
   for (let c = -ctx.halfColumns; c < ctx.halfColumns; c += ctx.stride) {
@@ -337,10 +351,13 @@ function buildPoints(
     const colorValues: number[] = [];
     let primaryAtom: Atom | undefined;
     let textValue: string | undefined;
+    // Aggregera per databucket i stället för per visningsring: när databucketen
+    // är grövre än rutorna (t.ex. sekunder över ett år) blir loopen mycket kortare.
+    const dataCellCount = Math.max(1, Math.ceil(ctx.columnMs / dataCellMs));
 
-    for (let ringIndex = 0; ringIndex < ctx.rings; ringIndex++) {
-      const cellStartMs = columnStartMs + ringIndex * ctx.cellMs;
-      const cellKey = String(Math.floor(cellStartMs / ctx.cellMs));
+    for (let cellIndex = 0; cellIndex < dataCellCount; cellIndex++) {
+      const cellStartMs = columnStartMs + cellIndex * dataCellMs;
+      const cellKey = String(Math.floor(cellStartMs / dataCellMs));
       const atomsInCell = buckets.get(cellKey);
       if (!atomsInCell) continue;
 

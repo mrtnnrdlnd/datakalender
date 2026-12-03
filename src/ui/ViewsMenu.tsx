@@ -1,19 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { X, Plus, Trash2, Layers, Database, SlidersHorizontal } from 'lucide-react';
-import {
-  AngleKeyframe,
-  CalendarColumnUnit,
-  CalendarSpec,
-  ColumnUnitKeyframe,
-} from '../core/schema';
+import { AngleKeyframe, CalendarSpec, ColumnSpanKeyframe, ColumnSpanUnit } from '../core/schema';
 import { allStreams, filterAtomsForStreams, toggleViewStream } from '../core/viewContext';
 import {
   parseWheelSpanDays,
+  MS_PER_DAY,
   resolveBreakAngle,
   resolveCameraAngle,
-  resolveColumnUnit,
 } from '../viz/projection';
-import { upsertColumnKeyframe } from '../state/columnKeyframes';
+import {
+  COLUMN_STEPS,
+  COLUMN_UNITS,
+  MAX_RENDERED_CELLS,
+  baseColumnStep,
+  dominantColumnStep,
+  formatColumnSpan,
+  formatColumnSpanValue,
+  spanFromColumnUnit,
+} from '../viz/columnScale';
+import { upsertColumnSpanKeyframe } from '../state/columnSpanKeyframes';
 import { useAppStore, useVisibleAtoms } from '../state/store';
 
 const SPAN_PATTERN = /^\d+(?:\.\d+)?\s*(min|mo|m|h|d|w|y)$/i;
@@ -122,19 +127,52 @@ const AngleKeyframeEditor: React.FC<AngleKeyframeEditorProps> = ({
   </div>
 );
 
-/** Redigerbara kalenderkolumner per zoomnivå. */
-const COLUMN_UNIT_OPTIONS: { unit: CalendarColumnUnit; label: string }[] = [
-  { unit: 'week', label: 'Vecka' },
-  { unit: 'day', label: 'Dag' },
-  { unit: 'hour', label: 'Timme' },
-];
+/** Vyns nivåer, med äldre week/day/hour-nivåer tolkade som kolumnlängder. */
+function columnKeyframesOf(calendar: CalendarSpec): ColumnSpanKeyframe[] {
+  return (
+    calendar.columnSpanByZoom ??
+    (calendar.columnUnitByZoom ?? []).map((keyframe) => ({
+      zoom: keyframe.zoom,
+      span: spanFromColumnUnit(keyframe.unit),
+    }))
+  );
+}
+
+/** Etiketter för stegen, i samma ordning som COLUMN_UNITS. */
+const COLUMN_UNIT_LABELS: Record<ColumnSpanUnit, string> = {
+  day: 'Dagar',
+  hour: 'Timmar',
+  minute: 'Minuter',
+  second: 'Sekunder',
+};
+
+const COLUMN_SPAN_OPTIONS = COLUMN_STEPS.map((step) => ({
+  value: formatColumnSpanValue(step),
+  label: formatColumnSpan(step),
+  unit: step.unit,
+}));
+
+/** Optgroup-lista över alla kolumnlängder, från 10 dagar till 1 sekund. */
+const ColumnSpanOptions: React.FC = () => (
+  <>
+    {COLUMN_UNITS.map((unit) => (
+      <optgroup key={unit} label={COLUMN_UNIT_LABELS[unit]}>
+        {COLUMN_SPAN_OPTIONS.filter((option) => option.unit === unit).map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </optgroup>
+    ))}
+  </>
+);
 
 interface ColumnKeyframeEditorProps {
-  keyframes: ColumnUnitKeyframe[];
+  keyframes: ColumnSpanKeyframe[];
   cameraZoom: number;
   onAdd: () => void;
   onCommitZoom: (index: number, raw: string) => number | undefined;
-  onCommitUnit: (index: number, unit: CalendarColumnUnit) => void;
+  onCommitSpan: (index: number, span: string) => void;
   onRemove: (index: number) => void;
 }
 
@@ -143,7 +181,7 @@ const ColumnKeyframeEditor: React.FC<ColumnKeyframeEditorProps> = ({
   cameraZoom,
   onAdd,
   onCommitZoom,
-  onCommitUnit,
+  onCommitSpan,
   onRemove,
 }) => (
   <div className="mt-3 rounded-xl border border-zinc-800 bg-zinc-950/40 p-2">
@@ -153,7 +191,7 @@ const ColumnKeyframeEditor: React.FC<ColumnKeyframeEditorProps> = ({
         type="button"
         onClick={onAdd}
         className="rounded-lg border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800"
-        title="Lägg till en kalenderkolumn vid aktuell zoom"
+        title="Lägg till en kolumnlängd vid aktuell zoom"
       >
         + {cameraZoom.toFixed(1)}x
       </button>
@@ -186,15 +224,11 @@ const ColumnKeyframeEditor: React.FC<ColumnKeyframeEditorProps> = ({
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
               />
               <select
-                value={keyframe.unit}
-                onChange={(e) => onCommitUnit(index, e.target.value as CalendarColumnUnit)}
+                value={keyframe.span}
+                onChange={(e) => onCommitSpan(index, e.target.value)}
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
               >
-                {COLUMN_UNIT_OPTIONS.map(({ unit, label }) => (
-                  <option key={unit} value={unit}>
-                    {label}
-                  </option>
-                ))}
+                <ColumnSpanOptions />
               </select>
               <button
                 type="button"
@@ -208,11 +242,12 @@ const ColumnKeyframeEditor: React.FC<ColumnKeyframeEditorProps> = ({
           ))}
         </div>
         <p className="mt-1 text-[11px] text-zinc-500">
-          Trappsteg: nivån gäller från sin zoom och uppåt; under första nivån gäller baskolumnen.
+          Nivån är målet för övergången. Mellan nivåerna glider kolumnen genom 10–1 dagar, 24–1
+          timmar, 60–1 minuter och 60–1 sekunder. Över sista nivån gäller sista kolumnen.
         </p>
       </>
     ) : (
-      <p className="mt-1 text-[11px] text-zinc-500">Utan zoomnivåer gäller baskolumnen ovan.</p>
+      <p className="mt-1 text-[11px] text-zinc-500">Utan zoomnivåer gäller baskolumnen.</p>
     )}
   </div>
 );
@@ -376,53 +411,59 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
     const zoom = clamp(Number(cameraZoom.toFixed(2)), 1, 6);
     setCalendar({
       ...current,
-      columnUnitByZoom: upsertColumnKeyframe(
-        current.columnUnitByZoom,
+      columnSpanByZoom: upsertColumnSpanKeyframe(
+        columnKeyframesOf(current),
         zoom,
-        resolveColumnUnit(current, zoom)
+        formatColumnSpanValue(dominantColumnStep(current, zoom))
       ),
+      columnUnitByZoom: undefined,
     });
   };
 
   const commitColumnZoom = (index: number, raw: string) => {
     const current = useAppStore.getState().calendar;
-    const list = [...(current.columnUnitByZoom ?? [])];
+    const list = [...columnKeyframesOf(current)];
     const existing = list[index];
     if (!existing) return undefined;
 
     const parsed = Number(raw);
     const value = Number.isFinite(parsed) ? clamp(parsed, 1, 6) : existing.zoom;
     list[index] = { ...existing, zoom: value };
-    setCalendar({ ...current, columnUnitByZoom: list });
+    setCalendar({ ...current, columnSpanByZoom: list, columnUnitByZoom: undefined });
     return value;
   };
 
-  const commitColumnUnit = (index: number, unit: CalendarColumnUnit) => {
+  const commitColumnSpan = (index: number, span: string) => {
     const current = useAppStore.getState().calendar;
-    const list = [...(current.columnUnitByZoom ?? [])];
+    const list = [...columnKeyframesOf(current)];
     const existing = list[index];
     if (!existing) return;
-    list[index] = { ...existing, unit };
-    setCalendar({ ...current, columnUnitByZoom: list });
+    list[index] = { ...existing, span };
+    setCalendar({ ...current, columnSpanByZoom: list, columnUnitByZoom: undefined });
   };
 
   const removeColumnKeyframe = (index: number) => {
     const current = useAppStore.getState().calendar;
-    const list = [...(current.columnUnitByZoom ?? [])];
+    const list = [...columnKeyframesOf(current)];
     list.splice(index, 1);
     setCalendar({
       ...current,
-      columnUnitByZoom: list.length > 0 ? list : undefined,
+      columnSpanByZoom: list.length > 0 ? list : undefined,
+      columnUnitByZoom: undefined,
     });
   };
 
   const spanDays = parseWheelSpanDays(calendar.span);
-  const resolvedColumnUnit = resolveColumnUnit(calendar, cameraZoom);
-  const columnDays = resolvedColumnUnit === 'week' ? 7 : 1;
-  const tooFewColumns = spanDays / columnDays < 2;
+  const currentStep = dominantColumnStep(calendar, cameraZoom);
+  const columnDays = currentStep.columnMs / MS_PER_DAY;
+  const columnsAround = spanDays / columnDays;
+  const renderedCells = columnsAround * currentStep.rings;
+  const tooFewColumns = columnsAround < 2;
+  const tooManyColumns = renderedCells > MAX_RENDERED_CELLS;
   const breakKeyframes = calendar.breakAngleByZoom ?? [];
   const cameraKeyframes = calendar.cameraAngleByZoom ?? [];
-  const columnKeyframes = calendar.columnUnitByZoom ?? [];
+  const columnKeyframes = columnKeyframesOf(calendar);
+  const baseSpanValue = formatColumnSpanValue(baseColumnStep(calendar));
   const cameraAngle = resolveCameraAngle(calendar, cameraZoom);
   const cameraHint = `Kameran flyttar runt hjulet när det rätas ut: 0° = ovanifrån, 90° = till höger (veckorna går nedåt), 180° = nederst, 270° = vänster. Vid zoom 1 står hjulet alltid centrerat. Vid ${cameraZoom.toFixed(1)}x: ${Math.round(cameraAngle)}°. Interpoleras (kortaste vägen); utanför ändarna gäller närmaste värde.`;
 
@@ -604,7 +645,7 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
                 </h3>
                 <p className="mt-1 text-[11px] text-zinc-500">
                   Kameravinkel, brytning och kalenderkolumn längs skärmens nederkant, för den
-                  aktuella zoomnivån. Inställningarna sparas i vyn.
+                  aktuella zoomnivån. Kalenderkolumnen blandas fram kontinuerligt mellan nivåerna.
                 </p>
               </div>
               <button
@@ -633,17 +674,15 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
             </label>
             <select
               id="view-column-unit"
-              value={calendar.columnUnit}
-              onChange={(e) => updateCalendar({ columnUnit: e.target.value as CalendarColumnUnit })}
+              value={baseSpanValue}
+              onChange={(e) => updateCalendar({ columnSpan: e.target.value })}
               className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
             >
-              <option value="week">Vecka – 7 dygnsringar</option>
-              <option value="day">Dag – 1 ring per dygn</option>
-              <option value="hour">Timme – 1 ring per timme</option>
+              <ColumnSpanOptions />
             </select>
             <p className="mt-1 text-[11px] text-zinc-500">
-              Kolumnenheten styr detaljnivån; perioden nedan bestämmer hur mycket hjulet omfattar.
-              Basen gäller under den första zoomnivån i listan nedan.
+              Kolumnlängden styr detaljnivån och antalet ringar: 10–1 dagar, 24–1 timmar, 60–1
+              minuter eller 60–1 sekunder. Basen är startkolumnen vid zoom 1.
             </p>
 
             <ColumnKeyframeEditor
@@ -651,7 +690,7 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
               cameraZoom={cameraZoom}
               onAdd={addColumnKeyframe}
               onCommitZoom={commitColumnZoom}
-              onCommitUnit={commitColumnUnit}
+              onCommitSpan={commitColumnSpan}
               onRemove={removeColumnKeyframe}
             />
 
@@ -684,8 +723,14 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
             <p className="mt-1 text-[11px] text-zinc-500">Format: 1y, 6mo, 1w, 1d, 12h.</p>
             {tooFewColumns && (
               <p className="mt-1 text-[11px] text-amber-400">
-                Perioden ger mindre än två kolumner vid aktuell zoom. Välj en mindre kolumnenhet
-                (t.ex. Dygn för en vecka eller Timme för ett dygn).
+                Perioden ger mindre än två kolumner vid aktuell zoom. Välj en kortare kolumn (t.ex.
+                1d för en vecka eller 1h för ett dygn).
+              </p>
+            )}
+            {tooManyColumns && (
+              <p className="mt-1 text-[11px] text-amber-400">
+                Perioden ger ungefär {Math.round(renderedCells).toLocaleString('sv-SE')} rutor. Välj
+                en kortare period (t.ex. 1d eller 12h) eller zooma in för att cellerna ska synas.
               </p>
             )}
 

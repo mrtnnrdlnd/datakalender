@@ -4,7 +4,7 @@ import { useAppStore } from './state/store';
 import { refreshDueConnections } from './core/connections';
 import { defaultEventRange } from './core/eventDraft';
 import { BendingWheelCanvas } from './viz/BendingWheelCanvas';
-import { resolveColumnUnit } from './viz/projection';
+import { dominantColumnStep } from './viz/columnScale';
 import { EventComposer } from './ui/EventComposer';
 import { CellPostList } from './ui/CellPostList';
 import { ChatDrawer } from './ui/ChatDrawer';
@@ -87,7 +87,7 @@ export const App: React.FC = () => {
               const state = useAppStore.getState();
               const range = defaultEventRange(
                 state.centerTime,
-                resolveColumnUnit(state.calendar, state.camera.zoom)
+                dominantColumnStep(state.calendar, state.camera.zoom).unit
               );
               state.openEventDraft(range.startMs, range.endMs);
             }}

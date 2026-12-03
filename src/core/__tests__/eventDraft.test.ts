@@ -31,4 +31,14 @@ describe('defaultEventRange', () => {
     expect(start.getDate()).toBe(30);
     expect(start.getHours()).toBe(9);
   });
+
+  it('startar på den klickade minuten i minutvyn', () => {
+    const range = defaultEventRange(Date.UTC(2026, 10, 30, 14, 37), 'minute');
+    const start = new Date(range.startMs);
+
+    expect(start.getDate()).toBe(30);
+    expect(start.getHours()).toBe(14);
+    expect(start.getMinutes()).toBe(37);
+    expect(range.endMs - range.startMs).toBe(HOUR_MS);
+  });
 });

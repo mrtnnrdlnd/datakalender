@@ -11,9 +11,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildDemoAtoms } from '../../../core/demoData';
-import type { CalendarSpec, GogLayer } from '../../../core/schema';
+import type { Atom, CalendarSpec, GogLayer } from '../../../core/schema';
 import { recordCanvas, summarizeRecording } from '../../../test/canvasRecorder';
-import { getBendingGeometry, getCalendarLayout } from '../../projection';
+import { getBendingGeometry, getCalendarLayout, resolveDataCellMs } from '../../projection';
 import { renderGogLayers } from '../renderGog';
 import { renderBendingWheel } from '../marks.canvas';
 import { startOfColumnUtc } from '../time';
@@ -214,16 +214,17 @@ const SCENARIOS: Scenario[] = [
     selected: true,
   },
   {
-    name: 'kalenderkolumn per zoom, vecka till dag vid 2.4x',
+    name: 'kolumnlängder per zoom, vecka till dygn vid 2.4x',
     width: 600,
     height: 700,
     zoom: 2.4,
     calendar: {
       columnUnit: 'week',
+      columnSpan: '7d',
       span: '6mo',
-      columnUnitByZoom: [
-        { zoom: 1, unit: 'week' },
-        { zoom: 2.4, unit: 'day' },
+      columnSpanByZoom: [
+        { zoom: 1, span: '7d' },
+        { zoom: 2.4, span: '1d' },
       ],
     },
     layers: BASIC_LAYERS.slice(0, 3),
@@ -282,6 +283,55 @@ describe('renderBendingWheel (golden master)', () => {
         sha256: summarizeRecording([JSON.stringify(hits)]).sha256,
       },
     }).toMatchSnapshot();
+  });
+});
+
+describe('renderBendingWheel (rörligt läge)', () => {
+  /** Några få atomer i en timme, så att testet inte indexerar ett helt år per sekund. */
+  const hourStart = Date.UTC(2026, 5, 15, 9);
+  const tinyAtoms: Atom[] = Array.from({ length: 12 }, (_, index) => {
+    const values: Record<string, number> = index % 2 === 0 ? { temp: 12 + index } : { minuter: 25 };
+    return {
+      id: `tiny-${index}`,
+      stream: index % 2 === 0 ? 'temperatur' : 'fokus',
+      start: new Date(hourStart + index * 5 * 60_000).toISOString(),
+      end: null,
+      tz: 'Europe/Stockholm',
+      values,
+      tags: {},
+      updated_at: new Date(hourStart).toISOString(),
+      deleted_at: null,
+    };
+  });
+
+  it('ritar täta layouter som ring under en gest och som rutor i vila', () => {
+    const calendar: CalendarSpec = { columnUnit: 'week', columnSpan: '60s', span: '1h' };
+    const camera = { zoom: 4.5 };
+    const cellMs = resolveDataCellMs(getCalendarLayout(calendar, camera.zoom).cellMs, calendar);
+    const data = prepareWheelData(tinyAtoms, BASIC_LAYERS.slice(0, 2), cellMs);
+    const render = (moving: boolean) => {
+      const { ctx, log } = recordCanvas();
+      const hitBoxes = renderBendingWheel({
+        ctx,
+        data,
+        layers: BASIC_LAYERS.slice(0, 2),
+        calendar,
+        centerTime: hourStart + 30 * 60_000,
+        width: 700,
+        height: 300,
+        camera,
+        selectedAtomId: null,
+        moving,
+      });
+      return { calls: log.length, hitBoxes: hitBoxes.length };
+    };
+
+    const still = render(false);
+    const moving = render(true);
+
+    expect(still.hitBoxes).toBeGreaterThan(0);
+    expect(moving.hitBoxes).toBeLessThan(still.hitBoxes);
+    expect(moving.calls).toBeLessThan(still.calls);
   });
 });
 

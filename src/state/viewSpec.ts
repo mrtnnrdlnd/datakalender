@@ -58,6 +58,8 @@ function patchCalendar(
     ...current,
     ...omitUndefined({
       columnUnit: patch.columnUnit || undefined,
+      columnSpan: patch.columnSpan,
+      columnSpanByZoom: patch.columnSpanByZoom,
       columnUnitByZoom: patch.columnUnitByZoom,
       span: patch.span,
       unrollStart: patch.unrollStart,

@@ -1,28 +1,30 @@
 import React from 'react';
 import { Check, RotateCcw, SlidersHorizontal } from 'lucide-react';
-import { CalendarColumnUnit, CalendarSpec } from '../core/schema';
+import { CalendarSpec } from '../core/schema';
 import { keyframeAtZoom, upsertAngleKeyframe } from '../state/angleKeyframes';
-import { columnKeyframeAtZoom, upsertColumnKeyframe } from '../state/columnKeyframes';
+import { columnSpanKeyframeAtZoom, upsertColumnSpanKeyframe } from '../state/columnSpanKeyframes';
 import { useAppStore } from '../state/store';
-import { resolveBreakAngle, resolveCameraAngle, resolveColumnUnit } from '../viz/projection';
+import {
+  COLUMN_STEPS,
+  columnStepIndex,
+  dominantColumnStep,
+  formatColumnSpan,
+  formatColumnSpanValue,
+  spanFromColumnUnit,
+} from '../viz/columnScale';
+import { resolveBreakAngle, resolveCameraAngle } from '../viz/projection';
 
-const COLUMN_UNITS: { unit: CalendarColumnUnit; label: string }[] = [
-  { unit: 'week', label: 'Vecka' },
-  { unit: 'day', label: 'Dag' },
-  { unit: 'hour', label: 'Timme' },
-];
-
-interface ColumnUnitPickerProps {
-  value: CalendarColumnUnit;
+interface ColumnSpanPickerProps {
+  stepIndex: number;
   pinned: boolean;
   canReset: boolean;
-  onChange: (unit: CalendarColumnUnit) => void;
+  onChange: (stepIndex: number) => void;
   onReset: () => void;
 }
 
-/** Kalenderkolumnen som ett trevägsval, med värdet och återställning av zoomnivåerna. */
-const ColumnUnitPicker: React.FC<ColumnUnitPickerProps> = ({
-  value,
+/** Kalenderkolumnen som ett reglage genom 10–1 dagar, 24–1 timmar, minuter och sekunder. */
+const ColumnSpanPicker: React.FC<ColumnSpanPickerProps> = ({
+  stepIndex,
   pinned,
   canReset,
   onChange,
@@ -35,42 +37,37 @@ const ColumnUnitPicker: React.FC<ColumnUnitPickerProps> = ({
         {pinned && (
           <span
             className="shrink-0 rounded-full bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-medium text-sky-300"
-            title="Kolumnen är sparad vid den här zoomnivån"
+            title="Kolumnlängden är sparad vid den här zoomnivån"
           >
             sparad
           </span>
         )}
       </span>
-      <button
-        type="button"
-        onClick={onReset}
-        disabled={!canReset}
-        className="shrink-0 rounded-md p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-30"
-        title="Återställ zoomnivåerna för kalenderkolumnen"
-      >
-        <RotateCcw className="h-3 w-3" />
-      </button>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span className="tabular-nums text-[11px] font-medium text-zinc-100">
+          {formatColumnSpan(COLUMN_STEPS[stepIndex])}
+        </span>
+        <button
+          type="button"
+          onClick={onReset}
+          disabled={!canReset}
+          className="rounded-md p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-30"
+          title="Återställ zoomnivåerna för kalenderkolumnen"
+        >
+          <RotateCcw className="h-3 w-3" />
+        </button>
+      </div>
     </div>
-    <div className="mt-1 grid grid-cols-3 gap-1">
-      {COLUMN_UNITS.map(({ unit, label }) => {
-        const active = unit === value;
-        return (
-          <button
-            key={unit}
-            type="button"
-            onClick={() => onChange(unit)}
-            aria-pressed={active}
-            className={`rounded-lg border px-1 py-1 text-[10px] font-medium ${
-              active
-                ? 'border-sky-500/60 bg-sky-500/15 text-sky-200'
-                : 'border-zinc-700 text-zinc-400 hover:bg-zinc-800'
-            }`}
-          >
-            {label}
-          </button>
-        );
-      })}
-    </div>
+    <input
+      type="range"
+      min={0}
+      max={COLUMN_STEPS.length - 1}
+      step={1}
+      value={stepIndex}
+      onChange={(e) => onChange(Number(e.target.value))}
+      aria-label="Kalenderkolumn"
+      className="mt-1 w-full cursor-pointer accent-sky-500"
+    />
   </div>
 );
 
@@ -159,10 +156,18 @@ export const VizEditBar: React.FC = () => {
 
   const cameraAngle = resolveCameraAngle(calendar, zoom);
   const breakAngle = resolveBreakAngle(calendar, zoom);
-  const columnUnit = resolveColumnUnit(calendar, zoom);
+  const columnStep = dominantColumnStep(calendar, zoom);
+  const columnStepValue = columnStepIndex(columnStep);
   const cameraPinned = keyframeAtZoom(calendar.cameraAngleByZoom, zoom) !== undefined;
   const breakPinned = keyframeAtZoom(calendar.breakAngleByZoom, zoom) !== undefined;
-  const columnPinned = columnKeyframeAtZoom(calendar.columnUnitByZoom, zoom) !== undefined;
+  const columnKeyframes =
+    calendar.columnSpanByZoom ??
+    (calendar.columnUnitByZoom ?? []).map((keyframe) => ({
+      zoom: keyframe.zoom,
+      span: spanFromColumnUnit(keyframe.unit),
+    }));
+  const columnPinned = columnSpanKeyframeAtZoom(columnKeyframes, zoom) !== undefined;
+  const hasColumnKeyframes = columnKeyframes.length > 0;
   const unrollStart = Math.min(calendar.unrollStart ?? 1.05, calendar.unrollEnd ?? 2.4);
   const cameraHint =
     zoom <= unrollStart
@@ -186,18 +191,31 @@ export const VizEditBar: React.FC = () => {
   const setCameraAngle = (angle: number) => updateAngle('cameraAngleByZoom', angle);
   const setBreakAngle = (angle: number) => updateAngle('breakAngleByZoom', angle);
 
-  const setColumnUnit = (unit: CalendarColumnUnit) => {
+  const setColumnStep = (index: number) => {
     const state = useAppStore.getState();
     const current = state.calendar;
+    // Äldre nivåer (week/day/hour) migreras till kolumnlängder när de skrivs över.
+    const keyframes =
+      current.columnSpanByZoom ??
+      (current.columnUnitByZoom ?? []).map((keyframe) => ({
+        zoom: keyframe.zoom,
+        span: spanFromColumnUnit(keyframe.unit),
+      }));
     setCalendar({
       ...current,
-      columnUnitByZoom: upsertColumnKeyframe(current.columnUnitByZoom, state.camera.zoom, unit),
+      columnSpanByZoom: upsertColumnSpanKeyframe(
+        keyframes,
+        state.camera.zoom,
+        formatColumnSpanValue(COLUMN_STEPS[index])
+      ),
+      columnUnitByZoom: undefined,
     });
   };
 
   const resetCameraAngles = () => updateCalendar({ cameraAngleByZoom: undefined });
   const resetBreakAngles = () => updateCalendar({ breakAngleByZoom: undefined });
-  const resetColumnUnits = () => updateCalendar({ columnUnitByZoom: undefined });
+  const resetColumnSpans = () =>
+    updateCalendar({ columnSpanByZoom: undefined, columnUnitByZoom: undefined });
 
   return (
     <aside
@@ -252,12 +270,12 @@ export const VizEditBar: React.FC = () => {
             onChange={setBreakAngle}
             onReset={resetBreakAngles}
           />
-          <ColumnUnitPicker
-            value={columnUnit}
+          <ColumnSpanPicker
+            stepIndex={columnStepValue}
             pinned={columnPinned}
-            canReset={(calendar.columnUnitByZoom?.length ?? 0) > 0}
-            onChange={setColumnUnit}
-            onReset={resetColumnUnits}
+            canReset={hasColumnKeyframes}
+            onChange={setColumnStep}
+            onReset={resetColumnSpans}
           />
         </div>
       </div>
