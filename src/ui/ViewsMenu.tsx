@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Plus, Trash2, Layers, Database } from 'lucide-react';
+import { X, Plus, Trash2, Layers, Database, SlidersHorizontal } from 'lucide-react';
 import { AngleKeyframe, CalendarColumnUnit, CalendarSpec } from '../core/schema';
 import { allStreams, filterAtomsForStreams, toggleViewStream } from '../core/viewContext';
 import { parseWheelSpanDays, resolveBreakAngle, resolveCameraAngle } from '../viz/projection';
@@ -128,6 +128,8 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
   const calendar = useAppStore((s) => s.calendar);
   const cameraZoom = useAppStore((s) => s.camera.zoom);
   const setCalendar = useAppStore((s) => s.setCalendar);
+  const editMode = useAppStore((s) => s.editMode);
+  const setEditMode = useAppStore((s) => s.setEditMode);
   const loadDemoData = useAppStore((s) => s.loadDemoData);
 
   const visibleAtoms = useVisibleAtoms();
@@ -439,6 +441,35 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
               </p>
             </section>
           )}
+
+          <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-zinc-500">
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-sky-400" />
+                  Reglageläge
+                </h3>
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  Kameravinkel och brytning som sliders längs skärmens nederkant, för den aktuella
+                  zoomnivån. Vinklarna sparas i vyn.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditMode(!editMode);
+                  onClose();
+                }}
+                className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-medium ${
+                  editMode
+                    ? 'border border-sky-500/60 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                    : 'bg-sky-500 text-zinc-950 hover:bg-sky-400'
+                }`}
+              >
+                {editMode ? 'Stäng av' : 'Aktivera'}
+              </button>
+            </div>
+          </section>
 
           <section>
             <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-zinc-500">

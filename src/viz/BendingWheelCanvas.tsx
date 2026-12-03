@@ -41,6 +41,7 @@ export const BendingWheelCanvas: React.FC = () => {
   const calendar = useAppStore((s) => s.calendar);
   const centerTime = useAppStore((s) => s.centerTime);
   const camera = useAppStore((s) => s.camera);
+  const editMode = useAppStore((s) => s.editMode);
   const selectedAtom = useAppStore((s) => s.selectedAtom);
   const setCamera = useAppStore((s) => s.setCamera);
   const setCenterTime = useAppStore((s) => s.setCenterTime);
@@ -294,10 +295,10 @@ export const BendingWheelCanvas: React.FC = () => {
 
   return (
     <div
-      className="absolute inset-x-0 touch-none"
+      className={`absolute inset-x-0 touch-none${editMode ? ' viz-edit-inset' : ''}`}
       style={{
         top: 'calc(env(safe-area-inset-top, 0px) + 3.5rem)',
-        bottom: 'calc(env(safe-area-inset-bottom, 0px) + 4.5rem)',
+        bottom: editMode ? undefined : 'calc(env(safe-area-inset-bottom, 0px) + 4.5rem)',
       }}
       onContextMenu={(event) => event.preventDefault()}
     >

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MessageSquare, Send, ChevronDown, Loader2 } from 'lucide-react';
 import { runAgentTurn } from '../core/agent';
 import {
@@ -19,6 +19,7 @@ export const ChatDrawer: React.FC = () => {
   const activeViewName = useAppStore(
     (s) => s.views.find((view) => view.id === s.activeViewId)?.name ?? 'Vy'
   );
+  const editMode = useAppStore((s) => s.editMode);
 
   const reloadAtoms = useAppStore((s) => s.reloadAtoms);
   const applyViewSpec = useAppStore((s) => s.applyViewSpec);
@@ -93,6 +94,13 @@ export const ChatDrawer: React.FC = () => {
       setBusyViewId(null);
     }
   };
+
+  // I reglageläget tar sliders längs nederkanten över platsen; agenten göms.
+  useEffect(() => {
+    if (editMode) setOpen(false);
+  }, [editMode]);
+
+  if (editMode) return null;
 
   if (!open) {
     return (

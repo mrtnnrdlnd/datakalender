@@ -33,6 +33,8 @@ interface AppState {
   cellSelection: CellSelection | null;
   views: AppView[];
   activeViewId: string;
+  /** Reglageläge: kameravinkel och brytning styrs med sliders längs skärmens nederkant. */
+  editMode: boolean;
   /** Sant när den första vyn fått sina streams från datan. */
   streamsSeeded: boolean;
   isSyncing: boolean;
@@ -43,6 +45,7 @@ interface AppState {
   loadDemoData: () => Promise<boolean>;
   setCamera: (camera: WheelCamera) => void;
   setCalendar: (calendar: CalendarSpec) => void;
+  setEditMode: (editMode: boolean) => void;
   setCenterTime: (ms: number) => void;
   resetCamera: () => void;
   applyViewSpec: (spec: ViewSpec) => void;
@@ -78,6 +81,7 @@ export const useAppStore = create<AppState>()(
       cellSelection: null,
       views: [],
       activeViewId: '',
+      editMode: false,
       streamsSeeded: false,
       isSyncing: false,
       statusMessage: null,
@@ -144,6 +148,8 @@ export const useAppStore = create<AppState>()(
       },
 
       setCamera: (camera) => set({ camera }),
+
+      setEditMode: (editMode) => set({ editMode }),
 
       setCalendar: (calendar) =>
         set((s) => {

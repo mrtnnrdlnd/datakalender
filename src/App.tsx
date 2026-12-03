@@ -9,6 +9,7 @@ import { CellPostList } from './ui/CellPostList';
 import { ChatDrawer } from './ui/ChatDrawer';
 import { SettingsModal } from './ui/SettingsModal';
 import { ViewsMenu } from './ui/ViewsMenu';
+import { VizEditBar } from './ui/VizEditBar';
 
 export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -132,6 +133,7 @@ export const App: React.FC = () => {
 
       <EventComposer />
       <CellPostList />
+      <VizEditBar />
       <ChatDrawer />
       <ViewsMenu open={viewsOpen} onClose={() => setViewsOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
