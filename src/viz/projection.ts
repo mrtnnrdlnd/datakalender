@@ -230,34 +230,35 @@ function edgeDistance(width: number, height: number, angle: number): number {
 }
 
 /**
- * Kamerans plats på skärmen: kalenderbandets mitt flyttas ut mot den valda
- * sidan av vyn (90° = höger). Vid zoom 1 (blend = 0) ligger hjulet kvar
- * centrerat; ju mer hjulet rätas ut, desto längre ut mot kanten flyttas
- * bandet. Grafspårets tjocklek räknas in så att det får plats innanför kanten.
+ * Kamerans plats på skärmen: etiketter, kalenderband och grafspår bildar
+ * tillsammans en enhet som centreras i vyn. Grafspåret ligger på kamerans sida
+ * om bandet, så bandet flyttas åt motsatt håll och hela ytan används i stället
+ * för att bara den ena halvan fylls.
  */
 function cameraAnchor(
   viewCenter: ScreenPoint,
   width: number,
   height: number,
-  calThickness: number,
   plotThickness: number,
+  labelReserve: number,
   rotation: number,
   cameraRotation: number,
-  blend: number
+  blend: number,
+  cameraEffect: number
 ): ScreenPoint {
   if (cameraRotation === 0 || blend <= 0) return viewCenter;
 
   const origin = { sx: width / 2, sy: height / 2 };
   const angle = rotation + cameraRotation;
   const dir = { sx: Math.sin(angle), sy: -Math.cos(angle) };
-  const edge = edgeDistance(width, height, angle);
-  const margin = Math.min(width, height) * 0.02;
-  // Hela bandet (kalender + graf) ska rymmas innanför kanten.
-  const fitDistance = Math.max(0, edge - calThickness / 2 - plotThickness - margin);
-  const distance = Math.hypot(viewCenter.sx - origin.sx, viewCenter.sy - origin.sy);
-  const target = Math.min(distance, fitDistance);
-  const t = distance + (target - distance) * blend;
-  return { sx: origin.sx + dir.sx * t, sy: origin.sy + dir.sy * t };
+  // Etiketterna sitter på bandets motsatta sida om grafen. Blockets mitt
+  // ligger därför (graf − etiketter) / 2 från bandets mitt räknat.
+  const offset = (plotThickness - labelReserve) * 0.5;
+  const t = blend * cameraEffect;
+  return {
+    sx: viewCenter.sx + (origin.sx - dir.sx * offset - viewCenter.sx) * t,
+    sy: viewCenter.sy + (origin.sy - dir.sy * offset - viewCenter.sy) * t,
+  };
 }
 
 export function getBendingGeometry(
@@ -319,6 +320,7 @@ export function getBendingGeometry(
   // Standard 180° = nederst. breakAngleByZoom interpoleras per zoomnivå.
   const breakAngle = resolveBreakAngle(calendar, zoom);
   const rotation = ((breakAngle - 180) * Math.PI) / 180;
+  const cameraEffect = Math.min(1, Math.abs(effectiveCameraAngle) / (Math.PI / 2));
 
   // När hjulet rätas ut (k -> 0) växer grafen till nästan hela skärmhöjden.
   // Vikten följer uträtningen direkt, så ytan fylls successivt i stället för
@@ -326,27 +328,31 @@ export function getBendingGeometry(
   // vecko-, månads- och årtalsetiketterna som sitter innanför kalenderbandet.
   const basePlotThickness = baseOuter * 0.34 * Math.pow(zoom, 0.25);
   const fillWeight = 1 - k;
+  const margin = Math.min(width, height) * 0.02;
+  // När kameran står åt sidan ligger grafspåret längs skärmens bredd. Då får
+  // det växa ända ut till kanten (etiketterna räknas bort på andra sidan),
+  // i stället för att bara fylla den halva som bandet inte tar.
+  const plotBaseAngle = k < 1e-6 ? 0 : rotation;
+  const plotAngle = plotBaseAngle + cameraRotation;
+  const plotEdge =
+    cameraRotation === 0
+      ? height / 2
+      : Math.min(
+          edgeDistance(width, height, plotAngle),
+          edgeDistance(width, height, plotAngle + Math.PI)
+        );
+  const plotBudget = Math.max(0, 2 * (plotEdge - margin) - labelReserve);
+  const availablePlot =
+    availableBandThickness + (plotBudget - availableBandThickness) * cameraBlend * cameraEffect;
   const desiredPlotThickness =
-    basePlotThickness +
-    fillWeight * Math.max(0, availableBandThickness - calThickness - basePlotThickness);
+    basePlotThickness + fillWeight * Math.max(0, availablePlot - calThickness - basePlotThickness);
   // Kalenderbandet kan aldrig bli tunnare än sina kvadratiska rutor; när det
   // fyller nästan hela ytan får grafspåret nöja sig med resten.
   const rawPlotThickness = Math.max(
     0,
-    Math.min(desiredPlotThickness, availableBandThickness - calThickness)
+    Math.min(desiredPlotThickness, availablePlot - calThickness)
   );
-
-  // När kameran står åt sidan (90°/270°) ligger grafbandet längs skärmens
-  // bredd, och vid 180° längs höjden. Då måste dess tjocklek rymmas i den
-  // riktningen, annars hamnar grafen utanför bild. Kravet trappas in med
-  // kamerans effekt, så zoom 1 och kameravinkel 0 är orörda.
-  const margin = Math.min(width, height) * 0.02;
-  const cameraEffect = Math.min(1, Math.abs(effectiveCameraAngle) / (Math.PI / 2));
-  const sidewaysEdge = edgeDistance(width, height, rotation + cameraRotation);
-  const maxPlotThickness = Math.max(0, sidewaysEdge - calThickness / 2 - margin);
-  const fitPlotThickness = Math.min(rawPlotThickness, maxPlotThickness);
-  const plotThickness =
-    rawPlotThickness + (fitPlotThickness - rawPlotThickness) * cameraBlend * cameraEffect;
+  const plotThickness = rawPlotThickness;
 
   // Begränsa båglängden så att hjulet inte växer ur bild vid mellanzoom.
   // Veckoläget behåller sin nuvarande geometri; finare kolumner hålls nära årscirkeln.
@@ -395,11 +401,12 @@ export function getBendingGeometry(
         { sx: Xc, sy: Yc - calThickness / 2 },
         width,
         height,
-        calThickness,
         plotThickness,
+        labelReserve,
         0,
         cameraRotation,
-        cameraBlend
+        cameraBlend,
+        cameraEffect
       ),
       panOffset,
       Xc,
@@ -444,11 +451,12 @@ export function getBendingGeometry(
       viewCenter,
       width,
       height,
-      calThickness,
       plotThickness,
+      labelReserve,
       rotation,
       cameraRotation,
-      cameraBlend
+      cameraBlend,
+      cameraEffect
     ),
     panOffset,
     Xc,

@@ -210,8 +210,9 @@ describe('Hjulets period, upprullning och brytning', () => {
     expect(geom.cameraRotation).toBeCloseTo(Math.PI / 2, 6);
     expect(viewMid.sx).toBeCloseTo(center.sx, 4);
     expect(viewMid.sy).toBeCloseTo(center.sy, 4);
-    // Vid 90° sitter kameran till höger om hjulets mitt.
-    expect(anchor.sx).toBeGreaterThan(center.sx);
+    // Vid 90° ligger grafspåret på kamerans sida (till höger) och bandet
+    // flyttas åt vänster, så att band + graf fyller bredden.
+    expect(anchor.sx).toBeLessThan(center.sx);
 
     // Vyens +x (tiden framåt) pekar åt höger före rotationen och nedåt efter:
     const axisPoint = { sx: center.sx + 10, sy: center.sy };
@@ -222,6 +223,30 @@ describe('Hjulets period, upprullning och brytning', () => {
     const back = rotateScreenPoint(rotated, geom, true);
     expect(back.sx).toBeCloseTo(axisPoint.sx, 6);
     expect(back.sy).toBeCloseTo(axisPoint.sy, 6);
+  });
+
+  it('fyller bredden med band och graf när kameran står åt sidan', () => {
+    const width = 400;
+    const height = 868;
+    const calendar: CalendarSpec = {
+      columnUnit: 'hour',
+      span: '1d',
+      columnSpan: '1h',
+      cameraAngleByZoom: [{ zoom: MAX_ZOOM, angle: 90 }],
+    };
+    const geom = getBendingGeometry(width, height, { zoom: MAX_ZOOM }, calendar);
+    const midX = viewCenterX(geom);
+    // Bandets yttre kant och grafens bortre kant ligger på var sin sida om
+    // bandet; tillsammans ska de fylla bredden utan att klippas.
+    const bandEdge = rotateScreenPoint(projectPoint(midX, 0, geom), geom);
+    const plotEdge = rotateScreenPoint(
+      projectPoint(midX, geom.calThickness + geom.plotThickness, geom),
+      geom
+    );
+
+    expect(bandEdge.sx).toBeGreaterThanOrEqual(0);
+    expect(plotEdge.sx).toBeLessThanOrEqual(width);
+    expect(plotEdge.sx - bandEdge.sx).toBeGreaterThan(width * 0.85);
   });
 
   it('panorerar även den uträtade tidslinjen', () => {

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useGesture } from '@use-gesture/react';
 import { defaultEventRange } from '../core/eventDraft';
 import { clamp } from '../core/math';
-import type { Atom, CalendarColorValue, CalendarSpec, GogLayer } from '../core/schema';
+import type { Atom, CalendarColorValue, GogLayer } from '../core/schema';
 import { useAppStore, useVisibleAtoms } from '../state/store';
 import {
   computeDragDeltaDays,
@@ -17,16 +17,14 @@ import {
   rotateScreenPoint,
   unprojectPoint,
 } from './projection';
-import { dominantColumnStep, formatColumnSpanValue, resolveColumnScale } from './columnScale';
+import { dominantColumnStep, resolveColumnScale } from './columnScale';
 import { inertiaVelocityBounds, stepInertia } from './inertia';
 import { renderBendingWheel } from './gog/marks.canvas';
 import type { RenderedHitBox } from './gog/types';
 import { prepareWheelData, type WheelData } from './gog/wheelData';
 
 /* Tröghetens dämpning och gränser bor i inertia.ts. */
-/** Korsövergången hoppar över de yttersta procenten, där skillnaden inte syns. */
-const BLEND_EDGE = 0.02;
-/** Tid utan rörelse innan den fulla korsövergången ritas igen. */
+/** Tid utan rörelse innan full detalj ritas igen. */
 const MOTION_IDLE_MS = 180;
 
 function cachedWheelData(
@@ -52,8 +50,6 @@ export const BendingWheelCanvas: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawRef = useRef<() => void>(() => {});
   const drawRafRef = useRef<number | null>(null);
-  const layerCanvasARef = useRef<HTMLCanvasElement | null>(null);
-  const layerCanvasBRef = useRef<HTMLCanvasElement | null>(null);
   const hitBoxesRef = useRef<RenderedHitBox[]>([]);
   const samplesRef = useRef<VelocitySample[]>([]);
   const velocityRef = useRef<number>(0);
@@ -166,48 +162,18 @@ export const BendingWheelCanvas: React.FC = () => {
     dataCacheRef.current = { atoms, layers, color: calendar.color, cells: new Map() };
   }
   const dataCache = dataCacheRef.current.cells;
-  const fromDataCellMs = resolveDataCellMs(transition.from.cellMs, calendar);
-  const toDataCellMs = resolveDataCellMs(transition.to.cellMs, calendar);
-  // Under panorering/zoomning ritas bara den dominanta layouten; då behöver
-  // bara dess databucket förberedas. Båda lagren behövs först när rörelsen
-  // stannat och den egentliga korsövergången ritas.
-  const dominantDataCellMs = transition.t >= 0.5 ? toDataCellMs : fromDataCellMs;
+  // Bara den dominanta kolumnlängden ritas. Att tona samman två layouter gav
+  // en dubbelbild så snart zoomningen stannade mitt emellan två steg.
+  const dominantDataCellMs = resolveDataCellMs(
+    transition.t >= 0.5 ? transition.to.cellMs : transition.from.cellMs,
+    calendar
+  );
   const dominantData = cachedWheelData(
     dataCache,
     atoms,
     layers,
     dominantDataCellMs,
     calendar.color
-  );
-  const needsToLayer =
-    !isMoving &&
-    transition.from !== transition.to &&
-    transition.t > BLEND_EDGE &&
-    transition.t < 1 - BLEND_EDGE;
-  const fromData = needsToLayer
-    ? cachedWheelData(dataCache, atoms, layers, fromDataCellMs, calendar.color)
-    : dominantData;
-  const toData = needsToLayer
-    ? cachedWheelData(dataCache, atoms, layers, toDataCellMs, calendar.color)
-    : dominantData;
-
-  const fromCalendar: CalendarSpec = useMemo(
-    () => ({
-      ...calendar,
-      columnSpan: formatColumnSpanValue(transition.from),
-      columnSpanByZoom: undefined,
-      columnUnitByZoom: undefined,
-    }),
-    [calendar, transition.from]
-  );
-  const toCalendar: CalendarSpec = useMemo(
-    () => ({
-      ...calendar,
-      columnSpan: formatColumnSpanValue(transition.to),
-      columnSpanByZoom: undefined,
-      columnUnitByZoom: undefined,
-    }),
-    [calendar, transition.to]
   );
 
   const stopInertia = useCallback(() => {
@@ -264,45 +230,6 @@ export const BendingWheelCanvas: React.FC = () => {
     const parent = canvas.parentElement;
     if (!parent) return;
 
-    const drawLayer = (
-      layerCanvas: HTMLCanvasElement | null,
-      layerCalendar: CalendarSpec,
-      data: WheelData,
-      rect: DOMRect,
-      dpr: number
-    ): { canvas: HTMLCanvasElement; hitBoxes: RenderedHitBox[] } | null => {
-      // Kalenderbandet tonas; en något lägre upplösning märks inte under
-      // övergången och halverar arbetet på hög-DPI-skärmar.
-      const layerDpr = Math.min(dpr, 1.5);
-      const target = layerCanvas ?? document.createElement('canvas');
-      const pixelWidth = Math.max(1, Math.floor(rect.width * layerDpr));
-      const pixelHeight = Math.max(1, Math.floor(rect.height * layerDpr));
-      if (target.width !== pixelWidth || target.height !== pixelHeight) {
-        target.width = pixelWidth;
-        target.height = pixelHeight;
-      }
-
-      const layerCtx = target.getContext('2d');
-      if (!layerCtx) return null;
-      layerCtx.setTransform(1, 0, 0, 1, 0, 0);
-      layerCtx.clearRect(0, 0, target.width, target.height);
-      layerCtx.scale(layerDpr, layerDpr);
-
-      const hitBoxes = renderBendingWheel({
-        ctx: layerCtx,
-        data,
-        layers,
-        calendar: layerCalendar,
-        centerTime,
-        width: rect.width,
-        height: rect.height,
-        camera,
-        selectedAtomId: selectedAtom?.id ?? null,
-        mode: 'band',
-      });
-      return { canvas: target, hitBoxes };
-    };
-
     const draw = () => {
       const rect = parent.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -317,76 +244,21 @@ export const BendingWheelCanvas: React.FC = () => {
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      const blending =
-        !isMoving &&
-        transition.from !== transition.to &&
-        transition.t > BLEND_EDGE &&
-        transition.t < 1 - BLEND_EDGE;
-      if (!blending) {
-        const useTo = transition.t >= 0.5;
-        ctx.save();
-        ctx.scale(dpr, dpr);
-        hitBoxesRef.current = renderBendingWheel({
-          ctx,
-          data: useTo ? toData : fromData,
-          layers,
-          calendar: useTo ? toCalendar : fromCalendar,
-          centerTime,
-          width: rect.width,
-          height: rect.height,
-          camera,
-          selectedAtomId: selectedAtom?.id ?? null,
-          moving: isMoving,
-        });
-        ctx.restore();
-        return;
-      }
-
-      const layerA = drawLayer(layerCanvasARef.current, fromCalendar, fromData, rect, dpr);
-      const layerB = drawLayer(layerCanvasBRef.current, toCalendar, toData, rect, dpr);
-      if (layerA) layerCanvasARef.current = layerA.canvas;
-      if (layerB) layerCanvasBRef.current = layerB.canvas;
-      if (!layerA || !layerB) return;
-
-      // Den ena layouten tonas ut medan den andra tonas in. Den dominanta
-      // layouten äger träffytorna, så klick och registrering följer det man ser mest.
-      const dominantIsTo = transition.t >= 0.5;
-      const dominantLayer = dominantIsTo ? layerB : layerA;
-      const dominantData = dominantIsTo ? toData : fromData;
-      const dominantCalendar = dominantIsTo ? toCalendar : fromCalendar;
-
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      // Additiv blandning på svart bakgrund ger en jämn övergång mellan lagren.
-      ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 1 - transition.t;
-      ctx.drawImage(layerA.canvas, 0, 0, canvas.width, canvas.height);
-      ctx.globalAlpha = transition.t;
-      ctx.drawImage(layerB.canvas, 0, 0, canvas.width, canvas.height);
-      ctx.restore();
-
-      // Graferna är dyra att rita och behöver inte dubbelritas: de ritas en
-      // gång ovanpå den sammanslagna kalendern med den dominanta layouten.
       ctx.save();
       ctx.scale(dpr, dpr);
-      const gogHitBoxes = renderBendingWheel({
+      hitBoxesRef.current = renderBendingWheel({
         ctx,
         data: dominantData,
         layers,
-        calendar: dominantCalendar,
+        calendar,
         centerTime,
         width: rect.width,
         height: rect.height,
         camera,
         selectedAtomId: selectedAtom?.id ?? null,
-        mode: 'gog',
+        moving: isMoving,
       });
       ctx.restore();
-
-      hitBoxesRef.current = [...dominantLayer.hitBoxes, ...gogHitBoxes];
     };
 
     drawRef.current = draw;
@@ -399,18 +271,7 @@ export const BendingWheelCanvas: React.FC = () => {
         drawRef.current();
       });
     }
-  }, [
-    isMoving,
-    transition,
-    fromCalendar,
-    toCalendar,
-    fromData,
-    toData,
-    layers,
-    centerTime,
-    camera,
-    selectedAtom,
-  ]);
+  }, [isMoving, dominantData, layers, calendar, centerTime, camera, selectedAtom]);
 
   // Zoom ändrar bara zoomnivån. Var vyn landar bestäms av kameravinkeln per
   // zoom (cameraAngleByZoom), aldrig av pekarens position.

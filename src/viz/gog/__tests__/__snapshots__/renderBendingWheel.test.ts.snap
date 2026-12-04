@@ -148,11 +148,11 @@ exports[`renderBendingWheel (golden master) > ritar 'vecka, delvis uträtat med 
       "textBaseline": 7,
       "translate": 2,
     },
-    "sha256": "5ab5e261d7f287d7257652657141843743c348cda0e034239500cee8567cb7ec",
+    "sha256": "2f2d226965a342b225ed2cac1d53e73fa7232cfedbd6e40afdd9b87855cdf79e",
   },
   "hitBoxes": {
     "count": 763,
-    "sha256": "b052a8986db9fbc66c9e9a05a4326228a95ca36a32bd9ebb5f462d13465a01ae",
+    "sha256": "2f31dc2059fa899dea6ab7a088df5bd641a2cf9c178ebca8e476c718c22d38e8",
   },
 }
 `;
