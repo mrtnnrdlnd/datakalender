@@ -13,6 +13,7 @@ import {
   spanFromColumnUnit,
 } from '../viz/columnScale';
 import { resolveBreakAngle, resolveCameraAngle } from '../viz/projection';
+import { DEFAULT_CULLING } from '../viz/culling';
 
 interface ColumnSpanPickerProps {
   stepIndex: number;
@@ -135,8 +136,9 @@ const AngleSlider: React.FC<AngleSliderProps> = ({
 
 /**
  * Reglageläge: reglage längs skärmens nederkant som ställer in kameravinkel,
- * brytning och kalenderkolumn för den aktuella zoomnivån. Ändringarna sparas
- * som zoomnivåer i vyns kalender, så de följer med vyn.
+ * brytning och kalenderkolumn för den aktuella zoomnivån, samt culling för
+ * hela appen. Ändringarna sparas som zoomnivåer i vyns kalender, så de följer
+ * med vyn.
  */
 export const VizEditBar: React.FC = () => {
   const editMode = useAppStore((s) => s.editMode);
@@ -144,6 +146,8 @@ export const VizEditBar: React.FC = () => {
   const zoom = useAppStore((s) => s.camera.zoom);
   const setCalendar = useAppStore((s) => s.setCalendar);
   const setEditMode = useAppStore((s) => s.setEditMode);
+  const culling = useAppStore((s) => s.culling);
+  const setCulling = useAppStore((s) => s.setCulling);
 
   if (!editMode) return null;
 
@@ -238,7 +242,7 @@ export const VizEditBar: React.FC = () => {
               {zoom.toFixed(2)}x
             </span>
             <span className="hidden truncate text-[10px] text-zinc-500 sm:inline">
-              Inställningarna sparas vid den här zoomnivån
+              Vinkel och kolumn sparas vid den här zoomnivån
             </span>
           </div>
           <button
@@ -277,6 +281,47 @@ export const VizEditBar: React.FC = () => {
             onChange={setColumnStep}
             onReset={resetColumnSpans}
           />
+        </div>
+
+        <div className="mt-2 rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="flex min-w-0 items-center gap-1.5 text-[11px] text-zinc-400"
+              title="Hur mycket renderaren får klippa bort utanför vyn och förenkla täta layouter. Gäller alla vyer."
+            >
+              <span className="truncate">Culling</span>
+              <span className="hidden shrink-0 text-[10px] text-zinc-500 sm:inline">
+                gäller alla vyer
+              </span>
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <span className="tabular-nums text-[11px] font-medium text-zinc-100">
+                {Math.round(culling * 100)} %
+              </span>
+              <button
+                type="button"
+                onClick={() => setCulling(DEFAULT_CULLING)}
+                disabled={Math.abs(culling - DEFAULT_CULLING) < 0.001}
+                className="rounded-md p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-30"
+                title="Återställ culling"
+              >
+                <RotateCcw className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={Math.round(culling * 100)}
+            onChange={(e) => setCulling(Number(e.target.value) / 100)}
+            aria-label="Culling"
+            className="mt-1 w-full cursor-pointer accent-sky-500"
+          />
+          <p className="mt-0.5 text-[10px] text-zinc-500">
+            Låg = ritar mer utanför vyn. Hög = klipper bort mer och går snabbare.
+          </p>
         </div>
       </div>
     </aside>

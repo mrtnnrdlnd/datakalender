@@ -9,7 +9,8 @@ import {
   viewCenterX,
   WheelCamera,
 } from '../projection';
-import { MAX_RENDERED_CELLS, startOfColumn, type ColumnStep } from '../columnScale';
+import { startOfColumn, type ColumnStep } from '../columnScale';
+import { DEFAULT_CULLING, resolveCulling } from '../culling';
 import { wheelLabelPlan } from '../labelPlan';
 import { CellLabel, drawCellLabels, drawCurvedText } from './canvasText';
 import { traceRoundedCell } from './cells';
@@ -26,9 +27,6 @@ import { drawLegends, LegendSpec } from './legends';
 import { renderGogLayers } from './renderGog';
 import type { RenderedHitBox } from './types';
 import type { WheelData } from './wheelData';
-
-/** Fler synliga rutor än så ritas bandet som en ring medan en gest pågår. */
-const MOTION_MAX_CELLS = 2_500;
 
 /** Måndag 1970-01-05; samma veckogrid som dygnskolumnerna ankras på. */
 const WEEK_ANCHOR_MS = Date.UTC(1970, 0, 5);
@@ -57,6 +55,8 @@ export interface RenderWheelOptions {
    * för tusentals rutor; full detalj återkommer när rörelsen stannat.
    */
   moving?: boolean;
+  /** 0 = rita allt, 1 = klipp bort allt utanför vyn. Standard 0,5. */
+  culling?: number;
 }
 
 /** Måtten för kalenderbandets celler, härledda ur geometrin. */
@@ -67,6 +67,8 @@ interface CellMetrics {
   fontSize: number;
   /** Vid årsöversikt kan celler bli mindre än en bildpunkt; då ritas bara en sammanhängande ring. */
   drawCells: boolean;
+  /** Sifferetiketterna cullas tidigare än själva rutorna. */
+  drawLabels: boolean;
 }
 
 /** Vad som beror på "nu": dagens cell och dess position i bandet. */
@@ -81,6 +83,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
   const mode = opts.mode ?? 'full';
   const drawBand = mode !== 'gog';
   const drawGog = mode !== 'band';
+  const culling = resolveCulling(opts.culling ?? DEFAULT_CULLING);
   const hitBoxes: RenderedHitBox[] = [];
 
   if (drawBand) ctx.clearRect(0, 0, width, height);
@@ -107,18 +110,20 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
   const halfColumns =
     curvature > 0.85
       ? maxHalfColumns
-      : Math.min(maxHalfColumns, Math.ceil(width / columnWidth / 2) + 3);
+      : Math.min(maxHalfColumns, Math.ceil(width / columnWidth / 2) + culling.marginColumns);
   // Minut- och sekundkolumner över ett helt år blir hundratusentals rutor i
   // det polära läget. När de ändå är för små för att ritas hoppar vi över
   // columnloopen och ritar bara den sammanhängande kalenderringen; grafen får
   // fortfarande sin egen begränsade serie. När hjulet rätats ut ritas bara de
-  // kolumner som ryms på skärmen. Under en korsövergång ritas bandet med en
-  // lägre budget, eftersom två lager annars blir dubbelt så dyra.
-  const cellBudget = mode === 'band' || opts.moving ? 4_000 : MAX_RENDERED_CELLS;
+  // kolumner som ryms på skärmen. Culling-reglaget skalar budgetarna.
+  const cellBudget =
+    mode === 'band' || opts.moving
+      ? Math.round(culling.polarCellBudget / 3)
+      : culling.polarCellBudget;
   const calendarCellCount = geom.columnsAround * rings;
   // Under en gest ritas täta layouter som en sammanhängande ring: en frame med
   // tusentals rutor gör panoreringen hackig. Full detalj ritas när rörelsen stannat.
-  const motionDense = opts.moving === true && halfColumns * 2 * rings > MOTION_MAX_CELLS;
+  const motionDense = opts.moving === true && halfColumns * 2 * rings > culling.motionMaxCells;
   const calendarHalfColumns =
     motionDense || (curvature > 0.85 && calendarCellCount > cellBudget) ? 0 : halfColumns;
   const today = todayMarker(Date.now(), geom);
@@ -127,12 +132,19 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
 
   let cells: CellMetrics | null = null;
   if (drawBand) {
-    // I korsövergången och under en gest hoppar vi över celler som ändå bara
-    // är ett par pixlar.
-    cells = cellMetrics(geom, mode === 'band' || opts.moving ? 2.5 : 0.75);
+    // Under en gest (och i bandläget) hoppar vi över celler som ändå bara
+    // är ett par pixlar. Culling-reglaget avgör hur små de får bli.
+    cells = cellMetrics(
+      geom,
+      mode === 'band' || opts.moving ? culling.minCellSize : 0.75,
+      culling.minLabelCellSize
+    );
     // Täta layouter (t.ex. 24 timringsar över ett år) ritas som en ring tills
     // cellerna blir tillräckligt stora, i stället för tusentals små rutor.
-    if (calendarCellCount > 4_000 && Math.min(cells.cellWidth, cells.cellHeight) < 2.5) {
+    if (
+      calendarCellCount > culling.cellCountBudget &&
+      Math.min(cells.cellWidth, cells.cellHeight) < culling.minCellSize
+    ) {
       cells = { ...cells, drawCells: false };
     }
     if (calendarHalfColumns === 0 || !cells.drawCells) drawCalendarRing(ctx, geom);
@@ -191,6 +203,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
           cells,
           today,
           selectedAtomId,
+          cullMarginPx: culling.marginPx,
           centerTime,
           columnStartMs: centerColumnMs + c * columnMs,
           evenColumn: Math.abs(c) % 2 === 0,
@@ -284,7 +297,7 @@ function drawPlotGrid(ctx: CanvasRenderingContext2D, geom: BendingGeometry): voi
  * 2. Tidskolumner × ringar med rundade datumceller och luftmellanrum.
  * Jämnt mellanrum runt varje ruta ger kvadratiska celler som ligger tätt.
  */
-function cellMetrics(geom: BendingGeometry, minDrawPx = 0.75): CellMetrics {
+function cellMetrics(geom: BendingGeometry, minDrawPx = 0.75, minLabelPx = 6): CellMetrics {
   const ringStep = geom.calThickness / geom.rings;
   const gapX = Math.min(2.5, geom.columnWidth * 0.08);
   const gapY = Math.min(2.5, ringStep * 0.08);
@@ -297,6 +310,7 @@ function cellMetrics(geom: BendingGeometry, minDrawPx = 0.75): CellMetrics {
     cornerRadius: Math.max(0, Math.min(7, smallest * 0.28)),
     fontSize: Math.max(6, Math.min(13, smallest * 0.5)),
     drawCells: smallest >= minDrawPx,
+    drawLabels: smallest >= minLabelPx,
   };
 }
 
@@ -318,6 +332,8 @@ interface ColumnOptions {
   cells: CellMetrics;
   today: TodayMarker;
   selectedAtomId: string | null;
+  /** Marginal i px där etiketter fortfarande ritas utanför vyn. */
+  cullMarginPx: number;
   centerTime: number;
   columnStartMs: number;
   /** Varannan kolumn får en lodrät skiljelinje genom grafytan. */
@@ -326,7 +342,7 @@ interface ColumnOptions {
 
 /** En tidskolumn: veckonummer, skiljelinje, alla dess celler och cellernas siffror. */
 function drawColumn(opts: ColumnOptions): RenderedHitBox[] {
-  const { ctx, geom, labels, cells, centerTime, columnStartMs } = opts;
+  const { ctx, geom, labels, cells, centerTime, columnStartMs, cullMarginPx } = opts;
   const { calThickness, plotThickness, columnMs, cellMs, rings, columnWidth } = geom;
   const ringStep = calThickness / rings;
 
@@ -384,7 +400,14 @@ function drawColumn(opts: ColumnOptions): RenderedHitBox[] {
     ctx.font = font(600, labels.primaryFont);
     ctx.fillStyle = 'rgba(161, 161, 170, 0.75)';
     ctx.globalAlpha = labels.primaryAlpha;
-    drawCurvedText(ctx, primaryText, boundaryX(primaryBoundaryMs), labels.primaryY, geom);
+    drawCurvedText(
+      ctx,
+      primaryText,
+      boundaryX(primaryBoundaryMs),
+      labels.primaryY,
+      geom,
+      cullMarginPx
+    );
     ctx.globalAlpha = 1;
   }
 
@@ -401,7 +424,8 @@ function drawColumn(opts: ColumnOptions): RenderedHitBox[] {
         dayLabelText(dayMs, isWeekStart(dayMs)),
         boundaryX(dayMs),
         labels.dayY,
-        geom
+        geom,
+        cullMarginPx
       );
       ctx.globalAlpha = 1;
     }
@@ -415,7 +439,14 @@ function drawColumn(opts: ColumnOptions): RenderedHitBox[] {
       ctx.font = font(600, labels.primaryFont);
       ctx.fillStyle = 'rgba(161, 161, 170, 0.75)';
       ctx.globalAlpha = labels.weekAlpha;
-      drawCurvedText(ctx, String(isoWeekNumber(weekMs)), boundaryX(weekMs), labels.weekY, geom);
+      drawCurvedText(
+        ctx,
+        String(isoWeekNumber(weekMs)),
+        boundaryX(weekMs),
+        labels.weekY,
+        geom,
+        cullMarginPx
+      );
       ctx.globalAlpha = 1;
     }
   }
@@ -443,7 +474,7 @@ function drawColumn(opts: ColumnOptions): RenderedHitBox[] {
     if (hit) hitBoxes.push(hit);
   }
 
-  drawCellLabels(ctx, cellLabels, xMid, geom, cells.fontSize);
+  drawCellLabels(ctx, cellLabels, xMid, geom, cells.fontSize, cullMarginPx);
   return hitBoxes;
 }
 
@@ -511,7 +542,7 @@ function drawCell(
     ctx.stroke();
   }
 
-  if (cells.drawCells && Math.min(cells.cellWidth, cells.cellHeight) >= 6) {
+  if (cells.drawCells && cells.drawLabels) {
     const text =
       geom.columnUnit === 'day'
         ? String(cellDate.getUTCDate())
@@ -540,12 +571,19 @@ function drawCell(
       const m = cellDate.getUTCMonth();
       ctx.font = font(600, labels.monthFont);
       ctx.fillStyle = 'rgba(212, 212, 216, 0.82)';
-      drawCurvedText(ctx, MONTHS_SV[m], xMid, labels.monthY, geom);
+      drawCurvedText(ctx, MONTHS_SV[m], xMid, labels.monthY, geom, opts.cullMarginPx);
 
       if (m === 0 && labels.showYear) {
         ctx.font = font(700, labels.yearFont);
         ctx.fillStyle = 'rgba(228, 228, 231, 0.9)';
-        drawCurvedText(ctx, String(cellDate.getUTCFullYear()), xMid, labels.yearY, geom);
+        drawCurvedText(
+          ctx,
+          String(cellDate.getUTCFullYear()),
+          xMid,
+          labels.yearY,
+          geom,
+          opts.cullMarginPx
+        );
       }
     }
   }

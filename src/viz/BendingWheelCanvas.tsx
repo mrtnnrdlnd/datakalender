@@ -73,6 +73,7 @@ export const BendingWheelCanvas: React.FC = () => {
   const centerTime = useAppStore((s) => s.centerTime);
   const camera = useAppStore((s) => s.camera);
   const editMode = useAppStore((s) => s.editMode);
+  const culling = useAppStore((s) => s.culling);
   const selectedAtom = useAppStore((s) => s.selectedAtom);
   const setCamera = useAppStore((s) => s.setCamera);
   const setCenterTime = useAppStore((s) => s.setCenterTime);
@@ -257,6 +258,7 @@ export const BendingWheelCanvas: React.FC = () => {
         camera,
         selectedAtomId: selectedAtom?.id ?? null,
         moving: isMoving,
+        culling,
       });
       ctx.restore();
     };
@@ -271,7 +273,7 @@ export const BendingWheelCanvas: React.FC = () => {
         drawRef.current();
       });
     }
-  }, [isMoving, dominantData, layers, calendar, centerTime, camera, selectedAtom]);
+  }, [isMoving, dominantData, layers, calendar, centerTime, camera, selectedAtom, culling]);
 
   // Zoom ändrar bara zoomnivån. Var vyn landar bestäms av kameravinkeln per
   // zoom (cameraAngleByZoom), aldrig av pekarens position.

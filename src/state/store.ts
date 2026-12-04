@@ -17,6 +17,7 @@ import {
 } from '../core/viewContext';
 import { createViewStorage } from './viewStorage';
 import { computeViewSpecUpdate } from './viewSpec';
+import { DEFAULT_CULLING } from '../viz/culling';
 
 const viewStorage = createViewStorage();
 
@@ -33,8 +34,10 @@ interface AppState {
   cellSelection: CellSelection | null;
   views: AppView[];
   activeViewId: string;
-  /** Reglageläge: kameravinkel och brytning styrs med sliders längs skärmens nederkant. */
+  /** Reglageläge: kameravinkel, brytning, kalenderkolumn och culling styrs med sliders längs skärmens nederkant. */
   editMode: boolean;
+  /** Hur aggressivt hjulets renderare klipper bort innehåll utanför vyn (0–1). */
+  culling: number;
   /** Sant när den första vyn fått sina streams från datan. */
   streamsSeeded: boolean;
   isSyncing: boolean;
@@ -46,6 +49,7 @@ interface AppState {
   setCamera: (camera: WheelCamera) => void;
   setCalendar: (calendar: CalendarSpec) => void;
   setEditMode: (editMode: boolean) => void;
+  setCulling: (culling: number) => void;
   setCenterTime: (ms: number) => void;
   resetCamera: () => void;
   applyViewSpec: (spec: ViewSpec) => void;
@@ -82,6 +86,7 @@ export const useAppStore = create<AppState>()(
       views: [],
       activeViewId: '',
       editMode: false,
+      culling: DEFAULT_CULLING,
       streamsSeeded: false,
       isSyncing: false,
       statusMessage: null,
@@ -150,6 +155,8 @@ export const useAppStore = create<AppState>()(
       setCamera: (camera) => set({ camera }),
 
       setEditMode: (editMode) => set({ editMode }),
+
+      setCulling: (culling) => set({ culling: Math.min(1, Math.max(0, culling)) }),
 
       setCalendar: (calendar) =>
         set((s) => {
@@ -352,6 +359,7 @@ export const useAppStore = create<AppState>()(
         views: state.views,
         activeViewId: state.activeViewId,
         streamsSeeded: state.streamsSeeded,
+        culling: state.culling,
       }),
     }
   )

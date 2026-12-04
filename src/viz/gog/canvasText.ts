@@ -6,10 +6,17 @@ export function drawCurvedText(
   text: string,
   x: number,
   y: number,
-  geom: BendingGeometry
+  geom: BendingGeometry,
+  /** Marginal utanför vyn där texten fortfarande ritas. */
+  margin = 60
 ) {
   const pos = projectPoint(x, y, geom);
-  if (pos.sx < -60 || pos.sx > geom.width + 60 || pos.sy < -60 || pos.sy > geom.height + 60) {
+  if (
+    pos.sx < -margin ||
+    pos.sx > geom.width + margin ||
+    pos.sy < -margin ||
+    pos.sy > geom.height + margin
+  ) {
     return;
   }
 
@@ -42,13 +49,14 @@ export function drawCellLabels(
   labels: CellLabel[],
   x: number,
   geom: BendingGeometry,
-  fontSize: number
+  fontSize: number,
+  /** Marginal utanför vyn där celltexterna fortfarande ritas. */
+  margin = 60
 ) {
   if (labels.length === 0) return;
 
   const inner = projectPoint(x, 0, geom);
   const outer = projectPoint(x, geom.calThickness, geom);
-  const margin = 60;
   if (
     Math.max(inner.sx, outer.sx) < -margin ||
     Math.min(inner.sx, outer.sx) > geom.width + margin ||
