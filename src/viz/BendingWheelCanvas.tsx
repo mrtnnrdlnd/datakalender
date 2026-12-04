@@ -93,6 +93,37 @@ export const BendingWheelCanvas: React.FC = () => {
   // ritas om en frame tar längre tid än väntetiden, vilket gör panoreringen hackig.
   const gestureActiveRef = useRef(false);
   const gestureLastEventRef = useRef(0);
+  // Panning blockeras så snart en pinch har börjat och ända tills alla fingrar
+  // släpps. Annars kan den kvarvarande fingern efter en pinch panoera iväg vyn.
+  const panBlockedRef = useRef(false);
+  const activeTouchPointersRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    const down = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') return;
+      activeTouchPointersRef.current.add(event.pointerId);
+      if (activeTouchPointersRef.current.size > 1) panBlockedRef.current = true;
+    };
+    const up = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') return;
+      activeTouchPointersRef.current.delete(event.pointerId);
+      if (activeTouchPointersRef.current.size === 0) panBlockedRef.current = false;
+    };
+    const reset = () => {
+      activeTouchPointersRef.current.clear();
+      panBlockedRef.current = false;
+    };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    window.addEventListener('blur', reset);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      window.removeEventListener('blur', reset);
+    };
+  }, []);
 
   const endMotionSoon = useCallback(() => {
     if (idleTimerRef.current !== null) window.clearTimeout(idleTimerRef.current);
@@ -320,6 +351,7 @@ export const BendingWheelCanvas: React.FC = () => {
       },
       onDrag: ({ first, last, xy: [x, y], delta: [dx, dy], pinching, tap, touches }) => {
         gestureLastEventRef.current = performance.now();
+        if (panBlockedRef.current) return;
         if (pinching || tap || touches > 1) return;
         const now = performance.now();
         if (now - lastPinchAtRef.current < 140) return;
@@ -380,6 +412,8 @@ export const BendingWheelCanvas: React.FC = () => {
       },
       onPinch: ({ offset: [nextZoom], first, last }) => {
         gestureLastEventRef.current = performance.now();
+        panBlockedRef.current = true;
+        samplesRef.current = [];
         if (first) gestureActiveRef.current = true;
         lastPinchAtRef.current = performance.now();
         samplesRef.current = [];
@@ -513,7 +547,10 @@ export const BendingWheelCanvas: React.FC = () => {
       }}
       onContextMenu={(event) => event.preventDefault()}
     >
-      <canvas ref={canvasRef} className="block w-full h-full cursor-grab active:cursor-grabbing" />
+      <canvas
+        ref={canvasRef}
+        className="block h-full w-full touch-none cursor-grab active:cursor-grabbing"
+      />
     </div>
   );
 };
