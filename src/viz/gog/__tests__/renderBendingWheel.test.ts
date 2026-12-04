@@ -286,6 +286,35 @@ describe('renderBendingWheel (golden master)', () => {
   });
 });
 
+describe('renderBendingWheel (etikettgränser)', () => {
+  it('sätter veckodagen vid dygnsgränsen även när kolumnen inte börjar där', () => {
+    // Sjutimmeskolumner delar inte dygnat: dygnsgränsen hamnar mitt i en kolumn.
+    const calendar: CalendarSpec = { columnUnit: 'hour', columnSpan: '7h', span: '1w' };
+    const data = prepareWheelData(atoms, [], getCalendarLayout(calendar, 1).cellMs);
+    const { ctx, log } = recordCanvas();
+    renderBendingWheel({
+      ctx,
+      data,
+      layers: [],
+      calendar,
+      centerTime: CENTER_TIME,
+      width: 390,
+      height: 780,
+      camera: { zoom: 1 },
+      selectedAtomId: null,
+    });
+
+    const texts = log
+      .filter((line) => line.startsWith('fillText('))
+      .map((line) => line.slice('fillText('.length, line.indexOf(')')).split(',')[0]);
+    const weekdays = ['MÅ', 'TI', 'ON', 'TO', 'FR', 'LÖ', 'SÖ'];
+
+    for (const day of weekdays) {
+      expect(texts).toContain(`"${day}"`);
+    }
+  });
+});
+
 describe('renderBendingWheel (rörligt läge)', () => {
   /** Några få atomer i en timme, så att testet inte indexerar ett helt år per sekund. */
   const hourStart = Date.UTC(2026, 5, 15, 9);

@@ -1,18 +1,27 @@
 import { Atom, CalendarSpec, GogLayer } from '../../core/schema';
-import { clamp } from '../../core/math';
 import {
   BendingGeometry,
   getBendingGeometry,
   MS_PER_DAY,
+  MS_PER_HOUR,
+  parseWheelSpanDays,
   projectPoint,
   viewCenterX,
   WheelCamera,
 } from '../projection';
-import { MAX_RENDERED_CELLS, startOfColumn } from '../columnScale';
+import { MAX_RENDERED_CELLS, startOfColumn, type ColumnStep } from '../columnScale';
+import { wheelLabelPlan } from '../labelPlan';
 import { CellLabel, drawCellLabels, drawCurvedText } from './canvasText';
 import { traceRoundedCell } from './cells';
 import { font } from './font';
-import { MONTHS_SV, WheelLabelLayout, computeWheelLabelLayout, isoWeekNumber } from './labels';
+import {
+  MONTHS_SV,
+  WheelLabelLayout,
+  computeWheelLabelLayout,
+  dayLabelText,
+  isoWeekNumber,
+  primaryLabelText,
+} from './labels';
 import { drawLegends, LegendSpec } from './legends';
 import { renderGogLayers } from './renderGog';
 import type { RenderedHitBox } from './types';
@@ -20,6 +29,13 @@ import type { WheelData } from './wheelData';
 
 /** Fler synliga rutor än så ritas bandet som en ring medan en gest pågår. */
 const MOTION_MAX_CELLS = 2_500;
+
+/** Måndag 1970-01-05; samma veckogrid som dygnskolumnerna ankras på. */
+const WEEK_ANCHOR_MS = Date.UTC(1970, 0, 5);
+
+function isWeekStart(ms: number): boolean {
+  return (ms - WEEK_ANCHOR_MS) % (7 * MS_PER_DAY) === 0;
+}
 
 export interface RenderWheelOptions {
   ctx: CanvasRenderingContext2D;
@@ -123,13 +139,38 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
   }
 
   // Etiketterna innanför bandet har kortare båge ju djupare de sitter, så smala
-  // kolumner gör veckosiffror och månadsnamn oläsliga. Layouten avgör om
-  // veckosiffrorna får plats och hur långt månadsnamnen behöver flyttas ut.
+  // kolumner gör etiketterna oläsliga. Planen avgör vilken enhet som är aktuell
+  // och hur mycket plats raderna behöver; layouten avgör hur de får plats.
+  const labelStep: ColumnStep = {
+    unit: geom.columnUnit,
+    count: rings,
+    columnMs,
+    cellMs: geom.cellMs,
+    rings,
+  };
+  const labelPlan = wheelLabelPlan({
+    zoom: camera.zoom,
+    step: labelStep,
+    spanDays: parseWheelSpanDays(calendar.span),
+  });
   const labels = computeWheelLabelLayout({
+    plan: labelPlan,
     columnWidth,
     radius: geom.R,
     zoom: camera.zoom,
-    weekNumberSpanColumns: (7 * MS_PER_DAY) / columnMs,
+    primaryGapColumns:
+      labelPlan.primaryBoundary === 'week'
+        ? (7 * MS_PER_DAY) / columnMs
+        : labelPlan.primaryBoundary === 'day'
+          ? MS_PER_DAY / columnMs
+          : labelPlan.primaryBoundary === 'hour'
+            ? MS_PER_HOUR / columnMs
+            : labelPlan.primaryBoundary === 'minute'
+              ? 60_000 / columnMs
+              : 1,
+    dayGapColumns: Math.max(1, MS_PER_DAY / columnMs),
+    weekGapColumns: Math.max(1, (7 * MS_PER_DAY) / columnMs),
+    monthGapColumns: Math.max(1, (28 * MS_PER_DAY) / columnMs),
     measure: (text, fontPx) => {
       ctx.font = font(600, fontPx);
       return ctx.measureText(text).width;
@@ -150,7 +191,6 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
           cells,
           today,
           selectedAtomId,
-          zoom: camera.zoom,
           centerTime,
           columnStartMs: centerColumnMs + c * columnMs,
           evenColumn: Math.abs(c) % 2 === 0,
@@ -278,7 +318,6 @@ interface ColumnOptions {
   cells: CellMetrics;
   today: TodayMarker;
   selectedAtomId: string | null;
-  zoom: number;
   centerTime: number;
   columnStartMs: number;
   /** Varannan kolumn får en lodrät skiljelinje genom grafytan. */
@@ -294,21 +333,91 @@ function drawColumn(opts: ColumnOptions): RenderedHitBox[] {
   const x0 = ((columnStartMs - centerTime) / columnMs) * columnWidth;
   const x1 = x0 + columnWidth;
   const xMid = (x0 + x1) * 0.5;
-  const columnDate = new Date(columnStartMs);
-  const columnWeekday = (columnDate.getUTCDay() + 6) % 7;
-  const startsWeek =
-    columnWeekday === 0 &&
-    columnDate.getUTCHours() === 0 &&
-    columnDate.getUTCMinutes() === 0 &&
-    columnDate.getUTCSeconds() === 0;
-  const showWeekNumber = startsWeek && columnMs <= 7 * MS_PER_DAY;
+  const columnEndMs = columnStartMs + columnMs;
 
-  if (showWeekNumber && labels.weekAlpha > 0.02) {
-    ctx.font = font(600, labels.weekFont);
+  // Etiketterna sitter vid gränsen för sin enhet, inte bara när en kolumn
+  // råkar börja exakt på gränsen. Annars tappas t.ex. varje dygnsstart när
+  // kolumnen är fem timmar, och varje timme när kolumnen är sju minuter.
+  const boundaryAt = (unitMs: number, anchorMs = 0): number | null => {
+    const boundary = anchorMs + Math.ceil((columnStartMs - anchorMs) / unitMs) * unitMs;
+    return boundary < columnEndMs ? boundary : null;
+  };
+  const boundaryX = (boundaryMs: number): number =>
+    boundaryMs === columnStartMs
+      ? xMid
+      : x0 + ((boundaryMs - columnStartMs) / columnMs) * columnWidth;
+
+  const boundary = labels.plan.primaryBoundary;
+  const primaryBoundaryMs =
+    boundary === 'column'
+      ? columnStartMs
+      : boundary === 'week'
+        ? boundaryAt(7 * MS_PER_DAY, WEEK_ANCHOR_MS)
+        : boundary === 'day'
+          ? boundaryAt(MS_PER_DAY)
+          : boundary === 'hour'
+            ? boundaryAt(MS_PER_HOUR)
+            : boundaryAt(60_000);
+  const primaryBoundaryIndex =
+    boundary === 'column'
+      ? columnStartMs / columnMs
+      : boundary === 'week'
+        ? (primaryBoundaryMs ?? 0) / (7 * MS_PER_DAY)
+        : boundary === 'day'
+          ? (primaryBoundaryMs ?? 0) / MS_PER_DAY
+          : boundary === 'hour'
+            ? (primaryBoundaryMs ?? 0) / MS_PER_HOUR
+            : (primaryBoundaryMs ?? 0) / 60_000;
+  const primaryStartsWeek = boundary === 'week' || isWeekStart(primaryBoundaryMs ?? columnStartMs);
+  const primaryText =
+    primaryBoundaryMs === null
+      ? null
+      : primaryLabelText(labels.plan.primaryUnit, primaryBoundaryMs, primaryStartsWeek);
+
+  if (
+    primaryBoundaryMs !== null &&
+    primaryText &&
+    labels.primaryStride > 0 &&
+    Math.round(primaryBoundaryIndex) % labels.primaryStride === 0 &&
+    labels.primaryAlpha > 0.02
+  ) {
+    ctx.font = font(600, labels.primaryFont);
     ctx.fillStyle = 'rgba(161, 161, 170, 0.75)';
-    ctx.globalAlpha = labels.weekAlpha;
-    drawCurvedText(ctx, String(isoWeekNumber(columnStartMs)), xMid, labels.weekY, geom);
+    ctx.globalAlpha = labels.primaryAlpha;
+    drawCurvedText(ctx, primaryText, boundaryX(primaryBoundaryMs), labels.primaryY, geom);
     ctx.globalAlpha = 1;
+  }
+
+  // Veckodagsraden finns bara när rutorna är minuter. På måndagar får den
+  // veckonumret bredvid sig, så att vecka och dag visas tillsammans.
+  if (labels.showDay && labels.dayAlpha > 0.02) {
+    const dayMs = boundaryAt(MS_PER_DAY);
+    if (dayMs !== null) {
+      ctx.font = font(600, labels.primaryFont);
+      ctx.fillStyle = 'rgba(161, 161, 170, 0.75)';
+      ctx.globalAlpha = labels.dayAlpha;
+      drawCurvedText(
+        ctx,
+        dayLabelText(dayMs, isWeekStart(dayMs)),
+        boundaryX(dayMs),
+        labels.dayY,
+        geom
+      );
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // När primären är veckodag (timrutor i dygnskolumner) får veckonumret en
+  // egen rad, eftersom "MÅ 49" inte ryms i varje dygnskolumn.
+  if (labels.showWeek && labels.weekAlpha > 0.02) {
+    const weekMs = boundaryAt(7 * MS_PER_DAY, WEEK_ANCHOR_MS);
+    if (weekMs !== null) {
+      ctx.font = font(600, labels.primaryFont);
+      ctx.fillStyle = 'rgba(161, 161, 170, 0.75)';
+      ctx.globalAlpha = labels.weekAlpha;
+      drawCurvedText(ctx, String(isoWeekNumber(weekMs)), boundaryX(weekMs), labels.weekY, geom);
+      ctx.globalAlpha = 1;
+    }
   }
 
   if (opts.evenColumn) {
@@ -421,22 +530,23 @@ function drawCell(
   }
 
   // Månadsetikett innanför/under kalenderbandet (årtal visas stabilt i toppanelen)
-  const isMonthStart =
-    cellDate.getUTCDate() === 1 &&
-    cellDate.getUTCHours() === 0 &&
-    cellDate.getUTCMinutes() === 0 &&
-    cellDate.getUTCSeconds() === 0;
-  if (isMonthStart) {
-    const m = cellDate.getUTCMonth();
-    ctx.font = font(600, labels.monthFont);
-    ctx.fillStyle = 'rgba(212, 212, 216, 0.82)';
-    drawCurvedText(ctx, MONTHS_SV[m], xMid, labels.monthY, geom);
+  if (labels.showMonth) {
+    const isMonthStart =
+      cellDate.getUTCDate() === 1 &&
+      cellDate.getUTCHours() === 0 &&
+      cellDate.getUTCMinutes() === 0 &&
+      cellDate.getUTCSeconds() === 0;
+    if (isMonthStart) {
+      const m = cellDate.getUTCMonth();
+      ctx.font = font(600, labels.monthFont);
+      ctx.fillStyle = 'rgba(212, 212, 216, 0.82)';
+      drawCurvedText(ctx, MONTHS_SV[m], xMid, labels.monthY, geom);
 
-    if (m === 0) {
-      const yearFont = clamp(10 * Math.sqrt(opts.zoom), 9, 14);
-      ctx.font = font(700, yearFont);
-      ctx.fillStyle = 'rgba(228, 228, 231, 0.9)';
-      drawCurvedText(ctx, String(cellDate.getUTCFullYear()), xMid, labels.yearY, geom);
+      if (m === 0 && labels.showYear) {
+        ctx.font = font(700, labels.yearFont);
+        ctx.fillStyle = 'rgba(228, 228, 231, 0.9)';
+        drawCurvedText(ctx, String(cellDate.getUTCFullYear()), xMid, labels.yearY, geom);
+      }
     }
   }
 
@@ -462,9 +572,16 @@ function drawNowMarker(
   labels: WheelLabelLayout,
   todayX: number
 ): void {
-  // Börja strax utanför månadsnamnen så att markören inte skär genom dem när
-  // de flyttat ut mot bandet.
-  const cursorInnerY = Math.max(-20, labels.monthY + labels.monthFont * 0.5 + 2);
+  // Börja strax utanför månadsnamnen (eller vecko-/primärraden när de inte
+  // visas) så att markören inte skär genom etiketterna.
+  const labelOuterY = labels.showMonth
+    ? labels.monthY + labels.monthFont * 0.5
+    : labels.showDay
+      ? labels.dayY + labels.primaryFont * 0.5
+      : labels.showWeek
+        ? labels.weekY + labels.primaryFont * 0.5
+        : labels.primaryY + labels.primaryFont * 0.5;
+  const cursorInnerY = Math.max(-20, labelOuterY + 2);
   const cursorInner = projectPoint(todayX, cursorInnerY, geom);
   const cursorOuter = projectPoint(todayX, geom.calThickness + geom.plotThickness, geom);
 

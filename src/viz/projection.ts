@@ -2,6 +2,7 @@ import type { CalendarSpec, ColumnSpanUnit } from '../core/schema';
 import { MS_PER_DAY, MS_PER_HOUR } from '../core/datetime';
 import { clamp } from '../core/math';
 import { baseColumnStep, dominantColumnStep } from './columnScale';
+import { wheelLabelPlan } from './labelPlan';
 
 export { MS_PER_DAY, MS_PER_HOUR };
 
@@ -288,10 +289,13 @@ export function getBendingGeometry(
 
   let columnWidth = baseColumnWidth * Math.pow(zoom, zoomExponent);
 
+  // Etikettområdet innanför bandet behöver bara den plats som de aktuella
+  // raderna (vecka/dag/timme, månad, år) faktiskt tar. Korta perioder slipper
+  // därför reservera för månad och år, och hjulet får mer plats.
+  const labelReserve = wheelLabelPlan({ zoom, step: columnStep, spanDays }).reserve;
+  const availableBandThickness = height * 0.96 - labelReserve;
   // Många rutor (t.ex. 24 timmar eller 60 minuter) får mindre rutor, så att
   // kalenderbandet ryms. Veckans 7 ringar och färre påverkas inte.
-  const labelReserve = 112;
-  const availableBandThickness = height * 0.96 - labelReserve;
   if (rings > 7) {
     const maxWidth = Math.max(4, (availableBandThickness * 0.78) / rings);
     columnWidth = Math.min(columnWidth, maxWidth);

@@ -31,11 +31,11 @@ exports[`renderBendingWheel (golden master) > ritar 'dag, helt uträtat, färgsk
       "textAlign": 5,
       "textBaseline": 5,
     },
-    "sha256": "dd5f01ee18037fb24ac8d6e3248b29f5cc163c52de3cc423c0fb6b47c25bf2f2",
+    "sha256": "6dd8c36a18288849815e3f99cad713587cc5af1835ce3f3c61134c042b8081d5",
   },
   "hitBoxes": {
     "count": 120,
-    "sha256": "a16d4f885b156d6e7e22c8f2f21e1e054c9a15dc545fb4fbbfe072c5cd3a7db3",
+    "sha256": "1fcf0b1b27d93dba143b40dc8ad676a9c3331bf3ff6933af6e19c27997e5fecb",
   },
 }
 `;
@@ -67,11 +67,11 @@ exports[`renderBendingWheel (golden master) > ritar 'kolumnlängder per zoom, ve
       "textAlign": 3,
       "textBaseline": 3,
     },
-    "sha256": "2a75dc6303a645afe2493b764d6c300b3d1727c5b56145da8e3560eba4df8fe8",
+    "sha256": "ad703037b96537d11ead898c663362ae5565f937cbe98961e35b195985c3a22a",
   },
   "hitBoxes": {
     "count": 136,
-    "sha256": "cad64703fc034052fd6fbe47fef1cd879626c9c9f73866e64e9a2a74d571bc3c",
+    "sha256": "e66693dc653e6363291f63b53567552ab9c8e8b40a60567c9a46e2478878cd47",
   },
 }
 `;
@@ -79,7 +79,7 @@ exports[`renderBendingWheel (golden master) > ritar 'kolumnlängder per zoom, ve
 exports[`renderBendingWheel (golden master) > ritar 'timme, polärt, för små celler för att…' 1`] = `
 {
   "draw": {
-    "calls": 49759,
+    "calls": 49761,
     "methods": {
       "arc": 5,
       "beginPath": 4498,
@@ -88,12 +88,12 @@ exports[`renderBendingWheel (golden master) > ritar 'timme, polärt, för små c
       "fill": 1,
       "fillStyle": 8849,
       "fillText": 17,
-      "font": 28,
+      "font": 29,
       "globalAlpha": 2,
       "lineJoin": 2,
       "lineTo": 5187,
       "lineWidth": 8839,
-      "measureText": 13,
+      "measureText": 14,
       "moveTo": 4493,
       "restore": 19,
       "rotate": 13,
@@ -105,7 +105,7 @@ exports[`renderBendingWheel (golden master) > ritar 'timme, polärt, för små c
       "textBaseline": 3,
       "translate": 13,
     },
-    "sha256": "861fa7b44dcd7f25514dfa04b11c0c06d03ae8109ccf9d5cd4d6618b73cb3c42",
+    "sha256": "eb8907f824eaa11e92916e8a8ad46f7d8824d1396ec35a7a20ef2311bcf90bfa",
   },
   "hitBoxes": {
     "count": 420,
@@ -148,7 +148,7 @@ exports[`renderBendingWheel (golden master) > ritar 'vecka, delvis uträtat med 
       "textBaseline": 7,
       "translate": 2,
     },
-    "sha256": "ba064c82f308958b14cfb80e263d23ef63ae41c20b5e16a90e398fb808157db0",
+    "sha256": "5ab5e261d7f287d7257652657141843743c348cda0e034239500cee8567cb7ec",
   },
   "hitBoxes": {
     "count": 763,
@@ -187,7 +187,7 @@ exports[`renderBendingWheel (golden master) > ritar 'vecka, polärt hjul, fem sp
       "textBaseline": 4,
       "translate": 65,
     },
-    "sha256": "ee2e189d876dd9c886682829cf322d33d1ec1c08e84a5c52294176a101cb5595",
+    "sha256": "5dd5b19046e838cfdd5e182fdc3395d9ba06b190c91c858e8d62ed1196bbcee4",
   },
   "hitBoxes": {
     "count": 614,
@@ -226,11 +226,11 @@ exports[`renderBendingWheel (golden master) > ritar 'vecka, vald post, dagens ce
       "textBaseline": 3,
       "translate": 72,
     },
-    "sha256": "1a8eaae51007133e8a06e04e7c9cf4da657b3745b588a984e71b3f16afed2c74",
+    "sha256": "a6e523eac5802e33a534bb16b09f12fbc7f29f35ed4c737178fb6c2159a6fac5",
   },
   "hitBoxes": {
     "count": 340,
-    "sha256": "6f9f5a2270b7cbd5a56626ad6ea1131e4e21ee20ee2ac776805edb8e73e51353",
+    "sha256": "01f28ba9dc138a59ce301fe797934d5f53166d397bf75ba0d5c6e9dce9d78f5e",
   },
 }
 `;
@@ -266,7 +266,7 @@ exports[`renderGogLayers (golden master) > ritar legender direkt när ingen lege
       "textAlign": 6,
       "textBaseline": 6,
     },
-    "sha256": "89a4b3548ef3829360cefe6b46f4b6f400bbe49dfa57332605e76ef1edd198aa",
+    "sha256": "a4298b7c8628b3f6371ed7e1a3facaf2d6aeb3e72f2493d6ec257981487ef96f",
   },
   "hitBoxes": 497,
 }
