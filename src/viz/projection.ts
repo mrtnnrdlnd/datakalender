@@ -31,6 +31,8 @@ export interface BendingGeometry {
   columnsAround: number; // Antal kolumner runt hela hjulet
   /** Hjulets rotation i radianer; flyttar brytningen/gapet. */
   rotation: number;
+  /** Öppningens bredd vid full krökning, i radianer (0 = bara den naturliga sömmen). */
+  breakGap: number;
   /** Kameravinkel vid denna zoom (0–360°); 0 = kameran rakt ovanifrån. */
   cameraAngle: number;
   /** Kameravinkeln i radianer; roterar hela vyn medurs. */
@@ -320,6 +322,9 @@ export function getBendingGeometry(
   // Standard 180° = nederst. breakAngleByZoom interpoleras per zoomnivå.
   const breakAngle = resolveBreakAngle(calendar, zoom);
   const rotation = ((breakAngle - 180) * Math.PI) / 180;
+  // Öppningen klipper bort en sektor ur hjulet. Hjulets geometri behålls, så
+  // resten av hjulet varken krymper eller flyttas när gapet ändras.
+  const breakGap = (Math.min(180, Math.max(0, calendar.breakGap ?? 0)) * Math.PI) / 180;
   const cameraEffect = Math.min(1, Math.abs(effectiveCameraAngle) / (Math.PI / 2));
 
   // När hjulet rätas ut (k -> 0) växer grafen till nästan hela skärmhöjden.
@@ -394,6 +399,7 @@ export function getBendingGeometry(
       referenceColumnWidth: weekColumnWidth,
       columnsAround,
       rotation: 0,
+      breakGap,
       cameraAngle,
       cameraRotation,
       viewCenter: { sx: Xc, sy: Yc - calThickness / 2 },
@@ -444,6 +450,7 @@ export function getBendingGeometry(
     referenceColumnWidth: weekColumnWidth,
     columnsAround,
     rotation,
+    breakGap,
     cameraAngle,
     cameraRotation,
     viewCenter,
@@ -537,7 +544,7 @@ export function unprojectPoint(
   let theta = Math.atan2(dx, dy) - geom.rotation;
   theta = Math.atan2(Math.sin(theta), Math.cos(theta));
 
-  const maxTheta = Math.PI * geom.curvature;
+  const maxTheta = Math.PI * geom.curvature - (geom.breakGap * geom.curvature) / 2;
   if (Math.abs(theta) > maxTheta + 0.05) {
     if (!clampAngle) return null;
     theta = Math.max(-maxTheta, Math.min(maxTheta, theta));

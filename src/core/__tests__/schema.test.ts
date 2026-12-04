@@ -98,6 +98,7 @@ describe('ViewSpec', () => {
           unrollStart: 1.4,
           unrollEnd: 3,
           breakAngle: 90,
+          breakGap: 30,
         },
       },
     });
@@ -108,6 +109,7 @@ describe('ViewSpec', () => {
       unrollStart: 1.4,
       unrollEnd: 3,
       breakAngle: 90,
+      breakGap: 30,
     });
   });
 

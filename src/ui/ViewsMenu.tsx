@@ -644,8 +644,9 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
                   Reglageläge
                 </h3>
                 <p className="mt-1 text-[11px] text-zinc-500">
-                  Kameravinkel, brytning och kalenderkolumn längs skärmens nederkant, för den
-                  aktuella zoomnivån. Kalenderkolumnen blandas fram kontinuerligt mellan nivåerna.
+                  Kameravinkel, brytning, brytgap, kalenderkolumn och culling längs skärmens
+                  nederkant. Vinkel och kolumn gäller den aktuella zoomnivån; kalenderkolumnen
+                  blandas fram kontinuerligt mellan nivåerna.
                 </p>
               </div>
               <button

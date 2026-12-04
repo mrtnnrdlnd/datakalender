@@ -134,6 +134,100 @@ const AngleSlider: React.FC<AngleSliderProps> = ({
   </div>
 );
 
+interface BreakAngleSliderProps {
+  angle: number;
+  gap: number;
+  pinned: boolean;
+  canReset: boolean;
+  onChangeAngle: (angle: number) => void;
+  onChangeGap: (gap: number) => void;
+  onReset: () => void;
+}
+
+/** Brytningens placering och hur stor öppning som klipps bort vid den. */
+const BreakAngleSlider: React.FC<BreakAngleSliderProps> = ({
+  angle,
+  gap,
+  pinned,
+  canReset,
+  onChangeAngle,
+  onChangeGap,
+  onReset,
+}) => (
+  <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-2">
+    <div className="flex items-center justify-between gap-2">
+      <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-zinc-400">
+        <span className="truncate">Brytning</span>
+        {pinned && (
+          <span
+            className="shrink-0 rounded-full bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-medium text-sky-300"
+            title="Vinkeln är sparad vid den här zoomnivån"
+          >
+            sparad
+          </span>
+        )}
+      </span>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span className="tabular-nums text-[11px] font-medium text-zinc-100">
+          {Math.round(angle)}°
+        </span>
+        <button
+          type="button"
+          onClick={onReset}
+          disabled={!canReset}
+          className="rounded-md p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-30"
+          title="Återställ zoomnivåerna för vinkeln"
+        >
+          <RotateCcw className="h-3 w-3" />
+        </button>
+      </div>
+    </div>
+    <input
+      type="range"
+      min={0}
+      max={360}
+      step={1}
+      value={Math.round(angle)}
+      onChange={(e) => onChangeAngle(Number(e.target.value))}
+      aria-label="Brytning"
+      className="mt-1 w-full cursor-pointer accent-sky-500"
+    />
+
+    <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-zinc-800 pt-1.5">
+      <span
+        className="truncate text-[11px] text-zinc-400"
+        title="Hur stor sektor som klipps bort vid brytningen. Gäller hela vyn."
+      >
+        Brytgap
+      </span>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span className="tabular-nums text-[11px] font-medium text-zinc-100">
+          {Math.round(gap)}°
+        </span>
+        <button
+          type="button"
+          onClick={() => onChangeGap(0)}
+          disabled={gap === 0}
+          className="rounded-md p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-30"
+          title="Återställ brytgapet"
+        >
+          <RotateCcw className="h-3 w-3" />
+        </button>
+      </div>
+    </div>
+    <input
+      type="range"
+      min={0}
+      max={180}
+      step={1}
+      value={Math.round(gap)}
+      onChange={(e) => onChangeGap(Number(e.target.value))}
+      aria-label="Brytgap"
+      className="mt-1 w-full cursor-pointer accent-sky-500"
+    />
+  </div>
+);
+
 /**
  * Reglageläge: reglage längs skärmens nederkant som ställer in kameravinkel,
  * brytning och kalenderkolumn för den aktuella zoomnivån, samt culling för
@@ -266,12 +360,13 @@ export const VizEditBar: React.FC = () => {
             onChange={setCameraAngle}
             onReset={resetCameraAngles}
           />
-          <AngleSlider
-            label="Brytning"
-            value={breakAngle}
+          <BreakAngleSlider
+            angle={breakAngle}
+            gap={calendar.breakGap ?? 0}
             pinned={breakPinned}
             canReset={(calendar.breakAngleByZoom?.length ?? 0) > 0}
-            onChange={setBreakAngle}
+            onChangeAngle={setBreakAngle}
+            onChangeGap={(gap) => updateCalendar({ breakGap: gap })}
             onReset={resetBreakAngles}
           />
           <ColumnSpanPicker

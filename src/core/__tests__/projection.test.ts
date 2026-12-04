@@ -265,6 +265,20 @@ describe('Hjulets period, upprullning och brytning', () => {
     expect(inv!.x).toBeCloseTo(halfPx, 4);
   });
 
+  it('klipper bort en sektor vid brytningen', () => {
+    const closed = getBendingGeometry(400, 800, { zoom: 1 }, { columnUnit: 'week' });
+    const gapped = getBendingGeometry(400, 800, { zoom: 1 }, { columnUnit: 'week', breakGap: 60 });
+
+    expect(gapped.breakGap).toBeCloseTo(Math.PI / 3, 6);
+    // Resten av hjulet behåller sin storlek; bara sektorn klipps bort.
+    expect(gapped.R).toBeCloseTo(closed.R, 6);
+
+    // En punkt mitt i gapet (nederst vid standardbrytningen) hör inte till hjulet.
+    const bottom = { sx: gapped.cx, sy: gapped.cy + gapped.R };
+    expect(unprojectPoint(bottom.sx, bottom.sy, gapped)).toBeNull();
+    expect(unprojectPoint(bottom.sx, bottom.sy, closed)).not.toBeNull();
+  });
+
   it('använder zoomens brytningsvinkel i geometrin', () => {
     const geom = getBendingGeometry(
       400,

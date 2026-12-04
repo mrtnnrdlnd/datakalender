@@ -315,6 +315,58 @@ describe('renderBendingWheel (etikettgränser)', () => {
   });
 });
 
+describe('renderBendingWheel (välvt hjul)', () => {
+  it('ritar hela perioden även när kolumner ligger utanför skärmbredden', () => {
+    // Vid 1,46x är hjulet välvt men inte uträtat. Kolumner en bit bort kan
+    // synas nedtill i vyn trots att de ligger utanför skärmens bredd; de får
+    // inte cullas bort, för då försvinner månader ur årshjulet.
+    const calendar: CalendarSpec = {
+      columnUnit: 'week',
+      columnSpan: '1d',
+      span: '1y',
+      breakAngle: 168,
+      cameraAngleByZoom: [
+        { zoom: 1, angle: 0 },
+        { zoom: 2.4, angle: 20 },
+      ],
+    };
+    const zoom = 1.46;
+    const data = prepareWheelData([], [], getCalendarLayout(calendar, zoom).cellMs);
+    const { ctx, log } = recordCanvas();
+    renderBendingWheel({
+      ctx,
+      data,
+      layers: [],
+      calendar,
+      centerTime: Date.UTC(2026, 11, 20, 12),
+      width: 400,
+      height: 868,
+      camera: { zoom },
+      selectedAtomId: null,
+    });
+
+    const texts = log
+      .filter((line) => line.startsWith('fillText('))
+      .map((line) => line.slice('fillText('.length, line.indexOf(')')).split(',')[0]);
+    for (const month of [
+      'JAN',
+      'FEB',
+      'MARS',
+      'APR',
+      'MAJ',
+      'JUNI',
+      'JULI',
+      'AUG',
+      'SEP',
+      'OKT',
+      'NOV',
+      'DEC',
+    ]) {
+      expect(texts).toContain(`"${month}"`);
+    }
+  });
+});
+
 describe('renderBendingWheel (rörligt läge)', () => {
   /** Några få atomer i en timme, så att testet inte indexerar ett helt år per sekund. */
   const hourStart = Date.UTC(2026, 5, 15, 9);

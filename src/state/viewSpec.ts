@@ -65,6 +65,7 @@ function patchCalendar(
       unrollStart: patch.unrollStart,
       unrollEnd: patch.unrollEnd,
       breakAngle: patch.breakAngle,
+      breakGap: patch.breakGap,
       breakAngleByZoom: patch.breakAngleByZoom,
       cameraAngleByZoom: patch.cameraAngleByZoom,
     }),

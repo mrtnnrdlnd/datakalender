@@ -31,6 +31,9 @@ import type { WheelData } from './wheelData';
 /** Måndag 1970-01-05; samma veckogrid som dygnskolumnerna ankras på. */
 const WEEK_ANCHOR_MS = Date.UTC(1970, 0, 5);
 
+/** Över den här krökningen ritas hela perioden; annars kan välvda kolumner utanför skärmbredden försvinna. */
+const CURVED_ALL_COLUMNS = 0.25;
+
 function isWeekStart(ms: number): boolean {
   return (ms - WEEK_ANCHOR_MS) % (7 * MS_PER_DAY) === 0;
 }
@@ -102,15 +105,31 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
     ctx.translate(-geom.viewCenter.sx, -geom.viewCenter.sy);
   }
 
+  // Brytgapet klipper bort en sektor runt brytningen. Hjulets geometri och
+  // cellpositioner lämnas orörda – det som hamnar i gapet ritas helt enkelt inte.
+  if (geom.breakGap > 0 && geom.curvature > 0) {
+    const halfGap = (geom.breakGap * geom.curvature) / 2;
+    const gapCenter = geom.rotation + Math.PI / 2;
+    ctx.beginPath();
+    ctx.rect(-1e6, -1e6, 2e6, 2e6);
+    ctx.moveTo(geom.cx, geom.cy);
+    ctx.arc(geom.cx, geom.cy, 1e6, gapCenter - halfGap, gapCenter + halfGap);
+    ctx.closePath();
+    ctx.clip('evenodd');
+  }
+
   // Kameravinkeln panorerar också tiden: celler och spår hämtas kring vyens mitt.
   const viewCenter = viewCenterX(geom);
   const viewCenterTime = centerTime + (viewCenter / columnWidth) * columnMs;
   const centerColumnMs = startOfColumn(viewCenterTime, { unit: columnUnit, columnMs });
   const maxHalfColumns = Math.floor(geom.columnsAround / 2);
-  const halfColumns =
-    curvature > 0.85
-      ? maxHalfColumns
-      : Math.min(maxHalfColumns, Math.ceil(width / columnWidth / 2) + culling.marginColumns);
+  // När hjulet är välvt kan kolumner långt från vyens mitt synas nedtill i
+  // vyn även om de ligger utanför skärmens bredd. Då ritas hela perioden.
+  // Först när hjulet nästan är uträtat räcker det med det som ryms på bredden.
+  const allColumns = curvature > CURVED_ALL_COLUMNS;
+  const halfColumns = allColumns
+    ? maxHalfColumns
+    : Math.min(maxHalfColumns, Math.ceil(width / columnWidth / 2) + culling.marginColumns);
   // Minut- och sekundkolumner över ett helt år blir hundratusentals rutor i
   // det polära läget. När de ändå är för små för att ritas hoppar vi över
   // columnloopen och ritar bara den sammanhängande kalenderringen; grafen får
@@ -125,7 +144,7 @@ export function renderBendingWheel(opts: RenderWheelOptions): RenderedHitBox[] {
   // tusentals rutor gör panoreringen hackig. Full detalj ritas när rörelsen stannat.
   const motionDense = opts.moving === true && halfColumns * 2 * rings > culling.motionMaxCells;
   const calendarHalfColumns =
-    motionDense || (curvature > 0.85 && calendarCellCount > cellBudget) ? 0 : halfColumns;
+    motionDense || (allColumns && calendarCellCount > cellBudget) ? 0 : halfColumns;
   const today = todayMarker(Date.now(), geom);
 
   if (drawGog) drawPlotGrid(ctx, geom);

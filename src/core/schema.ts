@@ -374,6 +374,14 @@ export const CalendarSpecSchema = z.object({
     .describe(
       'Var brytningen/gapet hamnar i grader medurs från toppen (standard 180 = nederst). 0 = överst, 90 = höger, 270 = vänster.'
     ),
+  breakGap: z
+    .number()
+    .min(0)
+    .max(180)
+    .optional()
+    .describe(
+      'Hur stor sektor av hjulet som klipps bort vid brytningen, i grader (0–180). 0 = inget extra kapas bort; resten av hjulet behåller sin storlek och sina positioner.'
+    ),
   breakAngleByZoom: z
     .array(AngleKeyframeSchema)
     .optional()
@@ -403,6 +411,7 @@ export const CalendarPatchSchema = z.object({
   unrollStart: z.number().min(1).max(6).optional(),
   unrollEnd: z.number().min(1).max(6).optional(),
   breakAngle: z.number().min(0).max(360).optional(),
+  breakGap: z.number().min(0).max(180).optional(),
   breakAngleByZoom: z.array(AngleKeyframeSchema).optional(),
   cameraAngleByZoom: z.array(AngleKeyframeSchema).optional(),
   color: CalendarColorValueSchema.nullable().optional(),

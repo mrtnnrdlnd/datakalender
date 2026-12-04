@@ -63,7 +63,7 @@ export function describeViewForPrompt(
       : `Vyns datakontext: inga streams valda — hjulet visar ingen data. Lägg till streams (t.ex. alla som finns i datan) om användaren vill se något.`,
     `Lager som ritas (skicka med dem som ska finnas kvar i wheel.tracks):`,
     ...(layerLines.length > 0 ? layerLines : ['  (inga)']),
-    `Kalenderkolumn: ${view.calendar.columnSpan ?? view.calendar.columnUnit}. Period: ${view.calendar.span ?? '1y'}. Upprullning: ${view.calendar.unrollStart ?? 1.05}–${view.calendar.unrollEnd ?? 2.4}. Brytning: ${view.calendar.breakAngle ?? 180}°. Zoom: ${zoom.toFixed(2)}.`,
+    `Kalenderkolumn: ${view.calendar.columnSpan ?? view.calendar.columnUnit}. Period: ${view.calendar.span ?? '1y'}. Upprullning: ${view.calendar.unrollStart ?? 1.05}–${view.calendar.unrollEnd ?? 2.4}. Brytning: ${view.calendar.breakAngle ?? 180}°. Brytgap: ${view.calendar.breakGap ?? 0}°. Zoom: ${zoom.toFixed(2)}.`,
     ...(view.calendar.columnSpanByZoom?.length
       ? [
           `Kalenderkolumn per zoom: ${JSON.stringify(view.calendar.columnSpanByZoom)} (kontinuerlig övergång genom stegen 10–1 dagar, 24–1 timmar, 60–1 minuter och 60–1 sekunder; över sista nivån gäller sista kolumnen).`,
