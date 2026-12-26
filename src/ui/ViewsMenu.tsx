@@ -21,6 +21,7 @@ import {
 import { upsertColumnSpanKeyframe } from '../state/columnSpanKeyframes';
 import { useAppStore, useVisibleAtoms } from '../state/store';
 import { useExactViewportZoom } from '../state/viewportStore';
+import { SideDrawer } from './SideDrawer';
 
 const SPAN_PATTERN = /^\d+(?:\.\d+)?\s*(min|mo|m|h|d|w|y)$/i;
 
@@ -300,8 +301,6 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
       .sort((a, b) => a.stream.localeCompare(b.stream, 'sv'));
   }, [allAtoms, activeView?.streams]);
 
-  if (!open) return null;
-
   const toggleStream = (stream: string) => {
     if (!activeView) return;
     // Första valet i en vy utan streams sätter filtret till just den streamen.
@@ -469,40 +468,18 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
   const cameraHint = `Kameran flyttar runt hjulet när det rätas ut: 0° = ovanifrån, 90° = till höger (veckorna går nedåt), 180° = nederst, 270° = vänster. Vid zoom 1 står hjulet alltid centrerat. Vid ${cameraZoom.toFixed(1)}x: ${Math.round(cameraAngle)}°. Interpoleras (kortaste vägen); utanför ändarna gäller närmaste värde.`;
 
   return (
-    <div className="fixed inset-0 z-50">
-      <div
-        role="presentation"
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-        onClick={onClose}
-      />
-
-      <aside
-        className="absolute inset-y-0 left-0 flex w-[min(23rem,92vw)] flex-col border-r border-zinc-800 bg-zinc-950 shadow-2xl"
-        style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+    <SideDrawer
+      open={open}
+      side="left"
+      title="Vyer"
+      icon={<Layers className="h-4 w-4 text-sky-400" />}
+      onClose={onClose}
+    >
+      <button
+        type="button"
+        onClick={() => createView()}
+        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-3 py-2 text-xs font-semibold text-zinc-950 hover:bg-sky-400"
       >
-        <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-sky-400" />
-            <span className="text-sm font-semibold text-zinc-100">Vyer</span>
-          </div>
-          <button
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-            title="Stäng"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div
-          className="flex-1 space-y-5 overflow-y-auto px-4 py-3"
-          style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)' }}
-        >
-          <button
-            type="button"
-            onClick={() => createView()}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-3 py-2 text-xs font-semibold text-zinc-950 hover:bg-sky-400"
-          >
             <Plus className="h-3.5 w-3.5" />
             <span>Ny vy</span>
           </button>
@@ -814,8 +791,6 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
               </button>
             )}
           </section>
-        </div>
-      </aside>
-    </div>
+    </SideDrawer>
   );
 };

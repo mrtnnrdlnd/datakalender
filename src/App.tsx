@@ -13,10 +13,12 @@ import { ChatDrawer } from './ui/ChatDrawer';
 import { SettingsModal } from './ui/SettingsModal';
 import { ViewsMenu } from './ui/ViewsMenu';
 import { VizEditBar } from './ui/VizEditBar';
+import { useDisableHistorySwipe } from './ui/useDisableHistorySwipe';
 
 export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
+  useDisableHistorySwipe();
 
   const initialize = useAppStore((s) => s.initialize);
   const zoomLabel = useViewportZoom(1);
