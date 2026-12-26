@@ -16,7 +16,8 @@ import {
 } from './colorScale';
 import { font } from './font';
 import { drawLegends, LegendSpec } from './legends';
-import { MARK_RENDERERS, MarkRenderContext, RenderPoint } from './markRenderers';
+import { defaultMarkRegistry } from './markRegistry';
+import type { MarkRenderContext, RenderPoint } from './markRenderers';
 import { buildPlotSeries, PlotDatum, PlotFacet } from './plotSeries';
 import type { RenderedHitBox } from './types';
 
@@ -47,17 +48,6 @@ interface Track {
   trackIndex: number;
 }
 
-const RANGE_MARKS = new Set<GogLayer['mark']>(['errorbar', 'band']);
-const SAMPLE_MARKS = new Set<GogLayer['mark']>(['boxplot']);
-// Marks där en nollkolumn är meningsfull (tom stapel/ruta) i stället för en lucka.
-const KEEP_ZERO_MARKS = new Set<GogLayer['mark']>([
-  'bar',
-  'boxplot',
-  'errorbar',
-  'band',
-  'heatmap',
-]);
-
 function extent(values: number[]): [number, number] {
   let min = Infinity;
   let max = -Infinity;
@@ -71,8 +61,9 @@ function extent(values: number[]): [number, number] {
 
 function domainFor(layer: GogLayer, facets: PlotFacet[]): [number, number] {
   const values: number[] = [];
-  const ranged = RANGE_MARKS.has(layer.mark);
-  const sampled = SAMPLE_MARKS.has(layer.mark);
+  const markPlugin = defaultMarkRegistry.require(layer.mark);
+  const ranged = markPlugin.isRange === true;
+  const sampled = markPlugin.isSampled === true;
 
   for (const facet of facets) {
     for (const group of facet.groups) {
@@ -138,7 +129,8 @@ function renderPoints(
   geom: BendingGeometry,
   colorDomain: [number, number]
 ): RenderPoint[] {
-  const sampled = SAMPLE_MARKS.has(layer.mark);
+  const markPlugin = defaultMarkRegistry.require(layer.mark);
+  const sampled = markPlugin.isSampled === true;
   const literal = literalColorOf(layer.color);
   const scale = colorScaleOf(layer.color);
   return datum.map((point) => {
@@ -153,13 +145,12 @@ function renderPoints(
       upperY: point.upper !== undefined ? yScale(point.upper) : undefined,
       textValue: point.textValue,
       primaryAtom: point.primaryAtom,
-      fillColor:
-        layer.mark === 'heatmap'
-          ? (literal ??
-            (scale
-              ? colorForValue(point.colorValue ?? point.value, scale, colorDomain)
-              : heatColor(point.colorValue ?? point.value, colorDomain)))
-          : undefined,
+      fillColor: markPlugin.isHeatmap
+        ? (literal ??
+          (scale
+            ? colorForValue(point.colorValue ?? point.value, scale, colorDomain)
+            : heatColor(point.colorValue ?? point.value, colorDomain)))
+        : undefined,
     };
 
     if (sampled && point.samples.length > 0) {
@@ -224,9 +215,10 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
       );
     }
 
+    const markPlugin = defaultMarkRegistry.require(layer.mark);
     for (const group of facet.groups) {
       const datum =
-        layer.aggregate === 'none' || KEEP_ZERO_MARKS.has(layer.mark) || layer.transform
+        layer.aggregate === 'none' || markPlugin.keepZero || layer.transform
           ? group.points
           : group.points.filter((point) => point.value !== 0);
       const points = renderPoints(datum, layer, yScale, geom, colorDomain);
@@ -255,8 +247,8 @@ export function renderGogLayers(opts: RenderGogOptions): RenderedHitBox[] {
         domain
       );
 
-      if (layer.mark !== 'text') drawDataLabels(ctx, geom, points, layer);
-      if (layer.mark !== 'heatmap' && !axisDrawn.has(layer.id)) {
+      if (!markPlugin.isText) drawDataLabels(ctx, geom, points, layer);
+      if (!markPlugin.isHeatmap && !axisDrawn.has(layer.id)) {
         const slot = axisSlots.get(track.trackIndex)?.get(layer.id) ?? 0;
         drawValueAxis(ctx, geom, yScale, domain[0], domain[1], layer, slot * axisSpacing);
         axisDrawn.add(layer.id);
@@ -380,9 +372,10 @@ function drawMark(
 ): void {
   const { ctx, geom, layer, yScale, halfColumns, columnWidth } = markContext;
   const colorScale = colorScaleOf(layer.color);
-  const render = MARK_RENDERERS[layer.mark];
+  const markPlugin = defaultMarkRegistry.require(layer.mark);
+  const render = markPlugin.render;
 
-  if (colorScale && layer.mark !== 'heatmap' && colorScale.type === 'threshold') {
+  if (colorScale && !markPlugin.isHeatmap && colorScale.type === 'threshold') {
     // Klipp marken vid tröskeln i stället för att dela upp datan i flera serier.
     const span = halfColumns * columnWidth + columnWidth * 2;
     for (const interval of colorIntervals(colorScale)) {

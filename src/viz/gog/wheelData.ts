@@ -1,4 +1,4 @@
-import { Atom, CalendarColorValue, GogLayer } from '../../core/schema';
+import { atomTimestamps, type Atom, type CalendarColorValue, type GogLayer } from '../../domain';
 import { computeCellColors, DayColor } from './cellColor';
 
 export interface CellValue {
@@ -33,8 +33,8 @@ export interface WheelData {
 export function indexAtomsByCell(atoms: Atom[], cellMs: number): Map<string, Atom[]> {
   const byCell = new Map<string, Atom[]>();
   for (const atom of atoms) {
-    const t0 = Date.parse(atom.start);
-    const t1 = atom.end ? Math.max(t0, Date.parse(atom.end) - 1) : t0;
+    const { startMs: t0, endMs } = atomTimestamps(atom);
+    const t1 = endMs !== null ? Math.max(t0, endMs - 1) : t0;
     const first = Math.floor(t0 / cellMs);
     const last = Math.floor(t1 / cellMs);
 
@@ -116,7 +116,7 @@ export function prepareWheelData(
     if (aggregate === 'none') {
       const points = atomsForLayer
         .map((atom) => ({
-          timeMs: Date.parse(atom.start),
+          timeMs: atomTimestamps(atom).startMs,
           value: valueForAtom(atom, metric),
           primaryAtom: atom,
         }))

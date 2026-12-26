@@ -1,4 +1,4 @@
-import type { CoreMessage } from 'ai';
+import type { LlmMessage } from '../ports';
 
 export interface UiChatMessage {
   role: 'user' | 'assistant';
@@ -7,7 +7,7 @@ export interface UiChatMessage {
 
 /** En chat som hör till en vy: både det användaren ser och LLM-historiken. */
 export interface ChatSession {
-  history: CoreMessage[];
+  history: LlmMessage[];
   messages: UiChatMessage[];
 }
 
@@ -30,7 +30,7 @@ export function appendUserMessage(session: ChatSession, text: string): ChatSessi
 
 export function appendAssistantMessage(
   session: ChatSession,
-  responseMessages: CoreMessage[],
+  responseMessages: LlmMessage[],
   text: string
 ): ChatSession {
   return {

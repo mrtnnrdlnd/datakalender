@@ -57,6 +57,21 @@ export default defineConfig({
       }
     })
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('@ai-sdk/') || id.includes('/ai/')) return 'vendor-ai';
+          if (id.includes('@octokit/')) return 'vendor-octokit';
+          if (id.includes('@duckdb/')) return 'vendor-duckdb';
+          if (id.includes('/react/') || id.includes('/react-dom/')) return 'vendor-react';
+          if (id.includes('/d3-')) return 'vendor-d3';
+          return undefined;
+        },
+      },
+    },
+  },
   optimizeDeps: {
     exclude: ['@duckdb/duckdb-wasm']
   },

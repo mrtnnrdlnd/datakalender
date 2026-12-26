@@ -4,6 +4,7 @@ import { CalendarSpec } from '../core/schema';
 import { keyframeAtZoom, upsertAngleKeyframe } from '../state/angleKeyframes';
 import { columnSpanKeyframeAtZoom, upsertColumnSpanKeyframe } from '../state/columnSpanKeyframes';
 import { useAppStore } from '../state/store';
+import { useExactViewportZoom, viewportStore } from '../state/viewportStore';
 import {
   COLUMN_STEPS,
   columnStepIndex,
@@ -237,7 +238,7 @@ const BreakAngleSlider: React.FC<BreakAngleSliderProps> = ({
 export const VizEditBar: React.FC = () => {
   const editMode = useAppStore((s) => s.editMode);
   const calendar = useAppStore((s) => s.calendar);
-  const zoom = useAppStore((s) => s.camera.zoom);
+  const zoom = useExactViewportZoom();
   const setCalendar = useAppStore((s) => s.setCalendar);
   const setEditMode = useAppStore((s) => s.setEditMode);
   const culling = useAppStore((s) => s.culling);
@@ -277,7 +278,8 @@ export const VizEditBar: React.FC = () => {
   const updateAngle = (field: 'breakAngleByZoom' | 'cameraAngleByZoom', angle: number) => {
     const state = useAppStore.getState();
     const current = state.calendar;
-    const keyframes = upsertAngleKeyframe(current[field], state.camera.zoom, angle);
+    const liveZoom = viewportStore.getSnapshot().camera.zoom;
+    const keyframes = upsertAngleKeyframe(current[field], liveZoom, angle);
     setCalendar({
       ...current,
       ...(field === 'cameraAngleByZoom'
@@ -292,6 +294,7 @@ export const VizEditBar: React.FC = () => {
   const setColumnStep = (index: number) => {
     const state = useAppStore.getState();
     const current = state.calendar;
+    const liveZoom = viewportStore.getSnapshot().camera.zoom;
     // Äldre nivåer (week/day/hour) migreras till kolumnlängder när de skrivs över.
     const keyframes =
       current.columnSpanByZoom ??
@@ -303,7 +306,7 @@ export const VizEditBar: React.FC = () => {
       ...current,
       columnSpanByZoom: upsertColumnSpanKeyframe(
         keyframes,
-        state.camera.zoom,
+        liveZoom,
         formatColumnSpanValue(COLUMN_STEPS[index])
       ),
       columnUnitByZoom: undefined,

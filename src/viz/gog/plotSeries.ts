@@ -1,11 +1,4 @@
-import type {
-  Atom,
-  GogLayer,
-  GogResponseTransform,
-  GogTransform,
-  GogTrendTransform,
-} from '../../core/schema';
-import { MS_PER_DAY } from '../../core/datetime';
+import { atomTimestamps, type Atom, type GogLayer, type GogTransform } from '../../domain';
 import {
   channelValue,
   colorChannelOf,
@@ -15,29 +8,14 @@ import {
 } from './channels';
 import { paletteColor } from './colorScale';
 import {
-  createResponseModel,
-  parseDurationMs,
-  responseAt,
-  responseDoses,
-  responsePeakTimeMs,
-} from './response';
-import { createTrendFit, trendPoints } from './trend';
+  defaultTransformRegistry,
+  type PlotDatum,
+  type PlotSeriesContext,
+} from './transforms';
 import type { WheelData } from './wheelData';
 import { indexAtomsByCell, valueForAtom } from './wheelData';
 
-/** Ett värde i ett Plot-likt spår, i hjulets lokala x-koordinat. */
-export interface PlotDatum {
-  x: number;
-  value: number;
-  /** Råvärden i kolumnen; används av boxplot och som fallback för errorbar/band. */
-  samples: number[];
-  lower?: number;
-  upper?: number;
-  primaryAtom?: Atom;
-  textValue?: string;
-  /** Numeriskt color-värde (t.ex. heatmap). */
-  colorValue?: number;
-}
+export type { PlotDatum, PlotSeriesContext } from './transforms';
 
 export interface PlotGroup {
   key: string;
@@ -50,22 +28,6 @@ export interface PlotFacet {
   groups: PlotGroup[];
 }
 
-export interface PlotSeriesContext {
-  data: WheelData;
-  centerTime: number;
-  centerColumnMs: number;
-  /** Tiden i vyens mitt; skild från centerTime när kameran panorerar. */
-  viewCenterTime?: number;
-  columnMs: number;
-  cellMs: number;
-  /** Cellstorlek för databuckets; standard samma som cellMs. */
-  dataCellMs?: number;
-  rings: number;
-  columnWidth: number;
-  halfColumns: number;
-  stride: number;
-}
-
 const isMetricField = (field: string | undefined, atoms: Atom[]): boolean =>
   !!field &&
   !isColorLiteral(field) &&
@@ -73,6 +35,30 @@ const isMetricField = (field: string | undefined, atoms: Atom[]): boolean =>
   atoms.some((atom) => typeof atom.values[field] === 'number');
 
 const EMPTY_ATOMS: Atom[] = [];
+
+/**
+ * Cacha grupperade databuckets (facet / kategoriell color) per `WheelData`-instans så att
+ * 60fps-panorering aldrig behöver indexera om facetterade atomer varje frame.
+ */
+const groupBucketCache = new WeakMap<WheelData, Map<string, Map<string, Atom[]>>>();
+
+function cachedGroupBuckets(
+  data: WheelData,
+  cacheKey: string,
+  atoms: Atom[],
+  dataCellMs: number
+): Map<string, Atom[]> {
+  let byKey = groupBucketCache.get(data);
+  if (!byKey) {
+    byKey = new Map();
+    groupBucketCache.set(data, byKey);
+  }
+  const hit = byKey.get(cacheKey);
+  if (hit) return hit;
+  const indexed = indexAtomsByCell(atoms, dataCellMs);
+  byKey.set(cacheKey, indexed);
+  return indexed;
+}
 
 function aggregateValue(mode: NonNullable<GogLayer['aggregate']>, values: number[]): number {
   if (values.length === 0) return 0;
@@ -107,8 +93,8 @@ function uniqueValues(atoms: Atom[], field: string): string[] {
 }
 
 function atomTime(atom: Atom, xField: string | undefined): number {
-  const useEnd = xField === 'end' && atom.end;
-  return Date.parse(useEnd ? atom.end! : atom.start);
+  const { startMs, endMs } = atomTimestamps(atom);
+  return xField === 'end' && endMs !== null ? endMs : startMs;
 }
 
 function numericChannel(atom: Atom, field: string | undefined): number | undefined {
@@ -128,10 +114,7 @@ function textChannel(atom: Atom, field: string | undefined): string | undefined 
  * - `facet` delar upp i rader (en per grupp),
  * - `color` som är `stream`/`tags.<namn>` delar upp i flera serier i samma rad,
  * - `aggregate` styr kolumnvärdet; `none` behåller varje post,
- * - `transform: response` byter ut kolumnvärdena mot en beräknad impulskurva.
- *
- * Nya marks behöver bara konsumera `PlotDatum`; de behöver inte känna till
- * atomer, celler eller fältnamn.
+ * - `transform` delegeras till registrerade GoG-transformplugins (`defaultTransformRegistry`).
  */
 export function buildPlotSeries(layer: GogLayer, ctx: PlotSeriesContext): PlotFacet[] {
   const atoms = layer.stream
@@ -164,12 +147,13 @@ export function buildPlotSeries(layer: GogLayer, ctx: PlotSeriesContext): PlotFa
       if (groupAtoms.length === 0) continue;
 
       const key = colorField ? colorKey : facetField ? facetKey : '';
+      const groupCacheKey = `${layer.stream ?? '*'}|${facetField ?? ''}:${facetKey}|${colorField ?? ''}:${colorKey}`;
       groups.push({
         key,
         color: groupColor(key, colorChannel),
         points: transform
           ? buildTransformPoints(layer, groupAtoms, ctx, transform)
-          : buildPoints(layer, groupAtoms, ctx, colorMetric),
+          : buildPoints(layer, groupAtoms, ctx, colorMetric, groupCacheKey),
       });
     }
 
@@ -185,117 +169,16 @@ function buildTransformPoints(
   ctx: PlotSeriesContext,
   transform: GogTransform
 ): PlotDatum[] {
-  return transform.type === 'response'
-    ? buildResponsePoints(layer, atoms, ctx, transform)
-    : buildTrendPoints(layer, atoms, ctx, transform);
-}
-
-/**
- * Trendlinje över råvärdena i det synliga intervallet. Anpassningen görs på
- * punkterna i vyn och ritas över datans utsträckning, så en zoomad vy inte
- * extrapolerar långt utanför mätpunkterna.
- */
-function buildTrendPoints(
-  layer: GogLayer,
-  atoms: Atom[],
-  ctx: PlotSeriesContext,
-  transform: GogTrendTransform
-): PlotDatum[] {
-  const viewCenter = ctx.viewCenterTime ?? ctx.centerTime;
-  const start = viewCenter - ctx.halfColumns * ctx.columnMs;
-  const end = viewCenter + ctx.halfColumns * ctx.columnMs;
-
-  // Ett rullande medelvärde behöver halva fönstret utanför kanten för att bli
-  // definierat ända ut i vyn.
-  const marginMs =
-    transform.method === 'movingAverage'
-      ? (parseDurationMs(transform.window ?? '7d') ?? 7 * MS_PER_DAY)
-      : 0;
-  const points = trendPoints(atoms, metricField(layer), start - marginMs, end + marginMs);
-  if (points.length === 0) return [];
-
-  const fit = createTrendFit(points, transform);
-  if (!fit) return [];
-
-  const fitStart = Math.max(start, points[0].x);
-  const fitEnd = Math.min(end, points[points.length - 1].x);
-  if (fitEnd <= fitStart) return [];
-
-  const visibleWidth = ctx.halfColumns * ctx.columnWidth * 2;
-  const steps = Math.max(2, Math.min(400, Math.round(visibleWidth / 3)));
-
-  const result: PlotDatum[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const time = fitStart + ((fitEnd - fitStart) * i) / steps;
-    const value = fit(time);
-    if (!Number.isFinite(value)) continue;
-    result.push({
-      x: ((time - ctx.centerTime) / ctx.columnMs) * ctx.columnWidth,
-      value,
-      samples: [],
-    });
-  }
-  return result;
-}
-
-/**
- * Beräknad kurva över hela det synliga intervallet: varje atom är en dos och
- * värdet vid varje sampling är summan av dosernas exponentialsvansar.
- * Samplingen följer både skärmens pixlar och modellens halveringstid, så kurvan
- * blir mjuk utan att datan byggs om.
- */
-function buildResponsePoints(
-  layer: GogLayer,
-  atoms: Atom[],
-  ctx: PlotSeriesContext,
-  transform: GogResponseTransform
-): PlotDatum[] {
-  const doses = responseDoses(atoms, metricField(layer));
-  const model = createResponseModel(transform);
-  const viewCenter = ctx.viewCenterTime ?? ctx.centerTime;
-  const start = viewCenter - ctx.halfColumns * ctx.columnMs;
-  const end = viewCenter + ctx.halfColumns * ctx.columnMs;
-  const visibleWidth = ctx.halfColumns * ctx.columnWidth * 2;
-
-  // Rutnätet måste lösa upp modellens snabbaste svans, inte bara skärmens pixlar.
-  const fastestHalfLife = Math.min(
-    model.halfLifeMs,
-    model.absorptionHalfLifeMs ?? model.halfLifeMs
-  );
-  const pixelSteps = Math.round(visibleWidth / 3);
-  const modelSteps = Math.ceil((end - start) / (fastestHalfLife / 8));
-  const steps = Math.max(48, Math.min(1200, Math.max(pixelSteps, modelSteps)));
-
-  const times = new Set<number>();
-  for (let i = 0; i <= steps; i++) {
-    times.add(start + ((end - start) * i) / steps);
-  }
-
-  // Ta alltid med doserna och absorptions-topparna, så att varje puckel syns
-  // även när det fasta rutnätet är grovt (t.ex. ett helt år i vyn).
-  const peak = responsePeakTimeMs(model);
-  for (const dose of doses) {
-    if (dose.time < start || dose.time > end) continue;
-    times.add(dose.time);
-    if (peak !== undefined && dose.time + peak <= end) {
-      times.add(dose.time + peak);
-    }
-  }
-
-  return [...times]
-    .sort((a, b) => a - b)
-    .map((time) => ({
-      x: ((time - ctx.centerTime) / ctx.columnMs) * ctx.columnWidth,
-      value: responseAt(time, doses, model),
-      samples: [],
-    }));
+  const plugin = defaultTransformRegistry.require(transform.type);
+  return plugin.buildPoints(layer, atoms, ctx, transform);
 }
 
 function buildPoints(
   layer: GogLayer,
   atoms: Atom[],
   ctx: PlotSeriesContext,
-  colorMetric: string | undefined
+  colorMetric: string | undefined,
+  groupCacheKey: string
 ): PlotDatum[] {
   const aggregate = layer.aggregate ?? 'sum';
   const metric = metricField(layer);
@@ -329,15 +212,15 @@ function buildPoints(
 
   const dataCellMs = ctx.dataCellMs ?? ctx.cellMs;
   const baseAtoms = layer.stream ? ctx.data.streamAtoms.get(layer.stream) : ctx.data.atoms;
-  // Vanliga spår (utan facet/färggrupper) återanvänder databucketen som redan
-  // byggdes när datan förbereddes, i stället för att indexera om alla atomer.
   const cachedBuckets =
     ctx.data.cellMs === dataCellMs && atoms === baseAtoms
       ? layer.stream
         ? ctx.data.streamCellAtoms.get(layer.stream)
         : ctx.data.cellAtoms
       : undefined;
-  const buckets = cachedBuckets ?? indexAtomsByCell(atoms, dataCellMs);
+  const buckets =
+    cachedBuckets ??
+    cachedGroupBuckets(ctx.data, `${groupCacheKey}|${dataCellMs}`, atoms, dataCellMs);
   const points: PlotDatum[] = [];
 
   for (let c = -ctx.halfColumns; c < ctx.halfColumns; c += ctx.stride) {
@@ -351,8 +234,6 @@ function buildPoints(
     const colorValues: number[] = [];
     let primaryAtom: Atom | undefined;
     let textValue: string | undefined;
-    // Aggregera per databucket i stället för per visningsring: när databucketen
-    // är grövre än rutorna (t.ex. sekunder över ett år) blir loopen mycket kortare.
     const dataCellCount = Math.max(1, Math.ceil(ctx.columnMs / dataCellMs));
 
     for (let cellIndex = 0; cellIndex < dataCellCount; cellIndex++) {

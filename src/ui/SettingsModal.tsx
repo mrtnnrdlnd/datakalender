@@ -1,18 +1,11 @@
 import React, { useEffect, useId, useState } from 'react';
 import { X, Database, Save, RefreshCw, Trash2, Zap } from 'lucide-react';
-import { AppConfig, DEFAULT_MODELS, DataConnection, ReasoningLevel } from '../core/schema';
-import { getConfig, saveConfig } from '../core/storage';
-import { deleteDemoAtoms } from '../core/demoActions';
-import { testProviderConnection } from '../core/providers';
+import { AppConfig, DEFAULT_MODELS, DataConnection, ReasoningLevel } from '../domain';
 import { hostOf } from '../core/externalData';
 import { REASONING_LABELS } from '../core/reasoning';
-import {
-  deleteConnection,
-  getConnections,
-  runConnection,
-  setConnectionEnabled,
-} from '../core/connections';
+import { getAppKernel } from '../state/kernel';
 import { useAppStore } from '../state/store';
+import { useFlashMessage } from './useFlashMessage';
 
 export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   open,
@@ -28,7 +21,7 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
     githubRepo: '',
     githubBranch: 'main',
   });
-  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [feedback, flashFeedback] = useFlashMessage<{ ok: boolean; text: string }>();
   const [connectionTest, setConnectionTest] = useState<{ ok: boolean; text: string } | null>(null);
   const [testing, setTesting] = useState(false);
   const [connections, setConnections] = useState<DataConnection[]>([]);
@@ -37,25 +30,32 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
   const reloadAtoms = useAppStore((s) => s.reloadAtoms);
   const formId = useId();
   const idFor = (field: string) => `${formId}-${field}`;
+  const kernel = getAppKernel();
+  const providers = kernel.config.listProviders();
 
   useEffect(() => {
     if (!open) return;
-    void getConfig().then((cfg) => {
-      if (cfg) setForm((prev) => ({ ...prev, ...cfg }));
+    let active = true;
+    void kernel.config.getConfig().then((cfg) => {
+      if (active && cfg) setForm((prev) => ({ ...prev, ...cfg }));
     });
-    void getConnections().then(setConnections);
-  }, [open]);
+    void kernel.connections.list().then((list) => {
+      if (active) setConnections(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, kernel]);
 
   if (!open) return null;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await saveConfig(form);
-      setFeedback({ ok: true, text: 'Inställningar sparade.' });
-      setTimeout(() => setFeedback(null), 2500);
+      await kernel.config.saveConfig(form);
+      flashFeedback({ ok: true, text: 'Inställningar sparade.' }, 2500);
     } catch (err) {
-      setFeedback({
+      flashFeedback({
         ok: false,
         text: err instanceof Error ? err.message : 'Kunde inte spara inställningar.',
       });
@@ -66,7 +66,7 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
     setTesting(true);
     setConnectionTest(null);
     try {
-      const result = await testProviderConnection(form);
+      const result = await kernel.config.testProvider(form);
       setConnectionTest({ ok: result.ok, text: result.message });
     } catch (err) {
       setConnectionTest({
@@ -81,54 +81,66 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
   const handleSeed = async () => {
     const ok = await loadDemoData();
     const message = useAppStore.getState().statusMessage;
-    setFeedback({
-      ok,
-      text: message ?? (ok ? 'Demodata inlagd!' : 'Kunde inte ladda demodata.'),
-    });
-    setTimeout(() => setFeedback(null), 2500);
+    flashFeedback(
+      {
+        ok,
+        text: message ?? (ok ? 'Demodata inlagd!' : 'Kunde inte ladda demodata.'),
+      },
+      2500
+    );
   };
 
   const handleClearDemo = async () => {
     try {
-      const removed = await deleteDemoAtoms();
+      const removed = await kernel.atoms.deleteDemoAtoms();
       await reloadAtoms();
-      setFeedback({
-        ok: true,
-        text: removed > 0 ? `${removed} demoposter borttagna.` : 'Det fanns inga demoposter.',
-      });
+      flashFeedback(
+        {
+          ok: true,
+          text: removed > 0 ? `${removed} demoposter borttagna.` : 'Det fanns inga demoposter.',
+        },
+        2500
+      );
     } catch (err) {
-      setFeedback({
-        ok: false,
-        text: err instanceof Error ? err.message : 'Kunde inte ta bort demodata.',
-      });
+      flashFeedback(
+        {
+          ok: false,
+          text: err instanceof Error ? err.message : 'Kunde inte ta bort demodata.',
+        },
+        2500
+      );
     }
-    setTimeout(() => setFeedback(null), 2500);
   };
 
-  const reloadConnections = async () => setConnections(await getConnections());
+  const reloadConnections = async () => setConnections(await kernel.connections.list());
 
   const handleRunConnection = async (connection: DataConnection) => {
     setBusyConnectionId(connection.id);
     try {
-      const result = await runConnection(connection);
+      const result = await kernel.connections.run(connection);
       await reloadAtoms();
-      setFeedback({
-        ok: result.ok,
-        text: result.ok
-          ? `${connection.name}: ${result.count} rader uppdaterade${
-              result.removed ? `, ${result.removed} borttagna` : ''
-            }`
-          : `${connection.name}: ${result.message ?? 'körningen misslyckades'}`,
-      });
+      flashFeedback(
+        {
+          ok: result.ok,
+          text: result.ok
+            ? `${connection.name}: ${result.count} rader uppdaterade${
+                result.removed ? `, ${result.removed} borttagna` : ''
+              }`
+            : `${connection.name}: ${result.message ?? 'körningen misslyckades'}`,
+        },
+        3500
+      );
     } catch (err) {
-      setFeedback({
-        ok: false,
-        text: err instanceof Error ? err.message : 'Kunde inte köra kopplingen.',
-      });
+      flashFeedback(
+        {
+          ok: false,
+          text: err instanceof Error ? err.message : 'Kunde inte köra kopplingen.',
+        },
+        3500
+      );
     } finally {
       setBusyConnectionId(null);
       await reloadConnections();
-      setTimeout(() => setFeedback(null), 3500);
     }
   };
 
@@ -139,33 +151,35 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
     let failed = 0;
     try {
       for (const connection of connections) {
-        const result = await runConnection(connection);
+        const result = await kernel.connections.run(connection);
         if (result.ok) {
           written += result.count ?? 0;
           removed += result.removed ?? 0;
         } else failed += 1;
       }
       await reloadAtoms();
-      setFeedback({
-        ok: failed === 0,
-        text: `${written} rader uppdaterade${
-          removed > 0 ? `, ${removed} borttagna` : ''
-        }${failed > 0 ? `, ${failed} koppling(ar) misslyckades` : ''}`,
-      });
+      flashFeedback(
+        {
+          ok: failed === 0,
+          text: `${written} rader uppdaterade${
+            removed > 0 ? `, ${removed} borttagna` : ''
+          }${failed > 0 ? `, ${failed} koppling(ar) misslyckades` : ''}`,
+        },
+        3500
+      );
     } finally {
       setBusyConnectionId(null);
       await reloadConnections();
-      setTimeout(() => setFeedback(null), 3500);
     }
   };
 
   const handleDeleteConnection = async (connection: DataConnection) => {
-    await deleteConnection(connection.id);
+    await kernel.connections.delete(connection.id);
     await reloadConnections();
   };
 
   const handleToggleConnection = async (connection: DataConnection) => {
-    await setConnectionEnabled(connection.id, !connection.enabled);
+    await kernel.connections.setEnabled(connection.id, !connection.enabled);
     await reloadConnections();
   };
 
@@ -200,10 +214,11 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
               }}
               className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-100"
             >
-              <option value="openai">OpenAI</option>
-              <option value="anthropic">Anthropic (Claude)</option>
-              <option value="google">Google (Gemini)</option>
-              <option value="deepseek">DeepSeek</option>
+              {providers.map((provider) => (
+                <option key={provider.id} value={provider.id}>
+                  {provider.label}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -376,8 +391,9 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
                             </span>
                           ) : (
                             <>
-                              {connection.kind === 'ics' ? 'kalender' : 'API'} · {connection.stream}{' '}
-                              · {hostOf(connection.url)} ·{' '}
+                              {kernel.plugins.connectors.get(connection.kind)?.label ??
+                                connection.kind}{' '}
+                              · {connection.stream} · {hostOf(connection.url)} ·{' '}
                               {connection.intervalMinutes > 0
                                 ? `var ${connection.intervalMinutes} min`
                                 : 'manuell'}

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarPlus, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { EventDraft } from '../core/eventDraft';
 import { composeEventAtom, deleteEventAtom, parseMetricRows, MetricRow } from '../core/eventForm';
-import { appendAtoms } from '../core/storage';
+import { getAppKernel } from '../state/kernel';
 import { useAppStore } from '../state/store';
 
 function toInputValue(ms: number): string {
@@ -89,6 +89,7 @@ const EventComposerForm: React.FC<{ draft: EventDraft }> = ({ draft }) => {
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -155,7 +156,7 @@ const EventComposerForm: React.FC<{ draft: EventDraft }> = ({ draft }) => {
         values: parsedValues.values,
       });
 
-      await appendAtoms([atom]);
+      await getAppKernel().atoms.appendAtoms([atom]);
 
       // Gör streamen synlig i vyn, så att posten inte filtreras bort.
       const state = useAppStore.getState();
@@ -174,14 +175,16 @@ const EventComposerForm: React.FC<{ draft: EventDraft }> = ({ draft }) => {
 
   const handleDelete = async () => {
     if (!editing || saving) return;
-    const label = editing.note?.trim() || 'posten';
-    if (!window.confirm(`Ta bort ${label}?`)) return;
+    if (!confirmingDelete) {
+      setConfirmingDelete(true);
+      return;
+    }
 
     setSaving(true);
     setError(null);
     try {
       const now = new Date().toISOString();
-      await appendAtoms([deleteEventAtom(editing, now)]);
+      await getAppKernel().atoms.appendAtoms([deleteEventAtom(editing, now)]);
 
       const state = useAppStore.getState();
       await state.reloadAtoms();
@@ -189,6 +192,7 @@ const EventComposerForm: React.FC<{ draft: EventDraft }> = ({ draft }) => {
       state.closeEventDraft();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kunde inte ta bort händelsen.');
+      setConfirmingDelete(false);
       setSaving(false);
     }
   };
@@ -341,15 +345,37 @@ const EventComposerForm: React.FC<{ draft: EventDraft }> = ({ draft }) => {
 
         <div className="mt-4 flex items-center justify-between gap-2">
           {editing ? (
-            <button
-              type="button"
-              onClick={handleDelete}
-              disabled={saving}
-              className="flex items-center gap-1.5 rounded-xl border border-red-500/30 px-3 py-2 text-xs font-medium text-red-400 hover:bg-red-500/10 disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Ta bort
-            </button>
+            confirmingDelete ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={saving}
+                  className="flex items-center gap-1 rounded-xl bg-red-500/20 border border-red-500/50 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/30 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Bekräfta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(false)}
+                  disabled={saving}
+                  className="rounded-xl border border-zinc-700 px-2.5 py-2 text-xs text-zinc-400 hover:bg-zinc-800"
+                >
+                  Nej
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={saving}
+                className="flex items-center gap-1.5 rounded-xl border border-red-500/30 px-3 py-2 text-xs font-medium text-red-400 hover:bg-red-500/10 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Ta bort
+              </button>
+            )
           ) : (
             <span />
           )}

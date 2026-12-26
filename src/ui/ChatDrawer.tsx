@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { MessageSquare, Send, ChevronDown, Loader2 } from 'lucide-react';
-import { runAgentTurn } from '../core/agent';
 import {
   appendAssistantMessage,
   appendUserMessage,
   ChatSession,
   createChatSession,
 } from '../core/chatSession';
+import { getAppKernel } from '../state/kernel';
 import { useAppStore } from '../state/store';
+import { viewportStore } from '../state/viewportStore';
 
 export const ChatDrawer: React.FC = () => {
   const [open, setOpen] = useState(false);
@@ -54,16 +55,17 @@ export const ChatDrawer: React.FC = () => {
 
     try {
       const activeView = state.views.find((view) => view.id === viewId);
+      const viewport = viewportStore.getSnapshot();
 
-      const result = await runAgentTurn(asked.history, {
+      const result = await getAppKernel().agent.runTurn(asked.history, {
         view: activeView
           ? {
               name: activeView.name,
               streams: activeView.streams,
               layers: state.layers,
               calendar: state.calendar,
-              zoom: state.camera.zoom,
-              centerTime: state.centerTime,
+              zoom: viewport.camera.zoom,
+              centerTime: viewport.centerTime,
               focusStart: activeView.focusStart,
               focusEnd: activeView.focusEnd,
             }

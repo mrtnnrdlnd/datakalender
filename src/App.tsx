@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, Settings, RotateCcw, Layers, ChevronDown, CalendarPlus } from 'lucide-react';
 import { useAppStore } from './state/store';
-import { refreshDueConnections } from './core/connections';
+import { getAppKernel } from './state/kernel';
+import { useViewportZoom, viewportStore } from './state/viewportStore';
 import { defaultEventRange } from './core/eventDraft';
 import { BendingWheelCanvas } from './viz/BendingWheelCanvas';
 import { dominantColumnStep } from './viz/columnScale';
+import { ErrorBoundary } from './ui/ErrorBoundary';
 import { EventComposer } from './ui/EventComposer';
 import { CellPostList } from './ui/CellPostList';
 import { ChatDrawer } from './ui/ChatDrawer';
@@ -17,7 +19,7 @@ export const App: React.FC = () => {
   const [viewsOpen, setViewsOpen] = useState(false);
 
   const initialize = useAppStore((s) => s.initialize);
-  const camera = useAppStore((s) => s.camera);
+  const zoomLabel = useViewportZoom(1);
   const resetCamera = useAppStore((s) => s.resetCamera);
   const triggerSync = useAppStore((s) => s.triggerSync);
   const isSyncing = useAppStore((s) => s.isSyncing);
@@ -32,13 +34,13 @@ export const App: React.FC = () => {
   }, [initialize]);
 
   // Hämtar data för kopplingar vars intervall passerat — appen sköter det själv,
-  // utan att agenten behöver köras. Bara medan fliken är öppen.
+  // utan att agenten behöver köras, och serialiserar via fliklås mellan öppna flikar.
   useEffect(() => {
     let cancelled = false;
 
     const tick = async () => {
       try {
-        const { written } = await refreshDueConnections();
+        const { written } = await getAppKernel().connections.refreshDue();
         if (!cancelled && written > 0) await reloadAtoms();
       } catch {
         // Databasen kanske inte är initierad än; nästa kontroll försöker igen.
@@ -85,9 +87,10 @@ export const App: React.FC = () => {
           <button
             onClick={() => {
               const state = useAppStore.getState();
+              const viewport = viewportStore.getSnapshot();
               const range = defaultEventRange(
-                state.centerTime,
-                dominantColumnStep(state.calendar, state.camera.zoom).unit
+                viewport.centerTime,
+                dominantColumnStep(state.calendar, viewport.camera.zoom).unit
               );
               state.openEventDraft(range.startMs, range.endMs);
             }}
@@ -103,7 +106,7 @@ export const App: React.FC = () => {
             title="Återställ översiktsvy (1.0x)"
           >
             <RotateCcw className="h-3.5 w-3.5 text-sky-400" />
-            <span>{camera.zoom.toFixed(1)}x</span>
+            <span>{zoomLabel.toFixed(1)}x</span>
           </button>
 
           <button
@@ -132,15 +135,19 @@ export const App: React.FC = () => {
       )}
 
       <main className="w-full h-full">
-        <BendingWheelCanvas />
+        <ErrorBoundary title="Kunde inte rita årshjulet" onReset={resetCamera}>
+          <BendingWheelCanvas />
+        </ErrorBoundary>
       </main>
 
-      <EventComposer />
-      <CellPostList />
-      <VizEditBar />
-      <ChatDrawer />
-      <ViewsMenu open={viewsOpen} onClose={() => setViewsOpen(false)} />
-      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <ErrorBoundary title="Ett panel-fel inträffade">
+        <EventComposer />
+        <CellPostList />
+        <VizEditBar />
+        <ChatDrawer />
+        <ViewsMenu open={viewsOpen} onClose={() => setViewsOpen(false)} />
+        <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      </ErrorBoundary>
     </div>
   );
 };

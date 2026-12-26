@@ -20,6 +20,7 @@ import {
 } from '../viz/columnScale';
 import { upsertColumnSpanKeyframe } from '../state/columnSpanKeyframes';
 import { useAppStore, useVisibleAtoms } from '../state/store';
+import { useExactViewportZoom } from '../state/viewportStore';
 
 const SPAN_PATTERN = /^\d+(?:\.\d+)?\s*(min|mo|m|h|d|w|y)$/i;
 
@@ -267,7 +268,7 @@ export const ViewsMenu: React.FC<{ open: boolean; onClose: () => void }> = ({ op
   const setViewStreams = useAppStore((s) => s.setViewStreams);
   const allAtoms = useAppStore((s) => s.atoms);
   const calendar = useAppStore((s) => s.calendar);
-  const cameraZoom = useAppStore((s) => s.camera.zoom);
+  const cameraZoom = useExactViewportZoom();
   const setCalendar = useAppStore((s) => s.setCalendar);
   const editMode = useAppStore((s) => s.editMode);
   const setEditMode = useAppStore((s) => s.setEditMode);
